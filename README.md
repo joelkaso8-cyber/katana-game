@@ -16,6 +16,7 @@ index.html              Entry page, loads src/style.css and src/main.js
 vite.config.js          Dev server on port 3000 (strict), build to dist/ (es2020)
 playwright.config.js    Test runner: starts `npm run dev`, Chromium project
 public/                 player.png, enemy.png, platform.png (served at the site root)
+  sheets/               32x32 animation strips (player/enemy idle, run, jump, attack, death...) and 2 backdrop layers
 src/
   main.js               Phaser.Game config (1280x720, Arcade physics, FIT scaling)
   style.css             Page and canvas layout
@@ -26,7 +27,7 @@ src/
   bullet.js             Gunner bullets and parry deflection
   audio.js              Web Audio sound effects (synthesised, no files)
   vfx.js                Slash arcs, sparks, bursts, dust, slow-mo overlay
-  sprites.js            Pixel-art skins over the physics hitboxes (2x scale, nearest filtering)
+  sprites.js            Animated pixel-art skins over the physics hitboxes (2x scale, nearest filtering), backdrop
   story.js              Speakers and all dialogue scripts (intro, radio comms, outro)
   dialogue.js           DialogueRunner: plays scripts, pauses the world, handles choices
   scenes/

@@ -267,7 +267,7 @@ export class Player {
     spawnAfterimage() {
         // Sprite silhouette when the art is loaded, plain block otherwise.
         const img = this.scene.textures.exists('player')
-            ? makePlayerGhost(this.scene, this.sprite, this.facing)
+            ? makePlayerGhost(this.scene, this.sprite, this.facing, this.skin)
             : this.scene.add.rectangle(
                 this.sprite.x,
                 this.sprite.y,

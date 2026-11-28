@@ -6,7 +6,9 @@ import { TimeController } from '../timeController.js';
 import { VFXManager } from '../vfx.js';
 import { audio } from '../audio.js';
 import { DialogueRunner, INTRO_DIALOGUE, WAVE_COMMS, OUTRO_TWIST } from '../dialogue.js';
-import { preloadSprites, skinPlatform, CharacterSkin } from '../sprites.js';
+import {
+    preloadSprites, createAnimations, addBackdrop, skinPlatform, CharacterSkin,
+} from '../sprites.js';
 
 function rectsOverlap(a, b) {
     return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
@@ -26,6 +28,8 @@ export class GameScene extends Phaser.Scene {
         if (this.physics.world.isPaused) this.physics.world.resume();
         audio.stopSlowmoHum();
         this.skins = [];
+        createAnimations(this); // skips keys that already exist, so R-restarts are safe
+        addBackdrop(this);
 
         this.cameras.main.setBackgroundColor(CONFIG.BG_COLOR);
         this.physics.world.setBounds(0, 0, CONFIG.ARENA_WIDTH, CONFIG.ARENA_HEIGHT);
@@ -116,7 +120,8 @@ export class GameScene extends Phaser.Scene {
         );
         // The sprite shows facing itself, so the white facing pip is no longer needed.
         this.player.facingIndicator.setVisible(false);
-        this.skins.push(new CharacterSkin(this, this.player, 'player'));
+        this.player.skin = new CharacterSkin(this, this.player, 'player');
+        this.skins.push(this.player.skin);
         this.physics.add.collider(this.player.sprite, this.solidPlatforms);
         this.physics.add.collider(
             this.player.sprite,
@@ -275,7 +280,7 @@ export class GameScene extends Phaser.Scene {
             if (e.dead) {
                 e.cleanup();
                 if (e.skin) {
-                    e.skin.destroy();
+                    e.skin.die(); // plays the death animation in place, then fades out
                     this.skins = this.skins.filter((s) => s !== e.skin);
                 }
                 return false;

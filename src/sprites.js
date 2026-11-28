@@ -1,27 +1,86 @@
 // Pixel-art skins drawn over the physics hitboxes.
 // Gameplay still runs on the invisible rectangles (same sizes as before); these
-// images only follow them, so collisions, tests and feel are unchanged.
+// sprites only follow them, so collisions, tests and feel are unchanged.
 //
-// Art: "Neon Sovereign" kit by SiriusForge (public/*.png). 32x32 character
-// frames (figure 30px tall, feet on the bottom row, facing right) and a 16x16
-// tile. Everything is scaled by a whole number so pixels stay square and sharp.
+// Art: "Neon Sovereign" kit by SiriusForge (public/). 32x32 character frames
+// (figure 30px tall, feet on the bottom row, facing right), a 16x16 tile and
+// 480x320 background layers. Everything is scaled by a whole number so pixels
+// stay square and sharp (main.js sets pixelArt: true -> nearest filtering).
 
 import { CONFIG } from './config.js';
 
 export const SPRITE_SCALE = 2; // 32x32 -> 64x64 on screen, figure ~60px tall
 export const TILE_SCALE = 2;   // 16x16 -> 32x32 blocks
+const BG_SCALE = 3;            // 480x320 -> 1440x960, cropped to the arena
 
 // Body centre (ignoring the rifle) sits 1.5 source px left of the frame centre.
 const BODY_OFFSET_X = -1.5 * SPRITE_SCALE;
 
+const FRAME = { frameWidth: 32, frameHeight: 32 };
 const TELEGRAPH_COLOR = 0xffaa22;
 const HIT_FLASH_COLOR = 0xffffff;
+const HIT_POSE_MS = 220;
+
+// One-row strips from the kit. key -> [file, frameRate, repeat]
+const ANIMS = {
+    'player-idle':   ['sheets/player-idle.png',   6, -1],
+    'player-run':    ['sheets/player-run.png',   12, -1],
+    'player-jump':   ['sheets/player-jump.png',  10,  0],
+    'player-fall':   ['sheets/player-fall.png',   8, -1],
+    'player-attack': ['sheets/player-attack.png', 24,  0],
+    'player-hit':    ['sheets/player-hit.png',   12,  0],
+    'player-death':  ['sheets/player-death.png', 10,  0],
+    'enemy-idle':    ['sheets/enemy-idle.png',    6, -1],
+    'enemy-walk':    ['sheets/enemy-walk.png',   10, -1],
+    'enemy-attack':  ['sheets/enemy-attack.png', 10,  0],
+    'enemy-death':   ['sheets/enemy-death.png',  10,  0],
+};
+const sheetKey = (animKey) => `${animKey}-sheet`;
 
 export function preloadSprites(scene) {
     // Served from public/ at the site root, in dev and in the built dist/.
+    // Static frames stay loaded as the fallback if an animation is unavailable.
     scene.load.image('player', 'player.png');
     scene.load.image('enemy', 'enemy.png');
     scene.load.image('platform', 'platform.png');
+    scene.load.image('bg-far', 'sheets/bg-far.png');
+    scene.load.image('bg-towers', 'sheets/bg-towers.png');
+    for (const [key, [file]] of Object.entries(ANIMS)) {
+        scene.load.spritesheet(sheetKey(key), file, FRAME);
+    }
+}
+
+/** Registers every animation once (the manager is global, so restarts reuse them). */
+export function createAnimations(scene) {
+    for (const [key, [, frameRate, repeat]] of Object.entries(ANIMS)) {
+        const tex = sheetKey(key);
+        if (scene.anims.exists(key) || !scene.textures.exists(tex)) continue;
+        scene.anims.create({
+            key,
+            frames: scene.anims.generateFrameNumbers(tex),
+            frameRate,
+            repeat,
+        });
+    }
+}
+
+/** Dimmed night skyline + deco towers behind the arena. */
+export function addBackdrop(scene) {
+    const layers = [
+        ['bg-far', 0.45],
+        ['bg-towers', 0.16],
+    ];
+    for (const [key, alpha] of layers) {
+        if (!scene.textures.exists(key)) continue;
+        // Top-anchored and centred: the moon and tower tops stay in view, the
+        // layer's bottom edge falls below the floor.
+        scene.add
+            .image(CONFIG.ARENA_WIDTH / 2, 0, key)
+            .setOrigin(0.5, 0)
+            .setScale(BG_SCALE)
+            .setAlpha(alpha)
+            .setDepth(-10);
+    }
 }
 
 /** Hides a platform rectangle and covers it with tiled steel blocks. */
@@ -44,60 +103,153 @@ export function skinPlatform(scene, rect) {
 }
 
 /**
- * A character image that tracks a hitbox rectangle: feet on the hitbox bottom,
- * flipped to `owner.facing`, copying the hitbox alpha (i-frame blink) and
- * turning the enemy fill-colour states into tints.
+ * An animated character sprite that tracks a hitbox rectangle: feet on the
+ * hitbox bottom, flipped to `owner.facing`, copying the hitbox alpha (i-frame
+ * blink), turning enemy fill-colour states into tints and picking the animation
+ * from the owner's state.
  */
 export class CharacterSkin {
-    constructor(scene, owner, key, { baseTint = null } = {}) {
+    constructor(scene, owner, kind, { baseTint = null } = {}) {
+        this.scene = scene;
         this.owner = owner;
+        this.kind = kind; // 'player' | 'enemy'
         this.hitbox = owner.sprite;
         this.baseTint = baseTint;
+        this.lastHp = owner.hp;
+        this.hitPoseUntil = 0;
+        this.dying = false;
+
         this.hitbox.setVisible(false);
-        this.image = scene.add
-            .image(this.hitbox.x, this.hitbox.y, key)
+        this.sprite = scene.add
+            .sprite(this.hitbox.x, this.hitbox.y, kind)
             .setOrigin(0.5, 1)
             .setScale(SPRITE_SCALE)
             .setDepth(this.hitbox.depth);
+        this.play(`${kind}-idle`);
         this.sync(0);
+    }
+
+    /** Plays an animation only when both the sprite texture and the animation are valid. */
+    play(animKey, ignoreIfPlaying = true) {
+        const s = this.sprite;
+        if (!s || !s.active || !s.texture || s.texture.key === '__MISSING') return false;
+        if (!this.scene.anims.exists(animKey)) return false;
+        // Phaser's ignoreIfPlaying only covers a running animation; a finished one-shot
+        // (jump, attack, hit, death) would restart and loop. Keep it on its last frame.
+        const current = s.anims.currentAnim;
+        if (ignoreIfPlaying && current && current.key === animKey) return true;
+        s.play(animKey, ignoreIfPlaying);
+        return true;
     }
 
     sync(time) {
         const hb = this.hitbox;
-        const img = this.image;
-        if (!hb || !hb.active || !img.active) return;
+        const s = this.sprite;
+        if (this.dying || !hb || !hb.active || !s.active) return;
 
         const facing = this.owner.facing < 0 ? -1 : 1;
-        img.setFlipX(facing < 0);
-        img.x = hb.x + BODY_OFFSET_X * facing;
-        img.y = hb.y + hb.height / 2;
-        img.alpha = hb.alpha;
+        s.setFlipX(facing < 0);
+        s.x = hb.x + BODY_OFFSET_X * facing;
+        s.y = hb.y + hb.height / 2;
+        s.alpha = hb.alpha;
 
         // Enemies signal states through their rectangle's fill colour.
         const fill = hb.fillColor;
         if (fill === HIT_FLASH_COLOR) {
-            img.setTintFill(HIT_FLASH_COLOR);
+            s.setTintFill(HIT_FLASH_COLOR);
         } else if (fill === TELEGRAPH_COLOR) {
             // Pulse orange so the wind-up reads clearly on the sprite.
-            if (Math.floor(time / 80) % 2 === 0) img.setTintFill(TELEGRAPH_COLOR);
-            else img.clearTint();
+            if (Math.floor(time / 80) % 2 === 0) s.setTintFill(TELEGRAPH_COLOR);
+            else s.clearTint();
         } else if (this.baseTint !== null) {
-            img.setTint(this.baseTint);
+            s.setTint(this.baseTint);
         } else {
-            img.clearTint();
+            s.clearTint();
         }
+
+        this.syncAnimSpeed();
+        this.play(this.kind === 'player' ? this.pickPlayerAnim(time) : this.pickEnemyAnim());
+    }
+
+    // Animations follow world time: frozen in hit-stop and dialogue, slowed in slow-mo
+    // (the player keeps its 0.85x speed, everyone else drops to the world rate).
+    syncAnimSpeed() {
+        const world = this.scene.physics.world;
+        const tc = this.scene.timeController;
+        let rate = 1;
+        if (world.isPaused) rate = 0;
+        else if (tc && tc.slowmoActive) {
+            rate = this.kind === 'player' ? CONFIG.PLAYER_SLOWMO_FACTOR : CONFIG.WORLD_TIMESCALE;
+        }
+        this.sprite.anims.timeScale = rate;
+    }
+
+    pickPlayerAnim(time) {
+        const p = this.owner;
+        const body = this.hitbox.body;
+        if (p.hp < this.lastHp) this.hitPoseUntil = time + HIT_POSE_MS;
+        this.lastHp = p.hp;
+
+        if (p.hp <= 0) return 'player-death';
+        if (time < this.hitPoseUntil) return 'player-hit';
+        if (p.slashState !== 'idle') return 'player-attack';
+        if (p.dashActiveTimer > 0) return 'player-run';
+        const onGround = body.blocked.down || body.touching.down;
+        if (!onGround) return body.velocity.y < 0 ? 'player-jump' : 'player-fall';
+        if (Math.abs(body.velocity.x) > 20) return 'player-run';
+        return 'player-idle';
+    }
+
+    pickEnemyAnim() {
+        const e = this.owner;
+        if (e.state === 'telegraph' || e.state === 'lunge' || e.state === 'aim') return 'enemy-attack';
+        if (Math.abs(this.hitbox.body.velocity.x) > 10) return 'enemy-walk';
+        return 'enemy-idle';
+    }
+
+    /**
+     * Detaches from the (destroyed) hitbox, plays the death animation in place,
+     * then fades out. Falls back to removing the sprite at once.
+     */
+    die() {
+        if (this.dying) return;
+        this.dying = true;
+        const s = this.sprite;
+        if (!s || !s.active) return;
+        s.clearTint();
+        s.alpha = 1;
+        s.anims.timeScale = 1;
+        if (!this.play(`${this.kind}-death`, false)) {
+            this.destroy();
+            return;
+        }
+        s.once('animationcomplete', () => {
+            this.scene.tweens.add({
+                targets: s,
+                alpha: 0,
+                delay: 250,
+                duration: 300,
+                onComplete: () => this.destroy(),
+            });
+        });
     }
 
     destroy() {
-        if (this.image && this.image.active) this.image.destroy();
+        if (this.sprite && this.sprite.active) this.sprite.destroy();
     }
 }
 
-/** Faded copy of the player sprite for the dash trail. */
-export function makePlayerGhost(scene, hitbox, facing) {
+/**
+ * Faded copy of the player for the dash trail, using the skin's current
+ * animation frame so the silhouette matches the pose.
+ */
+export function makePlayerGhost(scene, hitbox, facing, skin = null) {
     const dir = facing < 0 ? -1 : 1;
+    const src = skin && skin.sprite && skin.sprite.active ? skin.sprite : null;
+    const key = src && src.texture.key !== '__MISSING' ? src.texture.key : 'player';
+    const frame = src && key === src.texture.key ? src.frame.name : undefined;
     return scene.add
-        .image(hitbox.x + BODY_OFFSET_X * dir, hitbox.y + hitbox.height / 2, 'player')
+        .image(hitbox.x + BODY_OFFSET_X * dir, hitbox.y + hitbox.height / 2, key, frame)
         .setOrigin(0.5, 1)
         .setScale(SPRITE_SCALE)
         .setFlipX(dir < 0)
