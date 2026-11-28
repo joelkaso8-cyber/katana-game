@@ -1,9 +1,19 @@
 import Phaser from 'phaser';
 import { CONFIG } from '../config.js';
+import { audio } from '../audio.js';
 
 const BAR_W = 200;
 const BAR_H = 12;
 const MONO = { fontFamily: CONFIG.UI_FONT };
+const D = CONFIG.DIALOGUE;
+
+// Dialogue box geometry
+const BOX_X = 48;
+const BOX_W = CONFIG.ARENA_WIDTH - BOX_X * 2;
+const BOX_Y = CONFIG.ARENA_HEIGHT - D.BOX_MARGIN_BOTTOM - D.BOX_HEIGHT;
+const PORTRAIT = 148;
+const TEXT_X = BOX_X + 24 + PORTRAIT + 28;
+const TEXT_W = BOX_X + BOX_W - 32 - TEXT_X;
 
 function formatTime(ms) {
     if (ms === null || ms === undefined) return '--:--.--';
@@ -11,6 +21,10 @@ function formatTime(ms) {
     const mins = Math.floor(totalSec / 60);
     const secs = (totalSec % 60).toFixed(2).padStart(5, '0');
     return `${String(mins).padStart(2, '0')}:${secs}`;
+}
+
+function cssColor(n) {
+    return `#${n.toString(16).padStart(6, '0')}`;
 }
 
 export class UIScene extends Phaser.Scene {
@@ -94,6 +108,31 @@ export class UIScene extends Phaser.Scene {
                 { ...MONO, fontSize: '12px', color: '#556070' }
             )
             .setOrigin(0.5, 1);
+
+        // ----- Dialogue -----
+        // The scene instance is reused on restart, so reset all dialogue state here.
+        this.dialogueVisible = false;
+        this.dialogueBound = false;
+        this.isTyping = false;
+        this.typeTimer = null;
+        this.currentSpeakerId = null;
+        this.currentText = '';
+        this.wrappedText = '';
+        this.typedChars = 0;
+        this.currentChoices = null;
+        this.lineSkippable = false;
+        this.lineCallbacks = null;
+        this.lastAdvanceAt = 0;
+        this.choiceButtons = [];
+
+        this.buildDialogueBox();
+        // Phaser fires key handlers a frame after the native event, so preventDefault
+        // inside keydown-TAB is too late on its own. Capturing TAB blocks the browser
+        // focus switch at the native event.
+        this.input.keyboard.addCapture('TAB');
+
+        this.events.once('shutdown', this.cleanupDialogueInput, this);
+        this.dialogueReady = true;
     }
 
     update() {
@@ -141,15 +180,336 @@ export class UIScene extends Phaser.Scene {
         this.bestTimeText.setText(`BEST ${bestTimeStr}  ·  MAX ${maxComboStr}`);
     }
 
+    // =====================================================================
+    // Dialogue
+    // =====================================================================
+
+    buildDialogueBox() {
+        const c = this.add.container(0, 0).setDepth(300).setVisible(false);
+        this.dialogueContainer = c;
+
+        const bg = this.add
+            .rectangle(BOX_X, BOX_Y, BOX_W, D.BOX_HEIGHT, 0x0a0c11, 0.94)
+            .setOrigin(0)
+            .setStrokeStyle(2, 0x2a3242);
+        this.dialogueAccent = this.add
+            .rectangle(BOX_X, BOX_Y, 4, D.BOX_HEIGHT, 0x66e0ff)
+            .setOrigin(0);
+
+        // Portrait square with the speaker's initial
+        this.portraitFrame = this.add
+            .rectangle(BOX_X + 24, BOX_Y + 24, PORTRAIT, PORTRAIT, 0x11151d)
+            .setOrigin(0)
+            .setStrokeStyle(2, 0x66e0ff);
+        this.portraitInitial = this.add
+            .text(BOX_X + 24 + PORTRAIT / 2, BOX_Y + 24 + PORTRAIT / 2 - 8, '', {
+                ...MONO,
+                fontSize: '64px',
+                fontStyle: 'bold',
+                color: '#66e0ff',
+            })
+            .setOrigin(0.5);
+        this.portraitTag = this.add
+            .text(BOX_X + 24 + PORTRAIT / 2, BOX_Y + 24 + PORTRAIT - 14, '', {
+                ...MONO,
+                fontSize: '11px',
+                color: '#7a8496',
+            })
+            .setOrigin(0.5);
+
+        this.speakerName = this.add.text(TEXT_X, BOX_Y + 22, '', {
+            ...MONO,
+            fontSize: '18px',
+            fontStyle: 'bold',
+            color: '#66e0ff',
+        });
+        this.speakerTag = this.add.text(TEXT_X, BOX_Y + 27, '', {
+            ...MONO,
+            fontSize: '12px',
+            color: '#7a8496',
+        });
+
+        this.bodyText = this.add.text(TEXT_X, BOX_Y + 58, '', {
+            ...MONO,
+            fontSize: '18px',
+            color: '#e0e6f0',
+            lineSpacing: 6,
+            wordWrap: { width: TEXT_W, useAdvancedWrap: true },
+        });
+
+        const hintStyle = { ...MONO, fontSize: '12px', color: '#8899aa' };
+        this.continueHint = this.add
+            .text(BOX_X + BOX_W - 24, BOX_Y + D.BOX_HEIGHT - 16, 'SPACE ▸ continue', hintStyle)
+            .setOrigin(1, 1)
+            .setVisible(false);
+        this.continueBlink = this.tweens.add({
+            targets: this.continueHint,
+            alpha: 0.3,
+            yoyo: true,
+            repeat: -1,
+            duration: 500,
+        });
+        this.choiceHint = this.add
+            .text(BOX_X + BOX_W - 24, BOX_Y + D.BOX_HEIGHT - 16, 'Press 1 or 2 to answer', {
+                ...hintStyle,
+                color: '#ffdd66',
+            })
+            .setOrigin(1, 1)
+            .setVisible(false);
+        this.skipHint = this.add
+            .text(BOX_X + BOX_W - 24, BOX_Y + 18, 'TAB skip', { ...hintStyle, color: '#556070' })
+            .setOrigin(1, 0)
+            .setVisible(false);
+
+        c.add([
+            bg, this.dialogueAccent, this.portraitFrame, this.portraitInitial,
+            this.portraitTag, this.speakerName, this.speakerTag, this.bodyText,
+            this.continueHint, this.choiceHint, this.skipHint,
+        ]);
+    }
+
+    showDialogueLine({ speaker, text, choices, skippable, onContinue, onChoice, onSkip }) {
+        if (!this.dialogueContainer) return;
+
+        this.lineCallbacks = { onContinue, onChoice, onSkip };
+        this.currentSpeakerId = speaker.id;
+        this.currentSpeaker = speaker;
+        this.currentText = text || '';
+        this.currentChoices = choices && choices.length ? choices : null;
+        this.lineSkippable = !!skippable;
+        this.clearChoices();
+
+        const color = cssColor(speaker.color);
+        this.dialogueAccent.setFillStyle(speaker.color);
+        this.portraitFrame.setStrokeStyle(2, speaker.color);
+        this.portraitInitial.setText(speaker.name.replace(/^DR\.\s*/, '').charAt(0)).setColor(color);
+        this.portraitTag.setText(speaker.tag);
+        this.speakerName.setText(speaker.name).setColor(color);
+        this.speakerTag.setText(`// ${speaker.tag}`);
+        this.speakerTag.x = this.speakerName.x + this.speakerName.width + 12;
+
+        this.continueHint.setVisible(false);
+        this.choiceHint.setVisible(false);
+        this.skipHint.setVisible(this.lineSkippable);
+
+        this.dialogueContainer.setVisible(true);
+        this.dialogueVisible = true;
+        this.bindDialogueInput();
+        this.startTypewriter();
+    }
+
+    startTypewriter() {
+        this.stopTypewriter();
+        // Pre-wrap the full line so words don't jump to the next row mid-typing.
+        this.wrappedText = this.bodyText.getWrappedText(this.currentText).join('\n');
+        this.typedChars = 0;
+        this.bodyText.setText('');
+
+        if (this.wrappedText.length === 0) {
+            this.onLineTyped();
+            return;
+        }
+
+        this.isTyping = true;
+        this.typeTimer = this.time.addEvent({
+            delay: D.TYPEWRITER_MS,
+            loop: true,
+            callback: this.typeTick,
+            callbackScope: this,
+        });
+    }
+
+    typeTick() {
+        this.typedChars++;
+        this.bodyText.setText(this.wrappedText.slice(0, this.typedChars));
+
+        const ch = this.wrappedText.charAt(this.typedChars - 1);
+        if (this.typedChars % 2 === 0 && ch.trim() !== '') {
+            if (this.currentSpeaker.id === 'guard') audio.playGuardBlip();
+            else audio.playBlip(this.currentSpeaker.pitch, this.currentSpeaker.waveType);
+        }
+
+        if (this.typedChars >= this.wrappedText.length) this.onLineTyped();
+    }
+
+    stopTypewriter() {
+        if (this.typeTimer) {
+            this.typeTimer.remove(false);
+            this.typeTimer = null;
+        }
+    }
+
+    onLineTyped() {
+        this.stopTypewriter();
+        this.isTyping = false;
+        this.bodyText.setText(this.wrappedText);
+
+        if (this.currentChoices) {
+            this.renderChoices(this.currentChoices);
+            this.choiceHint.setVisible(true);
+        } else {
+            this.continueHint.setVisible(true);
+        }
+    }
+
+    renderChoices(choices) {
+        this.clearChoices();
+        const btnW = (TEXT_W - 16) / 2;
+        const btnH = 36;
+        const y = BOX_Y + 122;
+
+        choices.forEach((choice, i) => {
+            const x = TEXT_X + i * (btnW + 16);
+            const bg = this.add
+                .rectangle(x, y, btnW, btnH, 0x161b25)
+                .setOrigin(0)
+                .setStrokeStyle(1, 0x3b4456)
+                .setInteractive({ useHandCursor: true });
+            const label = this.add
+                .text(x + 14, y + btnH / 2, `[${choice.key}] ${choice.label}`, {
+                    ...MONO,
+                    fontSize: '15px',
+                    color: '#e0e6f0',
+                })
+                .setOrigin(0, 0.5);
+
+            bg.on('pointerover', () => bg.setFillStyle(0x1f2633).setStrokeStyle(1, 0xffdd66));
+            bg.on('pointerout', () => bg.setFillStyle(0x161b25).setStrokeStyle(1, 0x3b4456));
+            bg.on('pointerdown', () => this.selectChoice(i));
+
+            this.dialogueContainer.add([bg, label]);
+            this.choiceButtons.push(bg, label);
+        });
+    }
+
+    clearChoices() {
+        for (const obj of this.choiceButtons) obj.destroy();
+        this.choiceButtons = [];
+    }
+
+    passDebounce() {
+        const now = performance.now();
+        if (now - this.lastAdvanceAt < D.ADVANCE_DEBOUNCE_MS) return false;
+        this.lastAdvanceAt = now;
+        return true;
+    }
+
+    selectChoice(index) {
+        if (!this.dialogueVisible || !this.currentChoices) return;
+        const choice = this.currentChoices[index];
+        if (!choice || !this.passDebounce()) return;
+        if (this.isTyping) this.onLineTyped();
+        this.clearChoices();
+        this.currentChoices = null;
+        this.lineCallbacks.onChoice(choice);
+    }
+
+    handleDialogueAdvance() {
+        if (!this.dialogueVisible || !this.passDebounce()) return;
+        if (this.isTyping) {
+            this.onLineTyped();
+            return;
+        }
+        if (this.currentChoices) return; // must pick an answer
+        this.lineCallbacks.onContinue();
+    }
+
+    // ----- Input -----
+
+    onAdvanceKey(event) {
+        if (event && event.repeat) return;
+        this.handleDialogueAdvance();
+    }
+
+    onChoiceOneKey(event) {
+        if (event && event.repeat) return;
+        this.selectChoice(0);
+    }
+
+    onChoiceTwoKey(event) {
+        if (event && event.repeat) return;
+        this.selectChoice(1);
+    }
+
+    onSkipKey(event) {
+        if (event) event.preventDefault();
+        if (!this.dialogueVisible || !this.lineSkippable) return;
+        this.lineCallbacks.onSkip();
+    }
+
+    onDialoguePointer(pointer, currentlyOver) {
+        if (currentlyOver && currentlyOver.length > 0) return; // a choice button handles it
+        if (pointer.rightButtonDown()) return;
+        this.handleDialogueAdvance();
+    }
+
+    bindDialogueInput() {
+        if (this.dialogueBound) return;
+        this.dialogueBound = true;
+        const kb = this.input.keyboard;
+        kb.on('keydown-SPACE', this.onAdvanceKey, this);
+        kb.on('keydown-ENTER', this.onAdvanceKey, this);
+        kb.on('keydown-ONE', this.onChoiceOneKey, this);
+        kb.on('keydown-NUMPAD_ONE', this.onChoiceOneKey, this);
+        kb.on('keydown-TWO', this.onChoiceTwoKey, this);
+        kb.on('keydown-NUMPAD_TWO', this.onChoiceTwoKey, this);
+        kb.on('keydown-TAB', this.onSkipKey, this);
+        this.input.on('pointerdown', this.onDialoguePointer, this);
+    }
+
+    unbindDialogueInput() {
+        if (!this.dialogueBound) return;
+        this.dialogueBound = false;
+        const kb = this.input.keyboard;
+        kb.off('keydown-SPACE', this.onAdvanceKey, this);
+        kb.off('keydown-ENTER', this.onAdvanceKey, this);
+        kb.off('keydown-ONE', this.onChoiceOneKey, this);
+        kb.off('keydown-NUMPAD_ONE', this.onChoiceOneKey, this);
+        kb.off('keydown-TWO', this.onChoiceTwoKey, this);
+        kb.off('keydown-NUMPAD_TWO', this.onChoiceTwoKey, this);
+        kb.off('keydown-TAB', this.onSkipKey, this);
+        this.input.off('pointerdown', this.onDialoguePointer, this);
+    }
+
+    hideDialogue() {
+        this.stopTypewriter();
+        this.isTyping = false;
+        this.dialogueVisible = false;
+        this.currentChoices = null;
+        this.lineCallbacks = null;
+        this.currentSpeakerId = null;
+        this.unbindDialogueInput();
+        if (!this.dialogueContainer) return; // UI already shut down
+        this.clearChoices();
+        this.dialogueContainer.setVisible(false);
+    }
+
+    cleanupDialogueInput() {
+        this.hideDialogue();
+        this.dialogueContainer = null;
+        this.dialogueReady = false;
+    }
+
+    // =====================================================================
+    // End cards
+    // =====================================================================
+
     showGameOver(stats) {
-        this.renderEndCard('GAME OVER', '#ff4466', stats);
+        this.renderEndCard('PREDICTION FAILED', '#ff4466', stats, {
+            subtitle: '"No... that won\'t work."',
+            prompt: 'Press R to Rewind',
+        });
     }
 
     showVictory(stats) {
-        this.renderEndCard('STAGE CLEAR', '#66ffaa', stats);
+        this.renderEndCard('STAGE CLEAR', '#66ffaa', stats, {
+            subtitle: 'Vance will run it again tomorrow.',
+            prompt: 'Press R to Restart',
+        });
     }
 
-    renderEndCard(title, titleColor, stats) {
+    renderEndCard(title, titleColor, stats, { subtitle, prompt }) {
+        this.hideDialogue();
         const cx = CONFIG.ARENA_WIDTH / 2;
         const cy = CONFIG.ARENA_HEIGHT / 2;
 
@@ -158,11 +518,21 @@ export class UIScene extends Phaser.Scene {
             .setDepth(200);
 
         this.add
-            .text(cx, cy - 75, title, {
+            .text(cx, cy - 110, title, {
                 ...MONO,
                 fontSize: '58px',
                 color: titleColor,
                 fontStyle: 'bold',
+            })
+            .setOrigin(0.5)
+            .setDepth(201);
+
+        this.add
+            .text(cx, cy - 58, subtitle, {
+                ...MONO,
+                fontSize: '18px',
+                color: '#aab0bf',
+                fontStyle: 'italic',
             })
             .setOrigin(0.5)
             .setDepth(201);
@@ -205,7 +575,7 @@ export class UIScene extends Phaser.Scene {
             .setDepth(201);
 
         this.add
-            .text(cx, cy + 120, 'Press R to Restart', {
+            .text(cx, cy + 120, prompt, {
                 ...MONO,
                 fontSize: '20px',
                 color: '#ffffff',

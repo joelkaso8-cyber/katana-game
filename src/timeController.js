@@ -24,7 +24,8 @@ export class TimeController {
         return this.currentBoost;
     }
 
-    update(isHeld, deltaMs) {
+    update(isHeld, deltaMs, freezeWorld = false) {
+        if (freezeWorld) return;
         if (this.slowmoActive && isHeld && this.slowmoEnergy > 0) {
             this.slowmoEnergy -= (CONFIG.SLOWMO_DRAIN * deltaMs) / 1000;
             if (this.slowmoEnergy <= 0) {

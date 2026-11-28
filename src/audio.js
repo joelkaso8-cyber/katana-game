@@ -142,6 +142,23 @@ export class AudioManager {
             try { osc.stop(); osc.disconnect(); filter.disconnect(); gain.disconnect(); } catch (_) {}
         }, 200);
     }
+
+    playBlip(pitch = 440, waveType = 'square') {
+        this.tone({
+            freq: pitch, dur: 0.025, type: waveType,
+            vol: 0.06, attack: 0.002,
+        });
+    }
+
+    playGuardBlip() {
+        this.tone({
+            freq: 180 + Math.random() * 40, dur: 0.03,
+            type: 'sawtooth', vol: 0.05,
+        });
+        if (Math.random() < 0.3) {
+            this.noise({ dur: 0.02, vol: 0.03, highpass: 2000 });
+        }
+    }
 }
 
 export const audio = new AudioManager();

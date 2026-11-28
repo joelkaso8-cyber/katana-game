@@ -1,0 +1,80 @@
+export const SPEAKERS = {
+    VANCE: {
+        id: 'vance', name: 'DR. VANCE', tag: 'HANDLER',
+        color: 0x66e0ff, pitch: 300, waveType: 'triangle',
+    },
+    ZERO: {
+        id: 'zero', name: 'SUBJECT ZERO', tag: 'ASSASSIN',
+        color: 0xff5566, pitch: 720, waveType: 'square',
+    },
+    GUARD: {
+        id: 'guard', name: 'FACILITY GUARD', tag: 'RADIO',
+        color: 0xffaa22, pitch: 180, waveType: 'sawtooth',
+    },
+};
+
+export const INTRO_DIALOGUE = {
+    id: 'intro', pauseRun: true, skippable: false,
+    lines: [
+        { speaker: 'VANCE', text: "Subject Zero. Can you hear me?" },
+        { speaker: 'ZERO',  text: "Loud and clear, doctor." },
+        {
+            speaker: 'VANCE',
+            text: "Three floors. Twelve guards. One vault. Before we begin — confirm your condition.",
+            choices: [
+                { key: '1', label: '"Just give me the target."',        tone: 'cold'     },
+                { key: '2', label: '"The Chronos withdrawal is worse."', tone: 'unstable' },
+            ],
+        },
+        { speaker: 'VANCE', text: '', toneBased: true, scope: 'intro' },
+    ],
+};
+
+export const INTRO_FINAL_COLD =
+    "Cold as always. Good. Cold is what survives. Target is at the top floor. Bring back what's in the vault — and don't open it.";
+
+export const INTRO_FINAL_UNSTABLE =
+    "Worse than yesterday, or worse than you'll admit? The drug doesn't like to be ignored, Zero. Neither do I. Bring back the vault. Don't open it. I mean it.";
+
+export const WAVE_COMMS = {
+    2: {
+        id: 'comms-2', pauseRun: true, skippable: true,
+        lines: [
+            { speaker: 'GUARD', text: "—shooter on floor two! He's—he's hitting the bullets back, what the hell—" },
+            { speaker: 'GUARD', text: "Say again, repeat, I didn't copy— [static] Radio's dead." },
+        ],
+    },
+    3: {
+        id: 'comms-3', pauseRun: true, skippable: true,
+        lines: [
+            { speaker: 'GUARD', text: "He's slowing down. I swear to God, everything is—crawling—" },
+            { speaker: 'GUARD', text: "The vault. He's heading for the vault. Someone tell the doctor—" },
+        ],
+    },
+};
+
+export const OUTRO_TWIST = {
+    id: 'outro', pauseRun: true, skippable: false,
+    lines: [
+        { speaker: 'ZERO',  text: "I'm at the vault. It's not a vault — it's a bedroom. There's a crayon drawing on the wall. It says 'for Dad.'" },
+        { speaker: 'VANCE', text: "You drew that. When you were six." },
+        { speaker: 'ZERO',  text: "I don't remember any of this." },
+        { speaker: 'ZERO',  text: "You're my father." },
+        { speaker: 'VANCE', text: "I'm your father. And you've cleared this facility forty-two times. Every year, on the anniversary, I dose myself with Chronos and run the tape. You reach the vault. You say 'Dad.' And then I rewind." },
+        { speaker: 'VANCE', text: '', toneBased: true, scope: 'outro' },
+    ],
+};
+
+export const OUTRO_FINAL_COLD =
+    "Close your eyes, sweetheart. You'll be home soon. You're always home soon.";
+
+export const OUTRO_FINAL_UNSTABLE =
+    "Close your eyes, sweetheart. I don't know how many more tapes I have in me. But I'll keep recording. For you. Always for you.";
+
+export function resolveIntroFinal(tone) {
+    return tone === 'unstable' ? INTRO_FINAL_UNSTABLE : INTRO_FINAL_COLD;
+}
+
+export function resolveOutroFinal(tone) {
+    return tone === 'unstable' ? OUTRO_FINAL_UNSTABLE : OUTRO_FINAL_COLD;
+}

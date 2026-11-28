@@ -25,12 +25,15 @@ src/
   bullet.js             Gunner bullets and parry deflection
   audio.js              Web Audio sound effects (synthesised, no files)
   vfx.js                Slash arcs, sparks, bursts, dust, slow-mo overlay
+  story.js              Speakers and all dialogue scripts (intro, radio comms, outro)
+  dialogue.js           DialogueRunner: plays scripts, pauses the world, handles choices
   scenes/
     game.js             Arena, waves, hit detection, combo, records, win/lose
-    ui.js               HUD (HP, dash, focus, wave, timer, combo, records) and end cards
+    ui.js               HUD, dialogue box (typewriter, choices, skip) and end cards
 tests/
   smoke.spec.js         Boot, canvas size, empty records on first run
   records.spec.js       Saved, corrupted and blocked localStorage
+  dialogue.spec.js      Intro pause, advancing, both choices, TAB skip, restart
 ```
 
 ## Controls
@@ -58,8 +61,22 @@ tests/
 
 ```bash
 npm run build      # production build to dist/
-npm test           # 6 Playwright tests (starts the dev server itself)
+npm test           # 12 Playwright tests (starts the dev server itself)
 npm run preview    # serve the built dist/ folder
 ```
 
 First time on a new machine: `npx playwright install chromium`.
+
+## Narrative: CHRONOS PROTOCOL — The Forty-Second Loop
+
+Subject Zero, an assassin dosed on the time-slowing drug Chronos, is sent by handler Dr. Vance to clear three floors of a facility and bring back what's in the vault, unopened.
+
+- **Intro.** Vance briefs Zero and asks about their condition. The answer sets the tone for the whole run: **[1]** "Just give me the target." (cold) or **[2]** "The Chronos withdrawal is worse." (unstable). Vance's reply, and the ending, change with it.
+- **Radio comms.** Before waves 2 and 3, intercepted guard radio shows the facility falling apart as Zero deflects bullets and bends time.
+- **The twist.** The vault is a child's bedroom with a crayon drawing that says "for Dad." Vance is Zero's father. Zero has cleared this facility forty-two times: every year, on the anniversary, Vance doses himself with Chronos and replays the tape until Zero reaches the vault and says "Dad". Then he rewinds. **R doesn't just restart the run, it's Vance rewinding the tape.** Death reads "PREDICTION FAILED"; a clear reads "Vance will run it again tomorrow."
+
+**Pause guarantees.** While dialogue is on screen, physics is paused, `runTime` does not advance, slow-mo energy does not drain or recharge, and enemies and bullets freeze. The final timer covers only the fight, so best times stay fair. The outro plays before the Stage Clear card and the record save.
+
+**Controls in dialogue.** SPACE, Enter or click finishes the line, then continues. 1 / 2 (or clicking a button) picks an answer.
+
+**TAB skip on replays.** The first intro can't be skipped. After that (`neon_katana_intro_seen` in localStorage), TAB skips the intro on every restart. The radio comms can always be skipped with TAB; the outro can't.

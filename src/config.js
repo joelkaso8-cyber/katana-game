@@ -118,10 +118,20 @@ export const CONFIG = {
     // UI
     UI_FONT: '"Courier New", monospace',
 
+    // Dialogue
+    DIALOGUE: {
+        TYPEWRITER_MS: 26,
+        BOX_HEIGHT: 196,
+        BOX_MARGIN_BOTTOM: 32,
+        ADVANCE_DEBOUNCE_MS: 90,
+        BLIP_VOLUME: 0.06,
+    },
+
     // Persistent records (localStorage keys)
     STORAGE_KEYS: {
         BEST_TIME: 'neon_katana_best_time',
         MAX_COMBO: 'neon_katana_max_combo',
+        INTRO_SEEN: 'neon_katana_intro_seen',
     },
 };
 

@@ -5,6 +5,7 @@ import { RusherEnemy, GunnerEnemy } from '../enemy.js';
 import { TimeController } from '../timeController.js';
 import { VFXManager } from '../vfx.js';
 import { audio } from '../audio.js';
+import { DialogueRunner, INTRO_DIALOGUE, WAVE_COMMS, OUTRO_TWIST } from '../dialogue.js';
 
 function rectsOverlap(a, b) {
     return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
@@ -35,6 +36,10 @@ export class GameScene extends Phaser.Scene {
         this.currentWave = 0;
         this.waveState = 'spawning';
         this.wasSlowmoActive = false;
+
+        this.dialogueTone = 'cold';
+        this.dialogueActive = false;
+        this.dialogueRunner = new DialogueRunner(this);
 
         this.records = this.loadRecords();
 
@@ -123,7 +128,6 @@ export class GameScene extends Phaser.Scene {
             { x: 640,  y: 400 },
             { x: 1040, y: 280 },
         ];
-        this.spawnWave(0);
 
         if (this.scene.isActive('UI')) this.scene.stop('UI');
         this.scene.launch('UI', {
@@ -132,13 +136,19 @@ export class GameScene extends Phaser.Scene {
             gameScene: this,
         });
 
+        this.time.delayedCall(0, () => {
+            this.playIntro().then(() => this.spawnWave(0));
+        });
+
         this.input.keyboard.on('keydown-R', this.handleRestart, this);
         this.events.once('shutdown', () => {
             this.input.keyboard.off('keydown-R', this.handleRestart, this);
+            this.dialogueRunner.destroy();
         });
     }
 
     handleRestart() {
+        this.dialogueRunner.destroy();
         this.scene.stop('UI');
         this.scene.restart();
     }
@@ -150,16 +160,58 @@ export class GameScene extends Phaser.Scene {
         };
     }
 
+    // ----- Narrative -----
+
+    // Resolves once the UI scene has run create() (it launches one step after Game).
+    whenUIReady() {
+        const ui = this.scene.get('UI');
+        if (ui.dialogueReady) return Promise.resolve();
+        return new Promise((resolve) => ui.events.once('create', resolve));
+    }
+
+    // Plays a script and resolves when it finishes or is skipped. A restart
+    // destroys the runner without calling onComplete, so stale chains never run.
+    playScript(script) {
+        return new Promise((resolve) => {
+            this.dialogueRunner.play(script, { onComplete: resolve });
+        });
+    }
+
+    playIntro() {
+        const key = CONFIG.STORAGE_KEYS.INTRO_SEEN;
+        const seen = Storage.getNumber(key) === 1;
+        Storage.setNumber(key, 1);
+        const script = seen ? { ...INTRO_DIALOGUE, skippable: true } : INTRO_DIALOGUE;
+        // Start synchronously when the UI is up: a promise hop would let one
+        // update() tick add a frame to runTime before the intro pauses it.
+        if (this.scene.get('UI').dialogueReady) return this.playScript(script);
+        return this.whenUIReady().then(() => this.playScript(script));
+    }
+
+    // WAVE_COMMS is keyed by the 1-based wave number shown in the HUD.
+    playWaveComms(nextWaveIndex) {
+        const comms = WAVE_COMMS[nextWaveIndex + 1];
+        if (!comms) return Promise.resolve();
+        return this.playScript(comms);
+    }
+
+    playOutro() {
+        return this.playScript(OUTRO_TWIST);
+    }
+
+    // ----- Loop -----
+
     update(time, delta) {
-        if (this.gameOver || this.victory) {
-            this.timeController.update(false, delta);
-            return;
-        }
+        this.timeController.update(
+            this.dialogueActive ? false : this.player.keys.E.isDown,
+            delta,
+            this.dialogueActive || this.gameOver || this.victory
+        );
+        if (this.dialogueActive) return;
+        if (this.gameOver || this.victory) return;
 
         this.runTime += delta;
 
-        const slowmoHeld = this.player.keys.E.isDown;
-        this.timeController.update(slowmoHeld, delta);
         this.vfx.setSlowmoActive(this.timeController.slowmoActive);
 
         if (this.timeController.slowmoActive && !this.wasSlowmoActive) {
@@ -383,8 +435,12 @@ export class GameScene extends Phaser.Scene {
         } else {
             this.time.delayedCall(CONFIG.WAVE_INTERMISSION_MS, () => {
                 if (this.gameOver || this.victory) return;
-                this.currentWave++;
-                this.spawnWave(this.currentWave);
+                const nextWaveIndex = this.currentWave + 1;
+                this.playWaveComms(nextWaveIndex).then(() => {
+                    if (this.gameOver || this.victory) return;
+                    this.currentWave = nextWaveIndex;
+                    this.spawnWave(nextWaveIndex);
+                });
             });
         }
     }
@@ -426,35 +482,39 @@ export class GameScene extends Phaser.Scene {
 
     triggerVictory() {
         if (this.victory) return;
+        // Set first: runTime stops and the world stays frozen through the outro.
         this.victory = true;
         audio.stopSlowmoHum();
-        audio.playVictory();
         this.vfx.setSlowmoActive(false);
 
-        const rec = this.records;
-        let isNewBestTime = false;
-        let isNewMaxCombo = false;
+        this.playOutro().then(() => {
+            audio.playVictory();
 
-        if (rec.bestTime === null || this.runTime < rec.bestTime) {
-            isNewBestTime = true;
-            rec.bestTime = this.runTime;
-            Storage.setNumber(CONFIG.STORAGE_KEYS.BEST_TIME, this.runTime);
-        }
+            const rec = this.records;
+            let isNewBestTime = false;
+            let isNewMaxCombo = false;
 
-        if (this.maxCombo > 0 && (rec.maxCombo === null || this.maxCombo > rec.maxCombo)) {
-            isNewMaxCombo = true;
-            rec.maxCombo = this.maxCombo;
-            Storage.setNumber(CONFIG.STORAGE_KEYS.MAX_COMBO, this.maxCombo);
-        }
+            if (rec.bestTime === null || this.runTime < rec.bestTime) {
+                isNewBestTime = true;
+                rec.bestTime = this.runTime;
+                Storage.setNumber(CONFIG.STORAGE_KEYS.BEST_TIME, this.runTime);
+            }
 
-        this.scene.get('UI').showVictory({
-            time: this.runTime,
-            kills: this.kills,
-            runMaxCombo: this.maxCombo,
-            bestTime: rec.bestTime,
-            maxCombo: rec.maxCombo,
-            isNewBestTime,
-            isNewMaxCombo,
+            if (this.maxCombo > 0 && (rec.maxCombo === null || this.maxCombo > rec.maxCombo)) {
+                isNewMaxCombo = true;
+                rec.maxCombo = this.maxCombo;
+                Storage.setNumber(CONFIG.STORAGE_KEYS.MAX_COMBO, this.maxCombo);
+            }
+
+            this.scene.get('UI').showVictory({
+                time: this.runTime,
+                kills: this.kills,
+                runMaxCombo: this.maxCombo,
+                bestTime: rec.bestTime,
+                maxCombo: rec.maxCombo,
+                isNewBestTime,
+                isNewMaxCombo,
+            });
         });
     }
 }

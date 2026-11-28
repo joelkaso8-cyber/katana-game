@@ -3,7 +3,7 @@ import { CONFIG } from './config.js';
 import { GameScene } from './scenes/game.js';
 import { UIScene } from './scenes/ui.js';
 
-new Phaser.Game({
+window.__NEON = new Phaser.Game({
     type: Phaser.AUTO,
     width: CONFIG.ARENA_WIDTH,
     height: CONFIG.ARENA_HEIGHT,
