@@ -8,6 +8,10 @@ export default defineConfig({
     build: {
         outDir: 'dist',
         target: 'es2020',
+        // The Phaser vendor chunk alone is ~1.2 MB minified (318 KB gzip) and can't
+        // be split further. The limit sits just above it, so the warning still fires
+        // if the game's own chunk ever grows past that.
+        chunkSizeWarningLimit: 1300,
         rolldownOptions: {
             output: {
                 // Phaser goes in its own vendor chunk: it only changes when the

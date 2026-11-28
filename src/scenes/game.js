@@ -117,6 +117,7 @@ export class GameScene extends Phaser.Scene {
         this.perkResolve = null;
         this.overdriveUntil = 0;
         this.arcaneWaves = [];
+        this.bounty = null;          // this wave's side goal (wave 2+), see startBounty()
 
         this.enemies = [];
         this.boss = null;
@@ -182,11 +183,14 @@ export class GameScene extends Phaser.Scene {
         this.events.on('postupdate', this.syncSkins, this);
 
         this.input.keyboard.on('keydown-R', this.handleRestart, this);
+        this.input.keyboard.on('keydown-M', this.toggleMute, this);
         this.events.on('skill-chosen', this.chooseSkill, this);
         this.events.on('perk-chosen', this.choosePerk, this);
         this.events.on('player-slash', this.onPlayerSlash, this);
         this.events.once('shutdown', () => {
             this.input.keyboard.off('keydown-R', this.handleRestart, this);
+            this.input.keyboard.off('keydown-M', this.toggleMute, this);
+            this.bounty = null;
             this.events.off('skill-chosen', this.chooseSkill, this);
             this.events.off('perk-chosen', this.choosePerk, this);
             this.events.off('player-slash', this.onPlayerSlash, this);
@@ -221,6 +225,12 @@ export class GameScene extends Phaser.Scene {
             return;
         }
         this.scene.restart();
+    }
+
+    toggleMute(event) {
+        if (event && event.repeat) return;
+        audio.toggleMute();
+        this.events.emit('mute-changed', audio.muted);
     }
 
     loadRecords() {
@@ -291,8 +301,10 @@ export class GameScene extends Phaser.Scene {
         this.vfx.setSlowmoActive(this.timeController.slowmoActive);
 
         if (this.timeController.slowmoActive && !this.wasSlowmoActive) {
+            audio.playSlowMo(true);
             audio.startSlowmoHum();
         } else if (!this.timeController.slowmoActive && this.wasSlowmoActive) {
+            audio.playSlowMo(false);
             audio.stopSlowmoHum();
         }
         this.wasSlowmoActive = this.timeController.slowmoActive;
@@ -321,6 +333,7 @@ export class GameScene extends Phaser.Scene {
 
         if (this.player.justDamaged) {
             this.player.justDamaged = false;
+            this.bountyEvent('damage');
             this.combo = 0;
             this.comboTimer = 0;
             this.cameras.main.shake(CONFIG.SHAKE_DURATION, CONFIG.SHAKE_INTENSITY);
@@ -378,6 +391,7 @@ export class GameScene extends Phaser.Scene {
                     if (parried) {
                         this.vfx.parryImpact(e.sprite.x, e.sprite.y, this.player.facing);
                         this.bumpCombo();
+                        this.bountyEvent('parry');
                     }
                     audio.playHit();
                     if (res === 'kill') this.registerKill(e);
@@ -410,7 +424,7 @@ export class GameScene extends Phaser.Scene {
                 if (b.deflect(this.player.sprite.x, this.player.facing, targetX, aim)) {
                     // parryImpact brings its own flash + micro-shake.
                     this.vfx.parryImpact(b.sprite.x, b.sprite.y, this.player.facing);
-                    audio.playDeflect();
+                    audio.playParry();
                     this.timeController.triggerHitstop(CONFIG.DEFLECT_HITSTOP);
                     this.onProjectileParried();
                 }
@@ -491,6 +505,7 @@ export class GameScene extends Phaser.Scene {
         if (enemy.elite) this.vfx.shockwave(enemy.sprite.x, enemy.sprite.y);
         audio.playDefeat();
         this.kills++;
+        this.bountyEvent('kill');
         this.bumpCombo();
         this.dropKillShards(enemy);
 
@@ -517,6 +532,65 @@ export class GameScene extends Phaser.Scene {
         this.combo++;
         this.maxCombo = Math.max(this.maxCombo, this.combo);
         this.comboTimer = CONFIG.COMBO_DECAY_MS;
+        this.bountyEvent('combo');
+    }
+
+    // ----- In-wave bounties (wave 2+) -----
+
+    /** Picks this wave's side goal. Wave 1 never has one. */
+    startBounty(waveIndex) {
+        this.bounty = null;
+        if (waveIndex < CONFIG.BOUNTY_FROM_WAVE_INDEX) return;
+        const def = Phaser.Utils.Array.GetRandom(CONFIG.BOUNTIES);
+        this.bounty = { ...def, wave: waveIndex, progress: 0, done: false, failed: false };
+        this.events.emit('bounty-start', this.bounty);
+    }
+
+    bountyEvent(kind) {
+        const b = this.bounty;
+        if (!b || b.done || b.failed || this.gameOver || this.victory) return;
+        if (kind === 'damage' && b.id === 'untouched') {
+            b.failed = true;
+            this.events.emit('bounty-progress', b);
+            return;
+        }
+        let advanced = false;
+        if (kind === 'parry' && b.id === 'deflector') advanced = true;
+        if (kind === 'kill' && b.id === 'chronoMaster' && this.timeController.slowmoActive) advanced = true;
+        if (kind === 'combo' && b.id === 'comboKing') {
+            const need = CONFIG.COMBO_RANKS.find((r) => r.rank === CONFIG.BOUNTY_COMBO_RANK).min;
+            if (this.combo >= need) advanced = true;
+        }
+        if (!advanced) return;
+        b.progress++;
+        if (b.progress >= b.goal) this.completeBounty();
+        else this.events.emit('bounty-progress', b);
+    }
+
+    completeBounty() {
+        const b = this.bounty;
+        if (!b || b.done) return;
+        b.done = true;
+        b.progress = b.goal;
+        this.addRunShards(CONFIG.BOUNTY_REWARD);
+        audio.playShard();
+        const ps = this.player.sprite;
+        this.vfx.floatText(ps.x, ps.y - 56, `+${CONFIG.BOUNTY_REWARD} BOUNTY`, '#66ffaa', 16);
+        this.events.emit('bounty-complete', b);
+    }
+
+    /** Wave over: UNTOUCHED pays out if it held; an unfinished bounty just disappears. */
+    endBounty() {
+        const b = this.bounty;
+        if (!b) return;
+        if (!b.done && b.id === 'untouched' && !b.failed) this.completeBounty();
+        else if (!b.done) this.events.emit('bounty-clear');
+        this.bounty = null;
+    }
+
+    clearBounty() {
+        if (this.bounty) this.events.emit('bounty-clear');
+        this.bounty = null;
     }
 
     /** The current style rank entry from CONFIG.COMBO_RANKS, or null at combo 0. */
@@ -569,7 +643,7 @@ export class GameScene extends Phaser.Scene {
         this.addRunShards(value);
         this.vfx.shardBurst(x, y);
         this.vfx.floatText(x, y - 12, `+${value}`, '#66e0ff', 14);
-        audio.playPickup();
+        audio.playShard();
     }
 
     // Called by Props when a chest is cut or touched: shards plus a heal or Overdrive.
@@ -881,6 +955,7 @@ export class GameScene extends Phaser.Scene {
         }
         // Fresh loot and barrels every wave (last wave's leftovers are cleared).
         this.props.spawnForWave(waveIndex, !!wave.boss, this.arena, this.player.sprite.x);
+        this.startBounty(waveIndex);
 
         if (wave.boss) {
             this.spawnBoss(wave.boss === true ? {} : wave.boss);
@@ -989,6 +1064,7 @@ export class GameScene extends Phaser.Scene {
         if (this.enemies.length > 0) return;
 
         this.waveState = 'intermission';
+        this.endBounty();
         if (this.currentWave >= CONFIG.WAVES.length - 1) {
             this.triggerVictory();
             return;
@@ -1021,6 +1097,7 @@ export class GameScene extends Phaser.Scene {
     triggerGameOver() {
         if (this.gameOver) return;
         this.gameOver = true;
+        this.clearBounty();
         this.awardShards(false);
         audio.stopSlowmoHum();
         audio.playGameOver();
@@ -1059,6 +1136,7 @@ export class GameScene extends Phaser.Scene {
     triggerVictory() {
         if (this.victory) return;
         // Set first: runTime stops and the world stays frozen through the outro.
+        this.endBounty(); // an UNTOUCHED final wave still pays before shards are banked
         this.victory = true;
         this.awardShards(true);
         audio.stopSlowmoHum();

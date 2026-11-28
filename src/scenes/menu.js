@@ -162,7 +162,10 @@ export class MenuScene extends Phaser.Scene {
             [K.THREE]: 2, [K.NUMPAD_THREE]: 2,
         }[event.keyCode];
         if (buyIndex !== undefined) this.buy(buyIndex);
-        else if (event.keyCode === K.SPACE || event.keyCode === K.ENTER) this.startMission();
+        else if (event.keyCode === K.M) {
+            const muted = audio.toggleMute();
+            this.message.setColor('#8899aa').setText(muted ? 'Sound off (M).' : 'Sound on (M).');
+        } else if (event.keyCode === K.SPACE || event.keyCode === K.ENTER) this.startMission();
     }
 
     unlockAudio() {

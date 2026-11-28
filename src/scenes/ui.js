@@ -125,12 +125,12 @@ export class UIScene extends Phaser.Scene {
             .text(right, 152, '', { ...MONO, fontSize: '13px', fontStyle: 'bold', color: '#ffaa22' })
             .setOrigin(1, 0);
 
-        // Off-screen enemy counts at the screen edges (the arena is wider than the view).
-        const arrowStyle = { ...MONO, fontSize: '18px', fontStyle: 'bold', color: '#ff5566' };
-        this.leftArrow = this.add.text(30, CONFIG.ARENA_HEIGHT / 2, '', arrowStyle).setOrigin(0, 0.5);
-        this.rightArrow = this.add
-            .text(CONFIG.ARENA_WIDTH - 30, CONFIG.ARENA_HEIGHT / 2, '', arrowStyle)
-            .setOrigin(1, 0.5);
+        // Edge radar: one marker per off-screen enemy (red triangle) or unopened
+        // chest (gold diamond), keyed by the tracked object. Rebuilt every run.
+        this.radarMarkers = new Map();
+
+        this.buildMuteIcon();
+        this.buildBounty();
 
         this.buildStageBanner();
 
@@ -189,6 +189,7 @@ export class UIScene extends Phaser.Scene {
 
         this.events.once('shutdown', this.cleanupDialogueInput, this);
         this.events.once('shutdown', this.unbindBossEvents, this);
+        this.events.once('shutdown', this.unbindBountyEvents, this);
         this.events.once('shutdown', this.cleanupSkillUI, this);
         this.dialogueReady = true;
         this.skillUIReady = true;
@@ -223,7 +224,7 @@ export class UIScene extends Phaser.Scene {
             this.updateXpHUD();
             this.updateComboHUD();
             this.updateLootHUD();
-            this.updateOffscreenArrows();
+            this.updateRadar();
             this.refreshRecordHUD();
         }
     }
@@ -256,23 +257,165 @@ export class UIScene extends Phaser.Scene {
         this.perkText.setText(owned.length ? ['PERKS', ...owned.map((p) => `· ${p.name}`)].join('\n') : '');
     }
 
-    updateOffscreenArrows() {
+    // =====================================================================
+    // Off-screen edge radar
+    // =====================================================================
+
+    /**
+     * Markers live only while a wave is being fought; between waves, on game
+     * over / victory and on shutdown they are all destroyed. Screen coordinates:
+     * x hugs the left or right edge, y follows the target's height, clamped.
+     */
+    updateRadar() {
         const g = this.gameScene;
         const cam = g.cameras && g.cameras.main;
-        if (!cam || !g.enemies || g.gameOver || g.victory) {
-            this.leftArrow.setText('');
-            this.rightArrow.setText('');
+        const live = cam && g.enemies && !g.gameOver && !g.victory
+            && (g.waveState === 'active' || g.waveState === 'spawning');
+        if (!live) {
+            this.clearRadar();
             return;
         }
-        let left = 0;
-        let right = 0;
+        const left = cam.scrollX;
+        const right = cam.scrollX + CONFIG.ARENA_WIDTH;
+        const seen = new Set();
+        const place = (key, x, y, kind) => {
+            if (x >= left && x <= right) return;
+            seen.add(key);
+            let m = this.radarMarkers.get(key);
+            if (!m || !m.active) {
+                m = this.makeRadarMarker(kind);
+                this.radarMarkers.set(key, m);
+            }
+            const onLeft = x < left;
+            m.x = onLeft ? CONFIG.RADAR_EDGE_X : CONFIG.ARENA_WIDTH - CONFIG.RADAR_EDGE_X;
+            m.y = Phaser.Math.Clamp(y - cam.scrollY, CONFIG.RADAR_EDGE_Y, CONFIG.ARENA_HEIGHT - CONFIG.RADAR_EDGE_Y);
+            if (kind === 'enemy') m.setAngle(onLeft ? 180 : 0);
+        };
         for (const e of g.enemies) {
             if (e.dead || !e.sprite || !e.sprite.active) continue;
-            if (e.sprite.x < cam.scrollX) left++;
-            else if (e.sprite.x > cam.scrollX + CONFIG.ARENA_WIDTH) right++;
+            place(e, e.sprite.x, e.sprite.y, 'enemy');
         }
-        this.leftArrow.setText(left ? `◀ ${left}` : '');
-        this.rightArrow.setText(right ? `${right} ▶` : '');
+        const chests = (g.props && g.props.chests) || [];
+        for (const c of chests) place(c, c.x, c.y, 'chest');
+
+        for (const [key, m] of this.radarMarkers) {
+            if (seen.has(key)) continue;
+            if (m.active) m.destroy();
+            this.radarMarkers.delete(key);
+        }
+    }
+
+    makeRadarMarker(kind) {
+        const m = kind === 'enemy'
+            // 12x12 triangle pointing right (+x); turned 180 degrees on the left edge.
+            ? this.add.triangle(0, 0, 0, 0, 12, 6, 0, 12, CONFIG.RADAR_ENEMY_COLOR)
+            // 10x10 diamond: a 7x7 square turned 45 degrees.
+            : this.add.rectangle(0, 0, 7, 7, CONFIG.RADAR_CHEST_COLOR).setAngle(45);
+        return m.setScrollFactor(0).setDepth(CONFIG.RADAR_DEPTH).setStrokeStyle(1, 0x000000, 0.6);
+    }
+
+    clearRadar() {
+        if (!this.radarMarkers || this.radarMarkers.size === 0) return;
+        for (const m of this.radarMarkers.values()) if (m.active) m.destroy();
+        this.radarMarkers.clear();
+    }
+
+    // =====================================================================
+    // Mute icon (top-right). Display only: no input handler, so it never
+    // takes a click. The M key in the Game scene toggles the sound.
+    // =====================================================================
+
+    buildMuteIcon() {
+        const x = CONFIG.ARENA_WIDTH - 18;
+        const y = 22;
+        this.muteBg = this.add.rectangle(x, y, 24, 24, 0x11151d, 0.85)
+            .setStrokeStyle(1, 0x3b4456).setDepth(150);
+        this.muteGlyph = this.add.text(x, y, '\u266A', { ...MONO, fontSize: '16px', fontStyle: 'bold', color: '#66e0ff' })
+            .setOrigin(0.5).setDepth(151);
+        this.muteSlash = this.add.rectangle(x, y, 26, 2, 0xff4466).setAngle(-45).setDepth(152);
+        this.muteShown = null;
+        this.refreshMuteIcon();
+    }
+
+    refreshMuteIcon() {
+        if (!this.muteGlyph || !this.muteGlyph.active) return;
+        const muted = audio.muted;
+        if (muted === this.muteShown) return;
+        this.muteShown = muted;
+        this.muteGlyph.setColor(muted ? '#5a6272' : '#66e0ff');
+        this.muteSlash.setVisible(muted);
+    }
+
+    // =====================================================================
+    // Bounty banner (top-centre, wave 2+). Non-interactive.
+    // =====================================================================
+
+    buildBounty() {
+        this.bountyText = null;
+        this.bountySub = null;
+        this.bountyTimer = null;
+        const events = this.gameScene && this.gameScene.events;
+        if (!events) return;
+        events.on('bounty-start', this.onBountyStart, this);
+        events.on('bounty-progress', this.onBountyProgress, this);
+        events.on('bounty-complete', this.onBountyComplete, this);
+        events.on('bounty-clear', this.destroyBounty, this);
+        events.on('mute-changed', this.refreshMuteIcon, this);
+    }
+
+    unbindBountyEvents() {
+        const events = this.gameScene && this.gameScene.events;
+        if (events) {
+            events.off('bounty-start', this.onBountyStart, this);
+            events.off('bounty-progress', this.onBountyProgress, this);
+            events.off('bounty-complete', this.onBountyComplete, this);
+            events.off('bounty-clear', this.destroyBounty, this);
+            events.off('mute-changed', this.refreshMuteIcon, this);
+        }
+        this.destroyBounty();
+        this.clearRadar();
+    }
+
+    bountyDetail(b) {
+        if (b.failed) return 'FAILED';
+        return b.goal > 1 ? `${b.desc}  ${b.progress}/${b.goal}` : b.desc;
+    }
+
+    onBountyStart(b) {
+        this.destroyBounty();
+        const cx = CONFIG.ARENA_WIDTH / 2;
+        this.bountyText = this.add
+            .text(cx, 88, `BOUNTY: ${b.title}`, { ...MONO, fontSize: '14px', fontStyle: 'bold', color: '#ffdd66' })
+            .setOrigin(0.5, 0).setDepth(940);
+        this.bountySub = this.add
+            .text(cx, 106, this.bountyDetail(b), { ...MONO, fontSize: '11px', color: '#aab0bf' })
+            .setOrigin(0.5, 0).setDepth(940);
+    }
+
+    onBountyProgress(b) {
+        if (!this.bountySub || !this.bountySub.active) return;
+        this.bountySub.setText(this.bountyDetail(b)).setColor(b.failed ? '#5a6272' : '#aab0bf');
+        if (b.failed && this.bountyText && this.bountyText.active) this.bountyText.setColor('#5a6272');
+    }
+
+    onBountyComplete() {
+        if (!this.bountyText || !this.bountyText.active) return;
+        this.bountyText.setText('BOUNTY COMPLETE!').setColor('#66ffaa');
+        if (this.bountySub && this.bountySub.active) {
+            this.bountySub.setText(`+${CONFIG.BOUNTY_REWARD} SHARDS`).setColor('#66e0ff');
+        }
+        if (this.bountyTimer) this.bountyTimer.remove(false);
+        this.bountyTimer = this.time.delayedCall(CONFIG.BOUNTY_COMPLETE_MS, () => this.destroyBounty());
+    }
+
+    destroyBounty() {
+        if (this.bountyTimer) {
+            this.bountyTimer.remove(false);
+            this.bountyTimer = null;
+        }
+        for (const o of [this.bountyText, this.bountySub]) if (o && o.active) o.destroy();
+        this.bountyText = null;
+        this.bountySub = null;
     }
 
     // Big centred "STAGE n / NAME" title when a new stage begins.
@@ -871,6 +1014,8 @@ export class UIScene extends Phaser.Scene {
     }
 
     renderEndCard(title, titleColor, stats, { subtitle, prompt }) {
+        this.destroyBounty();
+        this.clearRadar();
         this.hideDialogue();
         this.hideSkillSelect();
         this.hideBossBar();

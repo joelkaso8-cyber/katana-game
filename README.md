@@ -30,7 +30,7 @@ src/
   player.js             Movement, jump, wall-jump, dash, slash, damage
   enemy.js              Rusher, Gunner, Drone, Turret, the stage bosses, and applyElite()
   bullet.js             Gunner bullets and parry deflection
-  audio.js              Web Audio sound effects (synthesised, no files)
+  audio.js              SoundFX: Web Audio effects (synthesised, no files), M-key mute saved in localStorage
   vfx.js                Slash arcs, sparks, bursts, dust, slow-mo overlay
   sprites.js            Animated pixel-art skins over the physics hitboxes (2x scale, nearest filtering), backdrop
   story.js              Speakers and all dialogue scripts (intro, radio comms, outro)
@@ -43,6 +43,8 @@ tests/
   smoke.spec.js         Boot, canvas size, empty records on first run
   records.spec.js       Saved, corrupted and blocked localStorage
   dialogue.spec.js      Intro pause, advancing, both choices, TAB skip, restart
+  gameplay.spec.js      Slow-mo drain, game-over freeze, wave 1 count, victory chime, outro freeze
+  phase-f.spec.js       SoundFX in headless Chromium, mute persistence, edge radar, bounties
 ```
 
 ## Controls
@@ -56,13 +58,16 @@ tests/
 | Slash, parry bullets | J or left mouse button |
 | Slow-mo (hold) | E |
 | Restart | R |
+| Mute / unmute | M |
 
 ## Core mechanics
 
 - **Time control (`timeController.js`).** Holding E slows the world to 0.35x while the player still moves at 0.85x. The player's speed boost blends in over 60 ms instead of snapping, and the blend pauses during hit-stop. Slow-mo drains focus energy and recharges when released. Hit-stop briefly pauses physics on every hit, timed in real time so it always ends.
 - **Enemies (`enemy.js`).** Rushers patrol, chase, flash orange with a `!` before lunging, then recover. Gunners keep their distance, show a red aim laser, then fire. Both flash white and get knocked back when hit.
 - **Bullets and parries (`bullet.js`).** Slashing a bullet deflects it toward the nearest enemy at higher speed, where it deals damage.
-- **Waves and stages.** 15 waves in three stages: Neon Slums (1-5), Cyber Foundry (6-10, amber tint) and Orbital Spire (11-15, violet tint). Each stage swaps the platform layout. Wave 1 spawns on the first screen; later waves spawn anywhere in x 100-2300, and edge arrows count enemies off screen. HP reaching 0 loses.
+- **Waves and stages.** 15 waves in three stages: Neon Slums (1-5), Cyber Foundry (6-10, amber tint) and Orbital Spire (11-15, violet tint). Each stage swaps the platform layout. Wave 1 spawns on the first screen; later waves spawn anywhere in x 100-2300.
+- **Edge radar.** While a wave is being fought, every enemy outside the camera gets a red triangle and every unopened chest a gold diamond on the nearest screen edge, at the target's height. Markers are destroyed when the wave ends, on game over and on restart.
+- **Bounties (wave 2+).** Each wave from 2 on picks one side goal: UNTOUCHED (no damage), DEFLECTOR (2 parries), CHRONO MASTER (3 kills in slow-mo) or COMBO KING (reach rank B). It shows top-centre; completing it pays +25 shards into the run total and shows BOUNTY COMPLETE! for 1.2 s. Progress resets every wave. HP reaching 0 loses.
 - **Bosses (waves 5, 10, 15).** Slum Enforcer (20 HP), Foundry Warden (30 HP, faster fire), Vault Guardian (40 HP). Each hovers at top-ledge height near the player and fires aimed shots that parry straight back at it. Only the Vault Guardian ends the run.
 - **Arena.** The world is 2400 px wide; the camera follows the player and the HUD stays pinned.
 - **Loot and hazards (every wave, cleared at wave start).** 6-10 bobbing Chronos Shards (+1, +2 from wave 6), a 60% chance of 1-2 treasure chests (always on boss waves: 5-15 shards plus +20 HP or 10 s of OVERDRIVE +50% damage) and 2-3 explosive barrels. Cut a barrel or hit it with a deflected bullet: it blasts enemies in a 150 px radius, throws you back if you're within 110 px, and sets off nearby barrels.
@@ -70,13 +75,13 @@ tests/
 - **Combo rank D/C/B/A/S.** Kills and parries add to the combo; 4 s without one, or taking damage, resets it. Higher ranks give up to 1.5x kill shards and up to 15% faster slashes.
 - **Elites (wave 4+).** 18% of normal enemies spawn gold with a purple aura: 1.25x size, 2x HP, +25% speed, 3x shards and a shockwave on death.
 - **Records (localStorage).** Best clear time (`neon_katana_best_time`) and highest combo (`neon_katana_max_combo`) are saved and shown on the HUD and end cards, with a `★ NEW BEST!` highlight. Storage access is wrapped in `try/catch`, so corrupted values or blocked storage never stop the game.
-- **Audio and effects (`audio.js`, `vfx.js`).** All sounds are generated with Web Audio after the first key or click (browser autoplay rules). Effects use Phaser shapes and tweens, plus a tint and scanlines while slow-mo is active.
+- **Audio and effects (`audio.js`, `vfx.js`).** All sounds are generated with Web Audio after the first key or click anywhere on the page (browser autoplay rules); every `play*` call is wrapped in try/catch. M mutes (saved as `neon_katana_sound_muted`); the speaker icon top-right shows the state. Effects use Phaser shapes and tweens, plus a tint and scanlines while slow-mo is active.
 
 ## Verify
 
 ```bash
 npm run build      # production build to dist/
-npm test           # 18 Playwright tests (starts the dev server itself; stop any old dev server first)
+npm test           # 22 Playwright tests (starts the dev server itself; stop any old dev server first)
 npm run preview    # serve the built dist/ folder
 ```
 

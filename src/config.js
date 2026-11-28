@@ -262,6 +262,26 @@ export const CONFIG = {
         { rank: 'S', min: 15, shardMult: 1.5,  slashCooldownMult: 0.85, color: 0xff5ad2 },
     ],
 
+    // In-wave bounties: from wave 2 on, one random side goal per wave. Completing it
+    // pays BOUNTY_REWARD shards into the run total. Progress never carries over.
+    BOUNTY_FROM_WAVE_INDEX: 1,
+    BOUNTY_REWARD: 25,
+    BOUNTY_COMPLETE_MS: 1200,
+    BOUNTIES: [
+        { id: 'untouched',    title: 'UNTOUCHED',     desc: 'Take no damage this wave', goal: 1 },
+        { id: 'deflector',    title: 'DEFLECTOR',     desc: 'Land 2 parries',           goal: 2 },
+        { id: 'chronoMaster', title: 'CHRONO MASTER', desc: '3 kills in slow-mo',       goal: 3 },
+        { id: 'comboKing',    title: 'COMBO KING',    desc: 'Reach combo rank B',       goal: 1 },
+    ],
+    BOUNTY_COMBO_RANK: 'B',
+
+    // Off-screen edge radar (ui.js): markers for enemies and unopened chests.
+    RADAR_EDGE_X: 16,
+    RADAR_EDGE_Y: 40,
+    RADAR_DEPTH: 950,
+    RADAR_ENEMY_COLOR: 0xff3344,
+    RADAR_CHEST_COLOR: 0xffd966,
+
     // Elite enemies (wave 4+, never bosses)
     ELITE_FROM_WAVE_INDEX: 3,
     ELITE_CHANCE: 0.18,
@@ -329,6 +349,7 @@ export const CONFIG = {
         UPG_MAX_HP: 'neon_katana_upg_max_hp',
         UPG_DAMAGE: 'neon_katana_upg_damage',
         UPG_SLOWMO: 'neon_katana_upg_slowmo',
+        SOUND_MUTED: 'neon_katana_sound_muted',   // 1 = muted (M key)
     },
 
     // Meta-progression: Chronos Shards earned per run, spent in the menu (upgrades.js).
