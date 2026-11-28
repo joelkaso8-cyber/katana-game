@@ -243,6 +243,115 @@ export class VFXManager {
         }
     }
 
+    /** Rising label in the world, e.g. "+3" over a pickup or "OVERDRIVE!". */
+    floatText(x, y, text, color = '#66e0ff', size = 16) {
+        const t = this.scene.add
+            .text(x, y, text, {
+                fontFamily: CONFIG.UI_FONT,
+                fontSize: `${size}px`,
+                fontStyle: 'bold',
+                color,
+                stroke: '#05070b',
+                strokeThickness: 4,
+            })
+            .setOrigin(0.5)
+            .setDepth(40);
+        this.scene.tweens.add({
+            targets: t,
+            y: y - 46,
+            alpha: 0,
+            duration: 900,
+            ease: 'Cubic.easeOut',
+            onComplete: () => t.destroy(),
+        });
+    }
+
+    /** Small burst for a collected shard (or many, for a chest). */
+    shardBurst(x, y, color = CONFIG.SHARD_COLOR, count = 8) {
+        for (let i = 0; i < count; i++) {
+            const angle = rand(0, Math.PI * 2);
+            const dist = rand(16, 40 + count * 2);
+            const p = this.scene.add.rectangle(x, y, 4, 4, Math.random() < 0.3 ? 0xffffff : color).setDepth(16);
+            this.scene.tweens.add({
+                targets: p,
+                x: x + Math.cos(angle) * dist,
+                y: y + Math.sin(angle) * dist,
+                alpha: 0,
+                duration: rand(220, 360),
+                ease: 'Quad.easeOut',
+                onComplete: () => p.destroy(),
+            });
+        }
+        const ring = this.scene.add.circle(x, y, 6).setStrokeStyle(2, color, 1).setDepth(16);
+        this.scene.tweens.add({
+            targets: ring,
+            scale: 3,
+            alpha: 0,
+            duration: 240,
+            onComplete: () => ring.destroy(),
+        });
+    }
+
+    /** Barrel blast: fireball, shock ring, embers and a strong shake. */
+    explosion(x, y, radius) {
+        const ball = this.scene.add.circle(x, y, radius * 0.35, 0xffb347, 0.9).setDepth(18);
+        this.scene.tweens.add({
+            targets: ball,
+            scale: 2.6,
+            alpha: 0,
+            duration: 320,
+            ease: 'Cubic.easeOut',
+            onComplete: () => ball.destroy(),
+        });
+        const ring = this.scene.add.circle(x, y, radius * 0.25).setStrokeStyle(4, 0xff5a2a, 1).setDepth(18);
+        this.scene.tweens.add({
+            targets: ring,
+            scale: 4,
+            alpha: 0,
+            duration: 360,
+            ease: 'Quad.easeOut',
+            onComplete: () => ring.destroy(),
+        });
+        for (let i = 0; i < 22; i++) {
+            const angle = rand(0, Math.PI * 2);
+            const dist = rand(radius * 0.4, radius * 1.1);
+            const ember = this.scene.add
+                .rectangle(x, y, rand(4, 9), rand(3, 6), pick([0xffe14a, 0xff6a1a, 0xff3a1a, 0xffffff]))
+                .setDepth(18);
+            this.scene.tweens.add({
+                targets: ember,
+                x: x + Math.cos(angle) * dist,
+                y: y + Math.sin(angle) * dist - 20,
+                angle: rand(-180, 180),
+                alpha: 0,
+                duration: rand(300, 520),
+                ease: 'Cubic.easeOut',
+                onComplete: () => ember.destroy(),
+            });
+        }
+        const cam = this.scene.cameras && this.scene.cameras.main;
+        if (cam) {
+            cam.flash(90, 255, 160, 80);
+            cam.shake(160, 0.009);
+        }
+    }
+
+    /** Purple/gold ring when an Elite dies. */
+    shockwave(x, y) {
+        for (const [color, delay] of [[CONFIG.ELITE_AURA, 0], [CONFIG.ELITE_TINT, 70]]) {
+            const ring = this.scene.add.circle(x, y, 14).setStrokeStyle(3, color, 1).setDepth(17);
+            this.scene.tweens.add({
+                targets: ring,
+                scale: 6,
+                alpha: 0,
+                delay,
+                duration: 380,
+                ease: 'Quad.easeOut',
+                onComplete: () => ring.destroy(),
+            });
+        }
+    }
+
     dustPuff(x, y) {
         for (let i = 0; i < 5; i++) {
             const dx = (Math.random() - 0.5) * 36;

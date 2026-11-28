@@ -1,6 +1,6 @@
 # Neon Katana
 
-A fast 2D action arena game built with Phaser 3.90 and Vite. Clear three waves of enemies with a katana, slow-mo and parries, and chase your best time and combo.
+A fast 2D action arena game built with Phaser 3.90 and Vite. Fight through 15 waves across a scrolling 2400 px arena with a katana, slow-mo and parries: three stages, three bosses, loot, roguelite perks and a style rank.
 
 ## Run it
 
@@ -20,10 +20,15 @@ public/                 player.png, enemy.png, platform.png (served at the site 
 src/
   main.js               Phaser.Game config (1280x720, Arcade physics, FIT scaling)
   style.css             Page and canvas layout
-  config.js             All tuning values, storage keys and the safe Storage helper
+  config.js             All tuning values (waves, themes, layouts, loot, ranks), storage keys, Storage helper
+  arena.js              Scrolling world: TileSprite backdrop, floor, walls, per-stage platform layouts and tints
+  props.js              Per-wave Chronos Shard pickups, treasure chests and explosive barrels
+  perks.js              Run-only perk cards offered after each cleared wave
+  skills.js             Level-up skills
+  upgrades.js           Permanent upgrades bought with Chronos Shards in the menu
   timeController.js     Slow-mo, energy, player boost blending, hit-stop
   player.js             Movement, jump, wall-jump, dash, slash, damage
-  enemy.js              RusherEnemy (melee), GunnerEnemy (ranged) and BossEnemy (final wave)
+  enemy.js              Rusher, Gunner, Drone, Turret, the stage bosses, and applyElite()
   bullet.js             Gunner bullets and parry deflection
   audio.js              Web Audio sound effects (synthesised, no files)
   vfx.js                Slash arcs, sparks, bursts, dust, slow-mo overlay
@@ -31,8 +36,9 @@ src/
   story.js              Speakers and all dialogue scripts (intro, radio comms, outro)
   dialogue.js           DialogueRunner: plays scripts, pauses the world, handles choices
   scenes/
-    game.js             Arena, waves, hit detection, combo, records, win/lose
-    ui.js               HUD, dialogue box (typewriter, choices, skip) and end cards
+    menu.js             Main menu and shard shop (skipped under Playwright)
+    game.js             Waves, camera, hit detection, combo rank, loot, perks, records, win/lose
+    ui.js               HUD (pinned), rank meter, cards, stage banner, dialogue box and end cards
 tests/
   smoke.spec.js         Boot, canvas size, empty records on first run
   records.spec.js       Saved, corrupted and blocked localStorage
@@ -56,8 +62,13 @@ tests/
 - **Time control (`timeController.js`).** Holding E slows the world to 0.35x while the player still moves at 0.85x. The player's speed boost blends in over 60 ms instead of snapping, and the blend pauses during hit-stop. Slow-mo drains focus energy and recharges when released. Hit-stop briefly pauses physics on every hit, timed in real time so it always ends.
 - **Enemies (`enemy.js`).** Rushers patrol, chase, flash orange with a `!` before lunging, then recover. Gunners keep their distance, show a red aim laser, then fire. Both flash white and get knocked back when hit.
 - **Bullets and parries (`bullet.js`).** Slashing a bullet deflects it toward the nearest enemy at higher speed, where it deals damage.
-- **Waves.** Waves 1 and 2 are troopers (2 rushers, then 2 rushers + 1 gunner); spawn points blink before enemies appear. HP reaching 0 loses.
-- **Boss: the Vault Guardian (wave 3).** One large red trooper (20 HP, 10x a rusher) hovers along the top-platform level, gliding between the two top ledges. Every 2 seconds it winds up (flashes orange) and fires a big shot at your position (15 damage). Slash a shot to parry it and it flies straight back at the boss, leading its movement; you can also jump-slash it from the middle platform as it passes overhead. Its health bar sits under the wave counter, and its death triggers the victory outro immediately.
+- **Waves and stages.** 15 waves in three stages: Neon Slums (1-5), Cyber Foundry (6-10, amber tint) and Orbital Spire (11-15, violet tint). Each stage swaps the platform layout. Wave 1 spawns on the first screen; later waves spawn anywhere in x 100-2300, and edge arrows count enemies off screen. HP reaching 0 loses.
+- **Bosses (waves 5, 10, 15).** Slum Enforcer (20 HP), Foundry Warden (30 HP, faster fire), Vault Guardian (40 HP). Each hovers at top-ledge height near the player and fires aimed shots that parry straight back at it. Only the Vault Guardian ends the run.
+- **Arena.** The world is 2400 px wide; the camera follows the player and the HUD stays pinned.
+- **Loot and hazards (every wave, cleared at wave start).** 6-10 bobbing Chronos Shards (+1, +2 from wave 6), a 60% chance of 1-2 treasure chests (always on boss waves: 5-15 shards plus +20 HP or 10 s of OVERDRIVE +50% damage) and 2-3 explosive barrels. Cut a barrel or hit it with a deflected bullet: it blasts enemies in a 150 px radius, throws you back if you're within 110 px, and sets off nearby barrels.
+- **Perk cards.** After each cleared wave, pick 1 of 3 run-only boons with 1/2/3 or a click: Arcane Slash, Vampiric Parry, Chronos Siphon, Overclocked Servos, Heavy Blade, Shard Magnet. Under Playwright (`navigator.webdriver`) the cards are skipped.
+- **Combo rank D/C/B/A/S.** Kills and parries add to the combo; 4 s without one, or taking damage, resets it. Higher ranks give up to 1.5x kill shards and up to 15% faster slashes.
+- **Elites (wave 4+).** 18% of normal enemies spawn gold with a purple aura: 1.25x size, 2x HP, +25% speed, 3x shards and a shockwave on death.
 - **Records (localStorage).** Best clear time (`neon_katana_best_time`) and highest combo (`neon_katana_max_combo`) are saved and shown on the HUD and end cards, with a `★ NEW BEST!` highlight. Storage access is wrapped in `try/catch`, so corrupted values or blocked storage never stop the game.
 - **Audio and effects (`audio.js`, `vfx.js`).** All sounds are generated with Web Audio after the first key or click (browser autoplay rules). Effects use Phaser shapes and tweens, plus a tint and scanlines while slow-mo is active.
 
@@ -65,7 +76,7 @@ tests/
 
 ```bash
 npm run build      # production build to dist/
-npm test           # 12 Playwright tests (starts the dev server itself)
+npm test           # 18 Playwright tests (starts the dev server itself; stop any old dev server first)
 npm run preview    # serve the built dist/ folder
 ```
 

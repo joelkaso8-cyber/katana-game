@@ -118,6 +118,21 @@ export class AudioManager {
         });
     }
 
+    playPickup() {
+        this.tone({ freq: 1180 + Math.random() * 120, freqEnd: 1760, dur: 0.07, type: 'triangle', vol: 0.14 });
+    }
+
+    playChest() {
+        [660, 880, 1320].forEach((f, i) => {
+            setTimeout(() => this.tone({ freq: f, dur: 0.12, type: 'triangle', vol: 0.2 }), i * 60);
+        });
+    }
+
+    playExplosion() {
+        this.noise({ dur: 0.45, vol: 0.6, highpass: 120 });
+        this.tone({ freq: 140, freqEnd: 32, dur: 0.45, type: 'sawtooth', vol: 0.4 });
+    }
+
     startSlowmoHum() {
         if (!this.unlocked || this.slowmoOsc) return;
         const now = this.ctx.currentTime;

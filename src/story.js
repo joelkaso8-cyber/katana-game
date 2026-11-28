@@ -20,7 +20,7 @@ export const INTRO_DIALOGUE = {
         { speaker: 'ZERO',  text: "Loud and clear, doctor." },
         {
             speaker: 'VANCE',
-            text: "Five floors. Ten guards. And a Vault Guardian. Before we begin — confirm your condition.",
+            text: "Fifteen floors. Three districts, a warden for each. And the Vault Guardian at the top. Before we begin — confirm your condition.",
             choices: [
                 { key: '1', label: '"Just give me the target."',        tone: 'cold'     },
                 { key: '2', label: '"The Chronos withdrawal is worse."', tone: 'unstable' },
@@ -61,6 +61,32 @@ export const WAVE_COMMS = {
     },
     5: {
         id: 'comms-5', pauseRun: true, skippable: true,
+        lines: [
+            { speaker: 'GUARD', text: "Enforcer to the slums floor! He's cutting through everyone—" },
+            { speaker: 'VANCE', text: "Their district boss. Same tricks as the turrets, only it floats. Return its fire." },
+        ],
+    },
+    6: {
+        id: 'comms-6', pauseRun: true, skippable: true,
+        lines: [
+            { speaker: 'VANCE', text: "You're through the slums. Next is the Cyber Foundry." },
+            { speaker: 'VANCE', text: "Hotter floors, and they've had time to prepare for you. The gold-glowing ones take twice the cutting." },
+        ],
+    },
+    10: {
+        id: 'comms-10', pauseRun: true, skippable: true,
+        lines: [
+            { speaker: 'GUARD', text: "Warden, he's on the foundry deck. Light him up, light everything up—" },
+        ],
+    },
+    11: {
+        id: 'comms-11', pauseRun: true, skippable: true,
+        lines: [
+            { speaker: 'VANCE', text: "Orbital Spire. Last district. The air's thin up there, Zero. So is my patience." },
+        ],
+    },
+    15: {
+        id: 'comms-15', pauseRun: true, skippable: true,
         lines: [
             { speaker: 'GUARD', text: "He's slowing down. I swear to God, everything is—crawling—" },
             { speaker: 'GUARD', text: "The vault. He's heading for the vault. Someone tell the doctor—" },

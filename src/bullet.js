@@ -56,7 +56,7 @@ export class Bullet {
         const s = this.sprite;
         if (!s || !s.active) return true;
         if (performance.now() - this.spawnedAt > CONFIG.BULLET_LIFETIME) return true;
-        return s.x < -20 || s.x > CONFIG.ARENA_WIDTH + 20 || s.y < -20 || s.y > CONFIG.ARENA_HEIGHT + 20;
+        return s.x < -20 || s.x > CONFIG.WORLD_WIDTH + 20 || s.y < -20 || s.y > CONFIG.WORLD_HEIGHT + 20;
     }
 
     destroy() {

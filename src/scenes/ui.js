@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { CONFIG } from '../config.js';
 import { audio } from '../audio.js';
+import { PERKS } from '../perks.js';
 
 const BAR_W = 200;
 const BAR_H = 12;
@@ -39,6 +40,10 @@ export class UIScene extends Phaser.Scene {
     }
 
     create() {
+        // Everything in this scene is HUD: pin each object to the screen as it is
+        // added, so nothing drifts if this camera ever scrolls or shakes.
+        this.events.on(Phaser.Scenes.Events.ADDED_TO_SCENE, this.pinToScreen, this);
+
         this.add.text(36, 20, 'HP', { ...MONO, fontSize: '12px', color: '#8899aa' });
         this.add.rectangle(36, 44, BAR_W, BAR_H, 0x222831).setOrigin(0, 0.5);
         this.hpFill = this.add
@@ -69,6 +74,15 @@ export class UIScene extends Phaser.Scene {
             color: '#7a8496',
         });
 
+        // Perks picked this run, one per line.
+        this.perkText = this.add.text(36, 236, '', {
+            ...MONO,
+            fontSize: '11px',
+            color: '#8899aa',
+            lineSpacing: 3,
+        });
+        this.perkKey = '';
+
         this.waveText = this.add
             .text(CONFIG.ARENA_WIDTH / 2, 24, `WAVE 1 / ${CONFIG.WAVES.length}`, {
                 ...MONO,
@@ -89,17 +103,39 @@ export class UIScene extends Phaser.Scene {
             })
             .setOrigin(1, 0);
 
+        // Combo & style rank: big letter, hit count and the decay bar under them.
+        const right = CONFIG.ARENA_WIDTH - 36;
+        this.rankText = this.add
+            .text(right, 48, '', { ...MONO, fontSize: '40px', fontStyle: 'bold', color: '#ffdd66' })
+            .setOrigin(1, 0);
         this.comboText = this.add
-            .text(CONFIG.ARENA_WIDTH - 36, 52, '', {
-                ...MONO,
-                fontSize: '20px',
-                color: '#ffdd66',
-                fontStyle: 'bold',
-            })
+            .text(right - 44, 56, '', { ...MONO, fontSize: '16px', fontStyle: 'bold', color: '#ffdd66' })
+            .setOrigin(1, 0);
+        this.comboSub = this.add
+            .text(right - 44, 76, '', { ...MONO, fontSize: '10px', color: '#7a8496' })
+            .setOrigin(1, 0);
+        this.comboBarBg = this.add.rectangle(right - 150, 100, 150, 4, 0x222831).setOrigin(0, 0.5);
+        this.comboBar = this.add.rectangle(right - 150, 100, 150, 4, 0xffdd66).setOrigin(0, 0.5);
+        this.comboParts = [this.rankText, this.comboText, this.comboSub, this.comboBarBg, this.comboBar];
+
+        this.shardText = this.add
+            .text(right, 132, '', { ...MONO, fontSize: '14px', fontStyle: 'bold', color: '#66e0ff' })
+            .setOrigin(1, 0);
+        this.overdriveText = this.add
+            .text(right, 152, '', { ...MONO, fontSize: '13px', fontStyle: 'bold', color: '#ffaa22' })
             .setOrigin(1, 0);
 
+        // Off-screen enemy counts at the screen edges (the arena is wider than the view).
+        const arrowStyle = { ...MONO, fontSize: '18px', fontStyle: 'bold', color: '#ff5566' };
+        this.leftArrow = this.add.text(30, CONFIG.ARENA_HEIGHT / 2, '', arrowStyle).setOrigin(0, 0.5);
+        this.rightArrow = this.add
+            .text(CONFIG.ARENA_WIDTH - 30, CONFIG.ARENA_HEIGHT / 2, '', arrowStyle)
+            .setOrigin(1, 0.5);
+
+        this.buildStageBanner();
+
         this.bestTimeText = this.add
-            .text(CONFIG.ARENA_WIDTH - 36, 80, '', {
+            .text(CONFIG.ARENA_WIDTH - 36, 112, '', {
                 ...MONO,
                 fontSize: '12px',
                 color: '#7a8496',
@@ -180,16 +216,92 @@ export class UIScene extends Phaser.Scene {
         );
 
         if (this.gameScene) {
-            this.waveText.setText(
-                `WAVE ${this.gameScene.currentWave + 1} / ${CONFIG.WAVES.length}`
-            );
-            this.timerText.setText(formatTime(this.gameScene.runTime));
+            const g = this.gameScene;
+            const stage = g.arena ? `  ·  ${g.arena.theme.name}` : '';
+            this.waveText.setText(`WAVE ${g.currentWave + 1} / ${CONFIG.WAVES.length}${stage}`);
+            this.timerText.setText(formatTime(g.runTime));
             this.updateXpHUD();
-            this.comboText.setText(
-                this.gameScene.combo > 1 ? `x${this.gameScene.combo} COMBO` : ''
-            );
+            this.updateComboHUD();
+            this.updateLootHUD();
+            this.updateOffscreenArrows();
             this.refreshRecordHUD();
         }
+    }
+
+    updateComboHUD() {
+        const g = this.gameScene;
+        const rank = typeof g.comboRank === 'function' ? g.comboRank() : null;
+        this.comboParts.forEach((o) => o.setVisible(!!rank));
+        if (!rank) return;
+        const color = cssColor(rank.color);
+        this.rankText.setText(rank.rank).setColor(color);
+        this.comboText.setText(`x${g.combo} COMBO`).setColor(color);
+        const bonus = Math.round((rank.shardMult - 1) * 100);
+        this.comboSub.setText(bonus > 0 ? `+${bonus}% SHARDS` : 'STYLE');
+        this.comboBar.setFillStyle(rank.color);
+        this.comboBar.scaleX = Math.max(0, Math.min(1, g.comboTimer / CONFIG.COMBO_DECAY_MS));
+    }
+
+    updateLootHUD() {
+        const g = this.gameScene;
+        this.shardText.setText(`◆ ${g.runShards ?? 0} SHARDS`);
+        const left = (g.overdriveUntil ?? 0) - g.runTime;
+        this.overdriveText.setText(left > 0 ? `OVERDRIVE +50%  ${Math.ceil(left / 1000)}s` : '');
+
+        if (!g.perks) return;
+        const owned = PERKS.filter((p) => g.perks[p.id]);
+        const key = owned.map((p) => p.id).join(',');
+        if (key === this.perkKey) return;
+        this.perkKey = key;
+        this.perkText.setText(owned.length ? ['PERKS', ...owned.map((p) => `· ${p.name}`)].join('\n') : '');
+    }
+
+    updateOffscreenArrows() {
+        const g = this.gameScene;
+        const cam = g.cameras && g.cameras.main;
+        if (!cam || !g.enemies || g.gameOver || g.victory) {
+            this.leftArrow.setText('');
+            this.rightArrow.setText('');
+            return;
+        }
+        let left = 0;
+        let right = 0;
+        for (const e of g.enemies) {
+            if (e.dead || !e.sprite || !e.sprite.active) continue;
+            if (e.sprite.x < cam.scrollX) left++;
+            else if (e.sprite.x > cam.scrollX + CONFIG.ARENA_WIDTH) right++;
+        }
+        this.leftArrow.setText(left ? `◀ ${left}` : '');
+        this.rightArrow.setText(right ? `${right} ▶` : '');
+    }
+
+    // Big centred "STAGE n / NAME" title when a new stage begins.
+    buildStageBanner() {
+        const cx = CONFIG.ARENA_WIDTH / 2;
+        this.stageTitle = this.add
+            .text(cx, 230, '', { ...MONO, fontSize: '18px', fontStyle: 'bold', color: '#8899aa' })
+            .setOrigin(0.5)
+            .setAlpha(0);
+        this.stageName = this.add
+            .text(cx, 268, '', { ...MONO, fontSize: '44px', fontStyle: 'bold', color: '#e0e6f0' })
+            .setOrigin(0.5)
+            .setAlpha(0);
+        const events = this.gameScene && this.gameScene.events;
+        if (events) events.on('stage-start', this.showStageBanner, this);
+    }
+
+    showStageBanner({ index, name }) {
+        if (!this.stageName || !this.stageName.active) return;
+        const parts = [this.stageTitle, this.stageName];
+        this.tweens.killTweensOf(parts);
+        this.stageTitle.setText(`STAGE ${index + 1} / ${CONFIG.THEMES.length}`);
+        this.stageName.setText(name);
+        parts.forEach((o) => o.setAlpha(0));
+        this.tweens.add({ targets: parts, alpha: 1, duration: 260, hold: 1300, yoyo: true });
+    }
+
+    pinToScreen(gameObject) {
+        if (gameObject && gameObject.setScrollFactor) gameObject.setScrollFactor(0);
     }
 
     refreshRecordHUD() {
@@ -281,12 +393,35 @@ export class UIScene extends Phaser.Scene {
         const events = this.gameScene && this.gameScene.events;
         if (!events) return;
         events.on('skill-select', this.showSkillSelect, this);
+        events.on('perk-select', this.showPerkSelect, this);
     }
 
     showSkillSelect({ level, offers }) {
+        this.showCardSelect({
+            title: `LEVEL ${level}`,
+            titleColor: '#ffdd66',
+            subtitle: 'Chronos adapts. Choose one.',
+            offers,
+            chosenEvent: 'skill-chosen',
+        });
+    }
+
+    // Post-wave roguelite boons: same cards, picked with 1-3 or a click.
+    showPerkSelect({ wave, offers }) {
+        this.showCardSelect({
+            title: `FLOOR ${wave} CLEARED`,
+            titleColor: '#66e0ff',
+            subtitle: 'Choose a boon for this run.',
+            offers,
+            chosenEvent: 'perk-chosen',
+        });
+    }
+
+    showCardSelect({ title: titleText, titleColor, subtitle, offers, chosenEvent }) {
         if (!this.skillUIReady) return;
         this.hideSkillSelect();
         this.skillOffers = offers;
+        this.cardChosenEvent = chosenEvent;
         this.skillArmedAt = performance.now() + CONFIG.SKILL_ARM_MS;
 
         const cx = CONFIG.ARENA_WIDTH / 2;
@@ -297,10 +432,10 @@ export class UIScene extends Phaser.Scene {
             cx, CONFIG.ARENA_HEIGHT / 2, CONFIG.ARENA_WIDTH, CONFIG.ARENA_HEIGHT, 0x05070b, 0.72
         );
         const title = this.add
-            .text(cx, 168, `LEVEL ${level}`, { ...MONO, fontSize: '40px', fontStyle: 'bold', color: '#ffdd66' })
+            .text(cx, 168, titleText, { ...MONO, fontSize: '40px', fontStyle: 'bold', color: titleColor })
             .setOrigin(0.5);
         const sub = this.add
-            .text(cx, 212, 'Chronos adapts. Choose one.', { ...MONO, fontSize: '16px', color: '#aab0bf' })
+            .text(cx, 212, subtitle, { ...MONO, fontSize: '16px', color: '#aab0bf' })
             .setOrigin(0.5);
         const nums = offers.map((_, i) => String(i + 1));
         const keys = nums.length > 1 ? `${nums.slice(0, -1).join(', ')} or ${nums[nums.length - 1]}` : nums[0];
@@ -357,8 +492,9 @@ export class UIScene extends Phaser.Scene {
         if (performance.now() < this.skillArmedAt) return;
         const skill = this.skillOffers[index];
         if (!skill) return;
+        const event = this.cardChosenEvent || 'skill-chosen';
         this.hideSkillSelect();
-        this.gameScene.events.emit('skill-chosen', skill.id);
+        this.gameScene.events.emit(event, skill.id);
     }
 
     onSkillKey(event) {
@@ -398,7 +534,12 @@ export class UIScene extends Phaser.Scene {
         this.hideSkillSelect();
         this.skillUIReady = false;
         const events = this.gameScene && this.gameScene.events;
-        if (events) events.off('skill-select', this.showSkillSelect, this);
+        if (events) {
+            events.off('skill-select', this.showSkillSelect, this);
+            events.off('perk-select', this.showPerkSelect, this);
+            events.off('stage-start', this.showStageBanner, this);
+        }
+        this.events.off(Phaser.Scenes.Events.ADDED_TO_SCENE, this.pinToScreen, this);
     }
 
     // =====================================================================

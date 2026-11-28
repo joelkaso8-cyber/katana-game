@@ -1,17 +1,22 @@
 import Phaser from 'phaser';
 import { CONFIG, Storage } from '../config.js';
 import { Player } from '../player.js';
-import { RusherEnemy, GunnerEnemy, BossEnemy, DroneEnemy, TurretEnemy } from '../enemy.js';
+import {
+    RusherEnemy, GunnerEnemy, BossEnemy, DroneEnemy, TurretEnemy, applyElite,
+} from '../enemy.js';
 import { TimeController } from '../timeController.js';
 import { VFXManager } from '../vfx.js';
 import { audio } from '../audio.js';
 import { DialogueRunner, INTRO_DIALOGUE, WAVE_COMMS, OUTRO_TWIST } from '../dialogue.js';
 import { rollSkillOffers } from '../skills.js';
+import { createPerkState, rollPerkOffers } from '../perks.js';
+import { Arena } from '../arena.js';
+import { Props } from '../props.js';
 import {
     loadUpgrades, effectiveStats, addShards, getShards, isAutomatedBrowser,
 } from '../upgrades.js';
 import {
-    preloadSprites, createAnimations, addBackdrop, skinPlatform, CharacterSkin,
+    preloadSprites, createAnimations, CharacterSkin, SPRITE_SCALE,
 } from '../sprites.js';
 
 // Spawn data per wave key: marker colour/size, skin tint/scale and constructor.
@@ -40,6 +45,12 @@ function rectsOverlap(a, b) {
     return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
 
+const randInt = (min, max) => min + Math.floor(Math.random() * (max - min + 1));
+
+function enemyRect(e) {
+    return { x: e.sprite.x - e.width / 2, y: e.sprite.y - e.height / 2, w: e.width, h: e.height };
+}
+
 export class GameScene extends Phaser.Scene {
     constructor() {
         super({ key: 'Game' });
@@ -56,10 +67,11 @@ export class GameScene extends Phaser.Scene {
         audio.stopSlowmoHum();
         this.skins = [];
         createAnimations(this); // skips keys that already exist, so R-restarts are safe
-        addBackdrop(this);
+        // Bumped every run: async chains (perk cards, comms) from an older run stop.
+        this.runId = (this.runId || 0) + 1;
 
         this.cameras.main.setBackgroundColor(CONFIG.BG_COLOR);
-        this.physics.world.setBounds(0, 0, CONFIG.ARENA_WIDTH, CONFIG.ARENA_HEIGHT);
+        this.physics.world.setBounds(0, 0, CONFIG.WORLD_WIDTH, CONFIG.WORLD_HEIGHT);
         this.input.mouse.disableContextMenu();
 
         this.input.once('pointerdown', () => audio.unlock());
@@ -94,60 +106,29 @@ export class GameScene extends Phaser.Scene {
         this.shards = getShards();
         this.shardsEarned = 0;
         this.shardsAwarded = false;
+        this.runShards = 0;          // shards picked up / dropped this run, banked at the end
+        this.shardFraction = 0;      // remainder from multiplied kill drops
+
+        // Combo rank, run-only perks, chest buff, Arcane Slash waves.
+        this.comboTimer = 0;
+        this.perks = createPerkState();
+        this.perkSelectActive = false;
+        this.perkOffers = null;
+        this.perkResolve = null;
+        this.overdriveUntil = 0;
+        this.arcaneWaves = [];
 
         this.enemies = [];
         this.boss = null;
         this.bullets = [];
 
-        this.solidPlatforms = this.physics.add.staticGroup();
-
-        const ground = this.add.rectangle(
-            CONFIG.ARENA_WIDTH / 2,
-            CONFIG.ARENA_HEIGHT - 20,
-            CONFIG.ARENA_WIDTH,
-            40,
-            CONFIG.PLATFORM_COLOR
-        );
-        this.physics.add.existing(ground, true);
-        this.solidPlatforms.add(ground);
-        skinPlatform(this, ground);
-
-        const wallLeft = this.add.rectangle(
-            12,
-            CONFIG.ARENA_HEIGHT / 2,
-            24,
-            CONFIG.ARENA_HEIGHT,
-            CONFIG.WALL_COLOR
-        );
-        this.physics.add.existing(wallLeft, true);
-        this.solidPlatforms.add(wallLeft);
-
-        const wallRight = this.add.rectangle(
-            CONFIG.ARENA_WIDTH - 12,
-            CONFIG.ARENA_HEIGHT / 2,
-            24,
-            CONFIG.ARENA_HEIGHT,
-            CONFIG.WALL_COLOR
-        );
-        this.physics.add.existing(wallRight, true);
-        this.solidPlatforms.add(wallRight);
-
-        this.oneWayPlatforms = this.physics.add.staticGroup();
-
-        const oneWayDefs = [
-            { x: 320, y: 570, w: 220, h: 18 },
-            { x: 960, y: 570, w: 220, h: 18 },
-            { x: 640, y: 450, w: 240, h: 18 },
-            { x: 240, y: 330, w: 180, h: 18 },
-            { x: 1040, y: 330, w: 180, h: 18 },
-        ];
-        for (const p of oneWayDefs) {
-            const rect = this.add.rectangle(p.x, p.y, p.w, p.h, CONFIG.ONEWAY_COLOR);
-            this.physics.add.existing(rect, true);
-            rect.body.checkCollision.down = false;
-            this.oneWayPlatforms.add(rect);
-            skinPlatform(this, rect);
-        }
+        // Floor, walls, backdrop and the first stage's platforms (arena.js).
+        this.arena = new Arena(this);
+        this.arena.buildStatic();
+        this.arena.applyTheme(0);
+        this.solidPlatforms = this.arena.solid;
+        this.oneWayPlatforms = this.arena.oneWay;
+        this.props = new Props(this);
 
         this.timeController = new TimeController(this, { maxEnergy: this.stats.slowmoMax });
         this.vfx = new VFXManager(this);
@@ -167,6 +148,11 @@ export class GameScene extends Phaser.Scene {
         this.player.skin = new CharacterSkin(this, this.player, 'player');
         this.skins.push(this.player.skin);
         this.physics.add.collider(this.player.sprite, this.solidPlatforms);
+
+        // The camera follows the player across the wide arena (it never scrolls vertically).
+        const cam = this.cameras.main;
+        cam.setBounds(0, 0, CONFIG.WORLD_WIDTH, CONFIG.WORLD_HEIGHT);
+        cam.startFollow(this.player.sprite, true, CONFIG.CAMERA_LERP, CONFIG.CAMERA_LERP);
         this.physics.add.collider(
             this.player.sprite,
             this.oneWayPlatforms,
@@ -180,15 +166,6 @@ export class GameScene extends Phaser.Scene {
                 return true;
             }
         );
-
-        this.spawnPoints = [
-            { x: 640,  y: CONFIG.ARENA_HEIGHT - 90 },
-            { x: 1120, y: CONFIG.ARENA_HEIGHT - 90 },
-            { x: 320,  y: 520 },
-            { x: 960,  y: 520 },
-            { x: 640,  y: 400 },
-            { x: 1040, y: 280 },
-        ];
 
         if (this.scene.isActive('UI')) this.scene.stop('UI');
         this.scene.launch('UI', {
@@ -206,9 +183,16 @@ export class GameScene extends Phaser.Scene {
 
         this.input.keyboard.on('keydown-R', this.handleRestart, this);
         this.events.on('skill-chosen', this.chooseSkill, this);
+        this.events.on('perk-chosen', this.choosePerk, this);
+        this.events.on('player-slash', this.onPlayerSlash, this);
         this.events.once('shutdown', () => {
             this.input.keyboard.off('keydown-R', this.handleRestart, this);
             this.events.off('skill-chosen', this.chooseSkill, this);
+            this.events.off('perk-chosen', this.choosePerk, this);
+            this.events.off('player-slash', this.onPlayerSlash, this);
+            this.perkSelectActive = false;
+            this.perkOffers = null;
+            this.perkResolve = null; // a restart never resolves the old run's card promise
             this.skillSelectActive = false;
             this.skillOffers = null;
             this.pendingLevelUps = 0;
@@ -221,6 +205,9 @@ export class GameScene extends Phaser.Scene {
 
     syncSkins(time) {
         for (const skin of this.skins) skin.sync(time);
+        for (const e of this.enemies) {
+            if (e.aura && e.sprite.active) e.aura.setPosition(e.sprite.x, e.sprite.y);
+        }
     }
 
     // R mid-run restarts at once. On the end screens it goes to the menu to spend
@@ -284,9 +271,9 @@ export class GameScene extends Phaser.Scene {
 
     // ----- Loop -----
 
-    // Dialogue and the skill screen freeze the run the same way.
+    // Dialogue, the skill screen and the perk cards freeze the run the same way.
     isRunPaused() {
-        return this.dialogueActive || this.skillSelectActive;
+        return this.dialogueActive || this.skillSelectActive || this.perkSelectActive;
     }
 
     update(time, delta) {
@@ -310,10 +297,12 @@ export class GameScene extends Phaser.Scene {
         }
         this.wasSlowmoActive = this.timeController.slowmoActive;
 
+        this.updateCombo(delta);
         this.player.update(time, delta);
         for (const e of this.enemies) e.update(time, delta, this.player);
 
         this.checkSlashHits();
+        this.updateArcaneWaves(delta);
 
         for (let i = this.bullets.length - 1; i >= 0; i--) {
             const b = this.bullets[i];
@@ -328,9 +317,12 @@ export class GameScene extends Phaser.Scene {
             }
         }
 
+        this.props.update(this.player.sprite, this.pickupRadius());
+
         if (this.player.justDamaged) {
             this.player.justDamaged = false;
             this.combo = 0;
+            this.comboTimer = 0;
             this.cameras.main.shake(CONFIG.SHAKE_DURATION, CONFIG.SHAKE_INTENSITY);
             audio.playHurt();
             this.vfx.hitSpark(
@@ -346,6 +338,11 @@ export class GameScene extends Phaser.Scene {
                 if (e.skin) {
                     e.skin.die(); // plays the death animation in place, then fades out
                     this.skins = this.skins.filter((s) => s !== e.skin);
+                }
+                if (e.aura) {
+                    this.tweens.killTweensOf(e.aura);
+                    e.aura.destroy();
+                    e.aura = null;
                 }
                 return false;
             }
@@ -373,16 +370,23 @@ export class GameScene extends Phaser.Scene {
                 this.player.slashHits.add(e);
                 // Cutting a rusher or drone mid wind-up or attack interrupts it: a melee parry.
                 const parried = e.state === 'telegraph' || e.state === 'lunge' || e.state === 'dive';
-                const res = e.takeHit(this.player.sprite.x, this.player.facing, this.stats.damage);
+                const res = e.takeHit(this.player.sprite.x, this.player.facing, this.playerDamage());
                 if (res === 'hit' || res === 'kill') {
                     hitSomething = true;
+                    this.heavyKnockback(e);
                     this.vfx.hitSpark(e.sprite.x, e.sprite.y, this.player.facing);
-                    if (parried) this.vfx.parryImpact(e.sprite.x, e.sprite.y, this.player.facing);
+                    if (parried) {
+                        this.vfx.parryImpact(e.sprite.x, e.sprite.y, this.player.facing);
+                        this.bumpCombo();
+                    }
                     audio.playHit();
                     if (res === 'kill') this.registerKill(e);
                 }
             }
         }
+
+        // Chests burst open and barrels go off when cut.
+        this.props.hitRect(sr, this.player.slashHits);
 
         for (const b of this.bullets) {
             if (!b.sprite.active || b.deflected || this.player.slashHits.has(b)) continue;
@@ -408,6 +412,7 @@ export class GameScene extends Phaser.Scene {
                     this.vfx.parryImpact(b.sprite.x, b.sprite.y, this.player.facing);
                     audio.playDeflect();
                     this.timeController.triggerHitstop(CONFIG.DEFLECT_HITSTOP);
+                    this.onProjectileParried();
                 }
             }
         }
@@ -438,7 +443,7 @@ export class GameScene extends Phaser.Scene {
                 };
                 if (rectsOverlap(br, er)) {
                     const dir = Math.sign(b.sprite.body.velocity.x) || 1;
-                    const res = e.takeHit(b.sprite.x, dir, this.stats.damage);
+                    const res = e.takeHit(b.sprite.x, dir, this.playerDamage());
                     if (res === 'hit' || res === 'kill') {
                         this.vfx.hitSpark(e.sprite.x, e.sprite.y, dir);
                         audio.playHit();
@@ -448,6 +453,7 @@ export class GameScene extends Phaser.Scene {
                     return true;
                 }
             }
+            if (this.props.hitByBullet(br)) return true;
         } else {
             const pr = {
                 x: this.player.sprite.x - CONFIG.PLAYER_WIDTH / 2,
@@ -482,22 +488,219 @@ export class GameScene extends Phaser.Scene {
 
     registerKill(enemy) {
         this.vfx.defeatBurst(enemy.sprite.x, enemy.sprite.y, enemy.color);
+        if (enemy.elite) this.vfx.shockwave(enemy.sprite.x, enemy.sprite.y);
         audio.playDefeat();
         this.kills++;
-        this.combo++;
-        this.maxCombo = Math.max(this.maxCombo, this.combo);
-
-        // The boss ends the run the moment it dies.
-        if (enemy.type === 'boss') {
-            this.events.emit('boss-defeated');
-            this.triggerVictory();
-        }
+        this.bumpCombo();
+        this.dropKillShards(enemy);
 
         if (this.player.skills.vampiricEdge && this.player.hp > 0) {
             const heal = this.player.maxHp * CONFIG.VAMPIRIC_EDGE_HEAL_PCT;
             this.player.hp = Math.min(this.player.maxHp, this.player.hp + heal);
         }
-        this.gainXp(CONFIG.XP_REWARDS[enemy.type] ?? 0);
+        if (this.perks.chronosSiphon) this.refundFocus(CONFIG.CHRONOS_SIPHON_FOCUS_PCT);
+
+        // Stage bosses fall like any enemy; the last one ends the run on the spot.
+        if (enemy.type === 'boss') {
+            this.events.emit('boss-defeated');
+            if (enemy === this.boss) this.boss = null;
+            if (this.currentWave >= CONFIG.WAVES.length - 1) this.triggerVictory();
+        }
+
+        const xp = (CONFIG.XP_REWARDS[enemy.type] ?? 0) * (enemy.elite ? CONFIG.ELITE_XP_MULT : 1);
+        this.gainXp(xp);
+    }
+
+    // ----- Combo rank -----
+
+    bumpCombo() {
+        this.combo++;
+        this.maxCombo = Math.max(this.maxCombo, this.combo);
+        this.comboTimer = CONFIG.COMBO_DECAY_MS;
+    }
+
+    /** The current style rank entry from CONFIG.COMBO_RANKS, or null at combo 0. */
+    comboRank() {
+        let best = null;
+        for (const r of CONFIG.COMBO_RANKS) if (this.combo >= r.min) best = r;
+        return best;
+    }
+
+    updateCombo(delta) {
+        if (this.combo > 0) {
+            this.comboTimer -= delta;
+            if (this.comboTimer <= 0) {
+                this.combo = 0;
+                this.comboTimer = 0;
+            }
+        }
+        const rank = this.comboRank();
+        this.player.slashCooldownMult = rank ? rank.slashCooldownMult : 1;
+    }
+
+    // ----- Shards, chests, barrels -----
+
+    pickupRadius() {
+        return CONFIG.SHARD_PICKUP_RADIUS * (this.perks.shardMagnet ? CONFIG.MAGNET_RADIUS_MULT : 1);
+    }
+
+    addRunShards(n) {
+        this.runShards += n;
+    }
+
+    // Kill drops scale with Elite, combo rank and Shard Magnet. Fractions carry over.
+    dropKillShards(enemy) {
+        const base = enemy.type === 'boss' ? CONFIG.SHARDS_BOSS_KILL : CONFIG.SHARDS_PER_KILL;
+        const rank = this.comboRank();
+        const amount = base
+            * (enemy.elite ? CONFIG.ELITE_SHARD_MULT : 1)
+            * (rank ? rank.shardMult : 1)
+            * (this.perks.shardMagnet ? CONFIG.MAGNET_SHARD_MULT : 1)
+            + this.shardFraction;
+        const whole = Math.floor(amount + 1e-9);
+        this.shardFraction = Math.max(0, amount - whole);
+        if (whole <= 0) return;
+        this.addRunShards(whole);
+        this.vfx.floatText(enemy.sprite.x, enemy.sprite.y - enemy.height / 2 - 8, `+${whole}`, '#66e0ff', 15);
+    }
+
+    // Called by Props when the player touches a shard pickup.
+    collectShard(x, y, value) {
+        this.addRunShards(value);
+        this.vfx.shardBurst(x, y);
+        this.vfx.floatText(x, y - 12, `+${value}`, '#66e0ff', 14);
+        audio.playPickup();
+    }
+
+    // Called by Props when a chest is cut or touched: shards plus a heal or Overdrive.
+    openChest(x, y) {
+        const shards = randInt(CONFIG.CHEST_SHARDS_MIN, CONFIG.CHEST_SHARDS_MAX);
+        this.addRunShards(shards);
+        this.vfx.shardBurst(x, y, 0xffd966, 18);
+        this.vfx.floatText(x, y - 16, `+${shards} SHARDS`, '#ffd966', 16);
+        audio.playChest();
+
+        const p = this.player;
+        if (p.hp < p.maxHp && Math.random() < 0.5) {
+            p.hp = Math.min(p.maxHp, p.hp + CONFIG.CHEST_HEAL);
+            this.vfx.floatText(p.sprite.x, p.sprite.y - 48, `+${CONFIG.CHEST_HEAL} HP`, '#66ff88', 18);
+        } else {
+            this.overdriveUntil = this.runTime + CONFIG.OVERDRIVE_MS;
+            this.vfx.floatText(p.sprite.x, p.sprite.y - 48, 'OVERDRIVE! +50% DMG', '#ffaa22', 18);
+        }
+    }
+
+    // Called by Props when a barrel goes off: heavy AoE damage and knockback.
+    explodeBarrel(x, y) {
+        const R = CONFIG.BARREL_RADIUS;
+        this.vfx.explosion(x, y, R);
+        audio.playExplosion();
+        this.timeController.triggerHitstop(CONFIG.EXPLOSION_HITSTOP);
+
+        for (const e of this.enemies) {
+            if (e.dead || !e.sprite.active) continue;
+            const d = Math.hypot(e.sprite.x - x, e.sprite.y - y);
+            if (d > R + Math.max(e.width, e.height) / 2) continue;
+            const dir = Math.sign(e.sprite.x - x) || 1;
+            e.invincibleUntil = 0; // a blast always lands, even right after a cut
+            const res = e.takeHit(x, dir, CONFIG.EXPLOSION_DAMAGE);
+            if (!res) continue;
+            if (!e.hovers && e.sprite.body) {
+                const push = e.type === 'turret' ? 0.3 : 1;
+                e.sprite.body.setVelocity(dir * CONFIG.EXPLOSION_KNOCKBACK * push, CONFIG.EXPLOSION_LIFT * push);
+            }
+            this.vfx.hitSpark(e.sprite.x, e.sprite.y, dir);
+            if (res === 'kill') this.registerKill(e);
+        }
+
+        // Too close: the blast throws the player clear (knockback only, no damage).
+        const ps = this.player.sprite;
+        if (Math.hypot(ps.x - x, ps.y - y) <= CONFIG.BARREL_PLAYER_RADIUS) {
+            const dir = Math.sign(ps.x - x) || 1;
+            const boost = this.timeController.getPlayerVelocityBoost();
+            ps.body.setVelocity(dir * CONFIG.EXPLOSION_KNOCKBACK * boost, CONFIG.EXPLOSION_LIFT * boost);
+        }
+    }
+
+    // ----- Damage and perks -----
+
+    overdriveActive() {
+        return this.runTime < this.overdriveUntil;
+    }
+
+    playerDamage() {
+        return this.stats.damage
+            * (this.perks.heavyBlade ? CONFIG.HEAVY_BLADE_DAMAGE_MULT : 1)
+            * (this.overdriveActive() ? CONFIG.OVERDRIVE_DAMAGE_MULT : 1);
+    }
+
+    heavyKnockback(e) {
+        if (!this.perks.heavyBlade || e.hovers || !e.sprite.body) return;
+        e.sprite.body.velocity.x *= CONFIG.HEAVY_BLADE_KNOCKBACK_MULT;
+    }
+
+    refundFocus(pct) {
+        const tc = this.timeController;
+        tc.slowmoEnergy = Math.min(tc.maxEnergy, tc.slowmoEnergy + tc.maxEnergy * pct);
+    }
+
+    onProjectileParried() {
+        this.bumpCombo();
+        if (this.perks.vampiricParry && this.player.hp > 0) {
+            this.player.hp = Math.min(this.player.maxHp, this.player.hp + CONFIG.VAMPIRIC_PARRY_HEAL);
+            this.refundFocus(CONFIG.VAMPIRIC_PARRY_FOCUS_PCT);
+        }
+    }
+
+    // Arcane Slash: each live slash launches a piercing crescent from the blade's tip.
+    onPlayerSlash(rect, facing) {
+        if (!this.perks.arcaneSlash) return;
+        const dir = facing < 0 ? -1 : 1;
+        const x = dir > 0 ? rect.x + rect.w : rect.x;
+        const y = rect.y + rect.h / 2;
+        const g = this.add.graphics().setDepth(15);
+        const a0 = dir > 0 ? -0.95 : Math.PI - 0.95;
+        const a1 = dir > 0 ? 0.95 : Math.PI + 0.95;
+        g.lineStyle(5, 0x66e0ff, 0.85);
+        g.beginPath();
+        g.arc(-dir * 18, 0, 30, a0, a1, false);
+        g.strokePath();
+        g.lineStyle(2, 0xffffff, 0.95);
+        g.beginPath();
+        g.arc(-dir * 20, 0, 27, a0, a1, false);
+        g.strokePath();
+        g.setPosition(x, y);
+        this.arcaneWaves.push({ g, dir, travelled: 0, hits: new Set() });
+    }
+
+    // Waves move on world time: slowed in slow-mo, frozen in hit-stop.
+    updateArcaneWaves(delta) {
+        if (this.arcaneWaves.length === 0) return;
+        const world = this.physics.world;
+        const dt = world.isPaused ? 0 : delta / world.timeScale;
+        const step = (CONFIG.ARCANE_WAVE_SPEED * dt) / 1000;
+        for (let i = this.arcaneWaves.length - 1; i >= 0; i--) {
+            const w = this.arcaneWaves[i];
+            w.g.x += w.dir * step;
+            w.travelled += step;
+            w.g.alpha = Math.max(0, 1 - w.travelled / CONFIG.ARCANE_WAVE_RANGE);
+            const r = { x: w.g.x - 16, y: w.g.y - 30, w: 32, h: 60 };
+            for (const e of this.enemies) {
+                if (e.dead || w.hits.has(e) || !rectsOverlap(r, enemyRect(e))) continue;
+                w.hits.add(e);
+                const res = e.takeHit(w.g.x, w.dir, this.playerDamage() * CONFIG.ARCANE_WAVE_DAMAGE_MULT);
+                if (res === 'hit' || res === 'kill') {
+                    this.vfx.hitSpark(e.sprite.x, e.sprite.y, w.dir);
+                    audio.playHit();
+                    if (res === 'kill') this.registerKill(e);
+                }
+            }
+            this.props.hitRect(r, w.hits);
+            if (w.travelled >= CONFIG.ARCANE_WAVE_RANGE || w.g.x < 0 || w.g.x > CONFIG.WORLD_WIDTH) {
+                w.g.destroy();
+                this.arcaneWaves.splice(i, 1);
+            }
+        }
     }
 
     // ----- XP and skills -----
@@ -576,12 +779,75 @@ export class GameScene extends Phaser.Scene {
         this.events.emit('skill-applied', id);
     }
 
-    spawnBoss() {
-        const x = CONFIG.ARENA_WIDTH / 2;
+    // ----- Post-wave perk cards -----
+
+    /**
+     * Resolves once a perk is picked. Pauses the run like the skill screen does.
+     * Skipped (resolves at once) under Playwright, without a ready UI, or when
+     * every perk is already owned.
+     */
+    offerPerks() {
+        if (isAutomatedBrowser()) return Promise.resolve();
+        const offers = rollPerkOffers(this.perks, CONFIG.SKILL_CHOICES);
+        const ui = this.scene.get('UI');
+        const uiReady = ui && ui.skillUIReady && this.scene.isActive('UI');
+        if (offers.length === 0 || !uiReady) return Promise.resolve();
+
+        return new Promise((resolve) => {
+            this.perkSelectActive = true;
+            this.perkOffers = offers;
+            this.perkResolve = resolve;
+            if (!this.physics.world.isPaused) this.physics.world.pause();
+            this.time.paused = true;
+            audio.playLevelUp();
+            this.events.emit('perk-select', { wave: this.currentWave + 1, offers });
+        });
+    }
+
+    choosePerk(id) {
+        if (!this.perkSelectActive || !this.perkOffers) return;
+        if (!this.perkOffers.some((o) => o.id === id)) return;
+        this.applyPerk(id);
+
+        this.perkSelectActive = false;
+        this.perkOffers = null;
+        this.time.paused = false;
+        // The pick key/click must not also jump, dash or slash on the first frame back.
+        const p = this.player;
+        p.prevJ = p.prevLeftClick = p.prevSpace = p.prevW = p.prevShift = p.prevRightClick = true;
+        if (!this.gameOver && !this.victory && this.physics.world.isPaused) {
+            this.physics.world.resume();
+        }
+        const resolve = this.perkResolve;
+        this.perkResolve = null;
+        if (resolve) resolve();
+    }
+
+    applyPerk(id) {
+        if (!(id in this.perks)) return;
+        this.perks[id] = true;
+        if (id === 'overclockedServos') {
+            this.player.moveSpeedMult = CONFIG.SERVOS_SPEED_MULT;
+            this.player.dashCooldownMult = CONFIG.SERVOS_DASH_COOLDOWN_MULT;
+        }
+        this.events.emit('perk-applied', id);
+    }
+
+    // ----- Spawning -----
+
+    spawnBoss(opts = {}) {
+        // Appears on screen, on the roomier side of the player.
+        const px = this.player.sprite.x;
+        const x = Phaser.Math.Clamp(
+            px + (px < CONFIG.WORLD_WIDTH / 2 ? 1 : -1) * 320,
+            CONFIG.BOSS_MIN_X,
+            CONFIG.BOSS_MAX_X
+        );
         const y = CONFIG.BOSS_HOVER_Y;
+        const tint = opts.tint ?? CONFIG.BOSS_TINT;
 
         const marker = this.add
-            .rectangle(x, y, CONFIG.BOSS_WIDTH, CONFIG.BOSS_HEIGHT, CONFIG.BOSS_TINT, 0.35)
+            .rectangle(x, y, CONFIG.BOSS_WIDTH, CONFIG.BOSS_HEIGHT, tint, 0.35)
             .setDepth(9);
         this.tweens.add({ targets: marker, alpha: 0.08, yoyo: true, repeat: -1, duration: 90 });
         audio.playSpawn();
@@ -590,9 +856,9 @@ export class GameScene extends Phaser.Scene {
             marker.destroy();
             if (this.gameOver || this.victory) return;
 
-            const boss = new BossEnemy(this, x, y, (shot) => this.bullets.push(shot));
+            const boss = new BossEnemy(this, x, y, (shot) => this.bullets.push(shot), opts);
             boss.skin = new CharacterSkin(this, boss, 'enemy', {
-                baseTint: CONFIG.BOSS_TINT,
+                baseTint: tint,
                 scale: CONFIG.BOSS_SPRITE_SCALE,
             });
             this.skins.push(boss.skin);
@@ -606,8 +872,18 @@ export class GameScene extends Phaser.Scene {
     spawnWave(waveIndex) {
         this.waveState = 'spawning';
         const wave = CONFIG.WAVES[waveIndex];
+
+        // A new stage every WAVES_PER_THEME waves: new tints and platform layout.
+        const themeIndex = Arena.themeForWave(waveIndex);
+        this.arena.applyTheme(themeIndex);
+        if (waveIndex % CONFIG.WAVES_PER_THEME === 0) {
+            this.events.emit('stage-start', { index: themeIndex, name: this.arena.theme.name });
+        }
+        // Fresh loot and barrels every wave (last wave's leftovers are cleared).
+        this.props.spawnForWave(waveIndex, !!wave.boss, this.arena, this.player.sprite.x);
+
         if (wave.boss) {
-            this.spawnBoss();
+            this.spawnBoss(wave.boss === true ? {} : wave.boss);
             return;
         }
         const queue = [];
@@ -617,9 +893,10 @@ export class GameScene extends Phaser.Scene {
         for (let i = 0; i < (wave.turrets ?? 0); i++) queue.push('turret');
         Phaser.Utils.Array.Shuffle(queue);
 
+        const taken = [];
         let pending = queue.length;
         queue.forEach((type, i) => {
-            const pos = this.spawnPosFor(type, i);
+            const pos = this.spawnPosFor(type, i, waveIndex, taken);
             const def = ENEMY_TYPES[type];
 
             const marker = this.add
@@ -640,6 +917,8 @@ export class GameScene extends Phaser.Scene {
 
                 const onShot = (b) => this.bullets.push(b);
                 const enemy = def.create(this, pos.x, pos.y, onShot);
+                const elite = waveIndex >= CONFIG.ELITE_FROM_WAVE_INDEX && Math.random() < CONFIG.ELITE_CHANCE;
+                if (elite) applyElite(enemy);
 
                 // Drones fly through platforms; everything else stands on them.
                 if (!enemy.hovers) {
@@ -647,11 +926,13 @@ export class GameScene extends Phaser.Scene {
                     this.physics.add.collider(enemy.sprite, this.oneWayPlatforms);
                 }
                 // One trooper sprite for every type; tints and scale tell them apart.
+                const scale = def.scale ?? SPRITE_SCALE;
                 enemy.skin = new CharacterSkin(this, enemy, 'enemy', {
-                    baseTint: def.tint,
-                    scale: def.scale,
+                    baseTint: elite ? CONFIG.ELITE_TINT : def.tint,
+                    scale: elite ? scale * CONFIG.ELITE_SCALE : scale,
                 });
                 this.skins.push(enemy.skin);
+                if (elite) this.addEliteAura(enemy);
                 this.enemies.push(enemy);
 
                 pending--;
@@ -660,15 +941,47 @@ export class GameScene extends Phaser.Scene {
         });
     }
 
-    // Drones appear at their hover altitude, turrets only on the ground floor.
-    spawnPosFor(type, i) {
-        const pos = this.spawnPoints[i % this.spawnPoints.length];
-        if (type === 'drone') return { x: pos.x, y: CONFIG.DRONE_HOVER_Y };
-        if (type === 'turret') {
-            const ground = this.spawnPoints[i % 2]; // the first two points are on the floor
-            return { x: ground.x, y: CONFIG.ARENA_HEIGHT - 40 - CONFIG.TURRET_HEIGHT / 2 };
+    // Pulsing purple glow behind an Elite; syncSkins keeps it on the hitbox.
+    addEliteAura(enemy) {
+        enemy.aura = this.add
+            .ellipse(enemy.sprite.x, enemy.sprite.y, enemy.width * 2.1, enemy.height * 1.5, CONFIG.ELITE_AURA, 0.32)
+            .setDepth(9);
+        this.tweens.add({ targets: enemy.aura, alpha: 0.12, scale: 1.12, yoyo: true, repeat: -1, duration: 380 });
+    }
+
+    /**
+     * Wave 1 uses fixed spots on the first screen (the camera starts at x 0).
+     * Later waves pick random spots across [SPAWN_MIN_X, WORLD_WIDTH - SPAWN_MIN_X],
+     * away from the player. Drones spawn at hover height, turrets on the floor.
+     */
+    spawnPosFor(type, i, waveIndex, taken) {
+        const groundY = (h) => CONFIG.GROUND_TOP - h / 2;
+        if (waveIndex === 0) {
+            const p = CONFIG.WAVE1_SPAWNS[i % CONFIG.WAVE1_SPAWNS.length];
+            if (type === 'drone') return { x: p.x, y: CONFIG.DRONE_HOVER_Y };
+            if (type === 'turret') return { x: p.x, y: groundY(CONFIG.TURRET_HEIGHT) };
+            return { x: p.x, y: p.y };
         }
-        return pos;
+
+        const min = CONFIG.SPAWN_MIN_X;
+        const max = CONFIG.WORLD_WIDTH - CONFIG.SPAWN_MIN_X;
+        const px = this.player.sprite.x;
+
+        if (type === 'drone' || type === 'turret') {
+            let x = min + Math.random() * (max - min);
+            for (let t = 0; t < 20 && Math.abs(x - px) < CONFIG.SPAWN_MIN_PLAYER_DIST; t++) {
+                x = min + Math.random() * (max - min);
+            }
+            return type === 'drone'
+                ? { x, y: CONFIG.DRONE_HOVER_Y }
+                : { x, y: groundY(CONFIG.TURRET_HEIGHT) };
+        }
+
+        // Rushers and gunners: the floor or any ledge.
+        const spot = this.arena.randomSurfacePoint({
+            avoidX: px, avoidDist: CONFIG.SPAWN_MIN_PLAYER_DIST, taken, spacing: 80,
+        });
+        return { x: Phaser.Math.Clamp(spot.x, min, max), y: spot.top - 30 };
     }
 
     updateWaves() {
@@ -678,24 +991,30 @@ export class GameScene extends Phaser.Scene {
         this.waveState = 'intermission';
         if (this.currentWave >= CONFIG.WAVES.length - 1) {
             this.triggerVictory();
-        } else {
-            this.time.delayedCall(CONFIG.WAVE_INTERMISSION_MS, () => {
-                if (this.gameOver || this.victory) return;
-                const nextWaveIndex = this.currentWave + 1;
-                this.playWaveComms(nextWaveIndex).then(() => {
-                    if (this.gameOver || this.victory) return;
+            return;
+        }
+        // Cleared: a beat, then perk cards, then the radio comms, then the next wave.
+        const runId = this.runId;
+        const live = () => runId === this.runId && !this.gameOver && !this.victory;
+        this.time.delayedCall(CONFIG.WAVE_INTERMISSION_MS, () => {
+            if (!live()) return;
+            const nextWaveIndex = this.currentWave + 1;
+            this.offerPerks()
+                .then(() => (live() ? this.playWaveComms(nextWaveIndex) : null))
+                .then(() => {
+                    if (!live()) return;
                     this.currentWave = nextWaveIndex;
                     this.spawnWave(nextWaveIndex);
                 });
-            });
-        }
+        });
     }
 
-    // Chronos Shards: SHARDS_PER_KILL per kill, plus a bonus for a win. Saved once per run.
+    // Chronos Shards: everything collected this run (kills, pickups, chests), plus a
+    // bonus for a win. Saved once per run.
     awardShards(won) {
         if (this.shardsAwarded) return;
         this.shardsAwarded = true;
-        this.shardsEarned = this.kills * CONFIG.SHARDS_PER_KILL + (won ? CONFIG.SHARDS_VICTORY_BONUS : 0);
+        this.shardsEarned = this.runShards + (won ? CONFIG.SHARDS_VICTORY_BONUS : 0);
         this.shards = addShards(this.shardsEarned);
     }
 

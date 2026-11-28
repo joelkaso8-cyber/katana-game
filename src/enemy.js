@@ -15,6 +15,7 @@ export class RusherEnemy {
         this.height = CONFIG.RUSHER_HEIGHT;
         this.hp = CONFIG.RUSHER_HP;
         this.dead = false;
+        this.speedMult = 1; // elites move faster
 
         this.state = 'patrol';
         this.stateTimer = 0;
@@ -60,7 +61,9 @@ export class RusherEnemy {
 
         switch (this.state) {
             case 'patrol': {
-                body.setVelocityX(this.patrolDir * CONFIG.RUSHER_SPEED);
+                // Out of sight in the wide arena: head the player's way instead of pacing.
+                if (Math.abs(dx) > CONFIG.RUSHER_DETECT_RANGE) this.patrolDir = Math.sign(dx) || this.patrolDir;
+                body.setVelocityX(this.patrolDir * CONFIG.RUSHER_SPEED * this.speedMult);
                 this.facing = this.patrolDir;
                 if (body.blocked.right || body.touching.right) this.patrolDir = -1;
                 if (body.blocked.left  || body.touching.left)  this.patrolDir = 1;
@@ -72,7 +75,7 @@ export class RusherEnemy {
             case 'chase': {
                 const sign = Math.sign(dx) || 1;
                 this.facing = sign;
-                body.setVelocityX(sign * CONFIG.RUSHER_CHASE_SPEED);
+                body.setVelocityX(sign * CONFIG.RUSHER_CHASE_SPEED * this.speedMult);
 
                 if (Math.abs(dx) < CONFIG.RUSHER_ATTACK_RANGE && Math.abs(dy) < 60) {
                     this.state = 'telegraph';
@@ -97,7 +100,7 @@ export class RusherEnemy {
                 if (this.stateTimer <= 0) {
                     this.state = 'lunge';
                     this.stateTimer = CONFIG.RUSHER_LUNGE_DURATION;
-                    body.setVelocityX(this.facing * CONFIG.RUSHER_LUNGE_SPEED);
+                    body.setVelocityX(this.facing * CONFIG.RUSHER_LUNGE_SPEED * this.speedMult);
                 }
                 break;
             }
@@ -170,6 +173,7 @@ export class GunnerEnemy {
         this.height = CONFIG.GUNNER_HEIGHT;
         this.hp = CONFIG.GUNNER_HP;
         this.dead = false;
+        this.speedMult = 1; // elites move faster
 
         this.state = 'idle';
         this.stateTimer = 0;
@@ -205,12 +209,11 @@ export class GunnerEnemy {
         switch (this.state) {
             case 'idle': {
                 body.setVelocityX(0);
-                if (dist < CONFIG.GUNNER_DETECT_RANGE) {
-                    if (Math.abs(dist - CONFIG.GUNNER_PREFERRED_DIST) > 90) {
-                        this.state = 'reposition';
-                    } else {
-                        this.beginAim(player);
-                    }
+                // Out of range in the wide arena it walks over instead of idling.
+                if (dist >= CONFIG.GUNNER_DETECT_RANGE || Math.abs(dist - CONFIG.GUNNER_PREFERRED_DIST) > 90) {
+                    this.state = 'reposition';
+                } else {
+                    this.beginAim(player);
                 }
                 break;
             }
@@ -218,9 +221,9 @@ export class GunnerEnemy {
                 const sign = Math.sign(dx) || 1;
                 this.facing = sign;
                 if (dist > CONFIG.GUNNER_PREFERRED_DIST) {
-                    body.setVelocityX(sign * CONFIG.GUNNER_SPEED);
+                    body.setVelocityX(sign * CONFIG.GUNNER_SPEED * this.speedMult);
                 } else {
-                    body.setVelocityX(-sign * CONFIG.GUNNER_SPEED);
+                    body.setVelocityX(-sign * CONFIG.GUNNER_SPEED * this.speedMult);
                 }
                 if (Math.abs(dist - CONFIG.GUNNER_PREFERRED_DIST) <= 70) {
                     this.beginAim(player);
@@ -319,23 +322,26 @@ export class GunnerEnemy {
  * Health changes are announced on the scene's event emitter ('boss-hp').
  */
 export class BossEnemy {
-    constructor(scene, x, y, onShotFired) {
+    // opts (from the wave entry): { name, hp, fireMs, tint }
+    constructor(scene, x, y, onShotFired, opts = {}) {
         this.scene = scene;
         this.onShotFired = onShotFired;
         this.type = 'boss';
-        this.name = CONFIG.BOSS_NAME;
-        this.color = CONFIG.BOSS_TINT;
+        this.name = opts.name ?? CONFIG.BOSS_NAME;
+        this.color = opts.tint ?? CONFIG.BOSS_TINT;
         this.width = CONFIG.BOSS_WIDTH;
         this.height = CONFIG.BOSS_HEIGHT;
-        this.hp = CONFIG.BOSS_HP;
-        this.maxHp = CONFIG.BOSS_HP;
+        this.hp = opts.hp ?? CONFIG.BOSS_HP;
+        this.maxHp = this.hp;
+        this.fireInterval = opts.fireMs ?? CONFIG.BOSS_FIRE_INTERVAL_MS;
         this.dead = false;
+        this.speedMult = 1; // elites move faster
         this.hovers = true;
 
         this.state = 'patrol'; // 'patrol' | 'charge'
-        this.dir = x > CONFIG.ARENA_WIDTH / 2 ? -1 : 1;
+        this.dir = Math.random() < 0.5 ? -1 : 1;
         this.facing = -this.dir;
-        this.fireTimer = CONFIG.BOSS_FIRE_INTERVAL_MS;
+        this.fireTimer = this.fireInterval;
         this.bobTime = 0;
         this.flashUntil = 0;
         this.invincibleUntil = 0;
@@ -363,10 +369,22 @@ export class BossEnemy {
         else if (this.state === 'charge') this.sprite.setFillStyle(0xffaa22);
         else this.sprite.setFillStyle(this.color);
 
-        // Patrol left/right along the top level.
-        if (this.sprite.x <= CONFIG.BOSS_MIN_X && this.dir < 0) this.dir = 1;
-        if (this.sprite.x >= CONFIG.BOSS_MAX_X && this.dir > 0) this.dir = -1;
-        body.setVelocityX(this.dir * CONFIG.BOSS_SPEED);
+        // Patrol left/right along the top level, within BOSS_BAND of the player
+        // (the arena is wider than the screen); glide faster to catch up.
+        const lo = Phaser.Math.Clamp(player.sprite.x - CONFIG.BOSS_BAND, CONFIG.BOSS_MIN_X, CONFIG.BOSS_MAX_X);
+        const hi = Phaser.Math.Clamp(player.sprite.x + CONFIG.BOSS_BAND, CONFIG.BOSS_MIN_X, CONFIG.BOSS_MAX_X);
+        let speed = CONFIG.BOSS_SPEED;
+        if (this.sprite.x < lo) {
+            this.dir = 1;
+            speed = CONFIG.BOSS_CATCHUP_SPEED;
+        } else if (this.sprite.x > hi) {
+            this.dir = -1;
+            speed = CONFIG.BOSS_CATCHUP_SPEED;
+        } else {
+            if (this.sprite.x <= lo + 4 && this.dir < 0) this.dir = 1;
+            if (this.sprite.x >= hi - 4 && this.dir > 0) this.dir = -1;
+        }
+        body.setVelocityX(this.dir * speed);
 
         // Gentle hover bob, steered with velocity so physics time still applies.
         this.bobTime += dt / 1000;
@@ -379,7 +397,7 @@ export class BossEnemy {
         this.state = this.fireTimer <= CONFIG.BOSS_CHARGE_MS ? 'charge' : 'patrol';
         if (this.fireTimer <= 0) {
             this.fire(player);
-            this.fireTimer += CONFIG.BOSS_FIRE_INTERVAL_MS;
+            this.fireTimer += this.fireInterval;
             this.state = 'patrol';
         }
     }
@@ -461,6 +479,7 @@ export class DroneEnemy {
         this.height = CONFIG.DRONE_HEIGHT;
         this.hp = CONFIG.DRONE_HP;
         this.dead = false;
+        this.speedMult = 1; // elites move faster
         this.hovers = true;
 
         this.state = 'hover';
@@ -509,8 +528,8 @@ export class DroneEnemy {
                 );
                 const vx = Phaser.Math.Clamp(
                     (targetX - this.sprite.x) * 3,
-                    -CONFIG.DRONE_SPEED,
-                    CONFIG.DRONE_SPEED
+                    -CONFIG.DRONE_SPEED * this.speedMult,
+                    CONFIG.DRONE_SPEED * this.speedMult
                 );
                 const targetY = CONFIG.DRONE_HOVER_Y + Math.sin(this.swayTime * 2) * 6;
                 body.setVelocity(vx, (targetY - this.sprite.y) * 6);
@@ -545,7 +564,7 @@ export class DroneEnemy {
             }
             case 'recover': {
                 // Climb straight up at a steady speed and bleed off sideways motion.
-                body.setVelocity(body.velocity.x * 0.9, -CONFIG.DRONE_RISE_SPEED);
+                body.setVelocity(body.velocity.x * 0.9, -CONFIG.DRONE_RISE_SPEED * this.speedMult);
                 if (this.sprite.y <= CONFIG.DRONE_HOVER_Y + 8) {
                     this.state = 'hover';
                     this.diveTimer = randomDiveCooldown();
@@ -567,8 +586,8 @@ export class DroneEnemy {
         this.diveDist = len;
         this.facing = Math.sign(dx) || this.facing;
         this.sprite.body.setVelocity(
-            (dx / len) * CONFIG.DRONE_DIVE_SPEED,
-            (dy / len) * CONFIG.DRONE_DIVE_SPEED
+            (dx / len) * CONFIG.DRONE_DIVE_SPEED * this.speedMult,
+            (dy / len) * CONFIG.DRONE_DIVE_SPEED * this.speedMult
         );
     }
 
@@ -629,6 +648,7 @@ export class TurretEnemy {
         this.height = CONFIG.TURRET_HEIGHT;
         this.hp = CONFIG.TURRET_HP;
         this.dead = false;
+        this.speedMult = 1; // elites move faster
 
         this.state = 'advance'; // 'advance' | 'charge'
         this.fireTimer = CONFIG.TURRET_FIRE_INTERVAL_MS;
@@ -661,9 +681,11 @@ export class TurretEnemy {
         this.state = this.fireTimer <= CONFIG.TURRET_CHARGE_MS ? 'charge' : 'advance';
 
         // Creep forward between shots; plant its feet while charging.
+        // Far away in the wide arena it rolls up three times faster.
+        const creep = CONFIG.TURRET_SPEED * this.speedMult * (Math.abs(dx) > 800 ? 3 : 1);
         if (this.state === 'advance' && Math.abs(dx) > CONFIG.TURRET_KEEP_DIST) {
-            body.setVelocityX(this.facing * CONFIG.TURRET_SPEED);
-        } else if (Math.abs(body.velocity.x) <= CONFIG.TURRET_SPEED) {
+            body.setVelocityX(this.facing * creep);
+        } else if (Math.abs(body.velocity.x) <= creep) {
             body.setVelocityX(0); // leave knockback to the drag
         }
 
@@ -711,4 +733,25 @@ export class TurretEnemy {
     cleanup() {
         if (this.sprite && this.sprite.active) this.sprite.destroy();
     }
+}
+
+/**
+ * Turns a freshly spawned non-boss enemy into an Elite: ELITE_SCALE bigger
+ * hitbox, ELITE_HP_MULT health and ELITE_SPEED_MULT speed. The skin tint, aura
+ * and the 3x shard drop are handled by the GameScene (it reads `elite`).
+ */
+export function applyElite(enemy) {
+    if (enemy.type === 'boss' || enemy.elite) return enemy;
+    enemy.elite = true;
+    enemy.hp *= CONFIG.ELITE_HP_MULT;
+    enemy.speedMult *= CONFIG.ELITE_SPEED_MULT;
+
+    const oldH = enemy.height;
+    enemy.width = Math.round(enemy.width * CONFIG.ELITE_SCALE);
+    enemy.height = Math.round(enemy.height * CONFIG.ELITE_SCALE);
+    const s = enemy.sprite;
+    s.y -= (enemy.height - oldH) / 2; // keep the feet where they were
+    s.setSize(enemy.width, enemy.height);
+    s.body.setSize(enemy.width, enemy.height, true);
+    return enemy;
 }

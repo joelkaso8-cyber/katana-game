@@ -58,6 +58,12 @@ export class Player {
         // In-run skills picked on level-up; all off at the start of every run.
         this.skills = createSkillState();
 
+        // Multipliers the GameScene sets from perks and the combo rank.
+        this.moveSpeedMult = 1;
+        this.dashCooldownMult = 1;
+        this.slashCooldownMult = 1;
+        this.lastSlowmoGhostAt = 0;
+
         this.keys = scene.input.keyboard.addKeys(
             'A,D,LEFT,RIGHT,SPACE,W,S,DOWN,SHIFT,E,J'
         );
@@ -72,7 +78,8 @@ export class Player {
     }
 
     dashCooldown() {
-        return CONFIG.DASH_COOLDOWN * (this.skills.dashMaster ? CONFIG.DASH_MASTER_COOLDOWN_MULT : 1);
+        return CONFIG.DASH_COOLDOWN * this.dashCooldownMult
+            * (this.skills.dashMaster ? CONFIG.DASH_MASTER_COOLDOWN_MULT : 1);
     }
 
     getSlashRect() {
@@ -135,7 +142,9 @@ export class Player {
             const mouseMoved =
                 pointer.x !== this.lastMouseX || pointer.y !== this.lastMouseY;
             if (mouseMoved && !left && !right) {
-                this.facing = pointer.worldX >= this.sprite.x ? 1 : -1;
+                // The camera scrolls, so map the pointer through it every time.
+                const world = this.scene.cameras.main.getWorldPoint(pointer.x, pointer.y);
+                this.facing = world.x >= this.sprite.x ? 1 : -1;
                 this.lastMouseX = pointer.x;
                 this.lastMouseY = pointer.y;
             }
@@ -219,9 +228,10 @@ export class Player {
         } else {
             const accelRate = (onGround ? CONFIG.ACCEL : CONFIG.ACCEL * 0.7) * boost;
             const decelRate = (onGround ? CONFIG.DECEL_GROUND : CONFIG.DECEL_AIR) * boost;
+            const speed = CONFIG.MOVE_SPEED * this.moveSpeedMult * boost;
             const targetVX =
-                left && !right ? -CONFIG.MOVE_SPEED * boost
-              : right && !left ? CONFIG.MOVE_SPEED * boost
+                left && !right ? -speed
+              : right && !left ? speed
               : 0;
 
             const dt = delta / 1000;
@@ -259,6 +269,17 @@ export class Player {
         }
 
         this.updateSlash(delta);
+
+        // Slow-mo leaves a fainter cyan trail while moving.
+        if (
+            this.timeController.slowmoActive &&
+            this.dashActiveTimer <= 0 &&
+            Math.abs(body.velocity.x) + Math.abs(body.velocity.y) > 40 &&
+            now - this.lastSlowmoGhostAt > CONFIG.SLOWMO_GHOST_INTERVAL
+        ) {
+            this.spawnAfterimage(CONFIG.SLOWMO_GHOST_ALPHA);
+            this.lastSlowmoGhostAt = now;
+        }
         this.updateAfterimages(now);
 
         this.facingIndicator.x = this.sprite.x + this.facing * (CONFIG.PLAYER_WIDTH / 2 + 4);
@@ -277,7 +298,7 @@ export class Player {
         audio.playDash();
     }
 
-    spawnAfterimage() {
+    spawnAfterimage(alpha = CONFIG.AFTERIMAGE_ALPHA) {
         // Sprite silhouette when the art is loaded, plain block otherwise.
         const img = this.scene.textures.exists('player')
             ? makePlayerGhost(this.scene, this.sprite, this.facing, this.skin)
@@ -289,9 +310,10 @@ export class Player {
                 CONFIG.PLAYER_COLOR
             );
         img.setDepth(5);
-        img.alpha = CONFIG.AFTERIMAGE_ALPHA;
+        img.alpha = alpha;
         this.afterimages.push({
             obj: img,
+            alpha,
             bornAt: performance.now(),
             lifetime: CONFIG.AFTERIMAGE_LIFETIME,
         });
@@ -305,7 +327,7 @@ export class Player {
                 a.obj.destroy();
                 this.afterimages.splice(i, 1);
             } else {
-                a.obj.alpha = CONFIG.AFTERIMAGE_ALPHA * (1 - age / a.lifetime);
+                a.obj.alpha = a.alpha * (1 - age / a.lifetime);
             }
         }
     }
@@ -314,7 +336,7 @@ export class Player {
         this.slashState = 'windup';
         this.slashTimer = CONFIG.SLASH_WINDUP;
         this.slashHits = new Set();
-        this.slashCooldownTimer = CONFIG.SLASH_COOLDOWN;
+        this.slashCooldownTimer = CONFIG.SLASH_COOLDOWN * this.slashCooldownMult;
 
         this.vfx.slashArc(
             this.sprite.x + this.facing * 14,
@@ -334,6 +356,7 @@ export class Player {
             // The blade's hitbox is live from this frame: burst at its centre.
             const r = this.getSlashRect();
             this.vfx.slashBurst(r.x + r.w / 2, r.y + r.h / 2, this.facing, r.w);
+            this.scene.events.emit('player-slash', r, this.facing);
         } else if (this.slashState === 'active' && this.slashTimer <= 0) {
             this.slashState = 'idle';
         }
