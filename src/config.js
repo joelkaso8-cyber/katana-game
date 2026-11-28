@@ -1,71 +1,147 @@
-// Tuning values for every system. Times in ms, speeds in px/s, gravity in px/s².
 export const CONFIG = {
     // Arena
     ARENA_WIDTH: 1280,
     ARENA_HEIGHT: 720,
-    BG_COLOR: '#15171c',
-    PLATFORM_COLOR: 0x3a3f4a,
+    BG_COLOR: 0x0d0f14,
+    PLATFORM_COLOR: 0x2a2f3a,
+    ONEWAY_COLOR: 0x3b4456,
+    WALL_COLOR: 0x1a1f2a,
 
-    // World
-    WORLD_GRAVITY_Y: 1800,
+    // Physics
+    WORLD_GRAVITY_Y: 1400,
 
-    // Player body
-    PLAYER_WIDTH: 28,
-    PLAYER_HEIGHT: 48,
-    PLAYER_COLOR: 0xd9d4c7,
-    PLAYER_MAX_HP: 5,
-
-    // Run
-    MOVE_SPEED: 320,
-    ACCEL: 3000,
-    DECEL_GROUND: 3500,
-    DECEL_AIR: 1200,
+    // Movement
+    MOVE_SPEED: 260,
+    ACCEL: 2600,
+    DECEL_GROUND: 3200,
+    DECEL_AIR: 1600,
 
     // Jump
-    JUMP_VELOCITY: -760,
-    JUMP_CUT_VELOCITY: -260,
+    JUMP_VELOCITY: -620,
+    JUMP_CUT_VELOCITY: -280,
     COYOTE_TIME: 100,
-    JUMP_BUFFER: 120,
+    JUMP_BUFFER: 110,
+
+    // Wall Movement
+    WALL_SLIDE_SPEED: 90,
+    WALL_JUMP_X: 380,
+    WALL_JUMP_Y: -560,
 
     // Dash
-    DASH_SPEED: 900,
-    DASH_DURATION: 150,
-    DASH_COOLDOWN: 450,
+    DASH_SPEED: 520,
+    DASH_DURATION: 140,
+    DASH_COOLDOWN: 500,
+    IFRAMES_DURATION: 180,
     AIR_DASH_MAX: 1,
-    IFRAMES_DURATION: 200,
     AFTERIMAGE_INTERVAL: 25,
-    AFTERIMAGE_ALPHA: 0.4,
-    AFTERIMAGE_LIFETIME: 200,
+    AFTERIMAGE_ALPHA: 0.6,
+    AFTERIMAGE_LIFETIME: 250,
 
     // Slash
-    SLASH_RANGE: 70,
-    SLASH_WINDUP: 60,
-    SLASH_ACTIVE: 100,
-    SLASH_COOLDOWN: 300,
+    SLASH_WINDUP: 40,
+    SLASH_ACTIVE: 80,
+    SLASH_RANGE: 48,
+    SLASH_COOLDOWN: 220,
+    SLASH_KNOCKBACK: 280,
+    HITSTOP: 45,
+    DEFLECT_HITSTOP: 35,
+    SHAKE_DURATION: 60,
+    SHAKE_INTENSITY: 0.005,
 
-    // Impact feel
-    HITSTOP: 80,
-    SHAKE_DURATION: 100,
-    SHAKE_INTENSITY: 0.006,
+    // Slow-Mo
+    WORLD_TIMESCALE: 0.35,
+    PLAYER_SLOWMO_FACTOR: 0.85,
+    SLOWMO_DRAIN: 40,
+    SLOWMO_RECHARGE: 22,
+    SLOWMO_MIN_ACTIVATE: 10,
+    BOOST_BLEND_MS: 60,
 
-    // Slow-mo
-    WORLD_TIMESCALE: 0.35,       // world runs at 0.35x
-    PLAYER_SLOWMO_FACTOR: 0.85,  // player runs at 0.85x
-    SLOWMO_DRAIN: 40,            // energy per second while active
-    SLOWMO_RECHARGE: 20,         // energy per second while released
-    SLOWMO_MIN_ACTIVATE: 20,     // energy needed to start slow-mo
+    // Player
+    PLAYER_MAX_HP: 100,
+    PLAYER_HIT_INVULN: 900,
+    PLAYER_HIT_KNOCKBACK: 280,
+    PLAYER_HIT_KNOCKBACK_Y: -240,
+    PLAYER_COLOR: 0x66e0ff,
+    PLAYER_WIDTH: 28,
+    PLAYER_HEIGHT: 44,
 
-    // Enemy (training dummy)
-    ENEMY_WIDTH: 36,
-    ENEMY_HEIGHT: 56,
-    ENEMY_COLOR: 0xb5483a,
-    ENEMY_HIT_COLOR: 0xffffff,
-    ENEMY_MAX_HP: 3,
-    ENEMY_KNOCKBACK_X: 380,
-    ENEMY_KNOCKBACK_Y: -260,
-    ENEMY_HIT_IFRAMES: 150,
-    ENEMY_FLASH_TIME: 80,
-    ENEMY_RESPAWN_DELAY: 1200,
-    ENEMY_RETURN_DELAY: 800,
-    ENEMY_RETURN_DURATION: 500,
+    // Melee Rusher
+    RUSHER_COLOR: 0xff5566,
+    RUSHER_WIDTH: 32,
+    RUSHER_HEIGHT: 48,
+    RUSHER_SPEED: 130,
+    RUSHER_CHASE_SPEED: 205,
+    RUSHER_HP: 2,
+    RUSHER_DETECT_RANGE: 440,
+    RUSHER_ATTACK_RANGE: 75,
+    RUSHER_TELEGRAPH_MS: 450,
+    RUSHER_LUNGE_SPEED: 490,
+    RUSHER_LUNGE_DURATION: 180,
+    RUSHER_RECOVER_MS: 500,
+    RUSHER_DAMAGE: 20,
+
+    // Ranged Gunner
+    GUNNER_COLOR: 0xb46aff,
+    GUNNER_WIDTH: 32,
+    GUNNER_HEIGHT: 48,
+    GUNNER_SPEED: 95,
+    GUNNER_HP: 1,
+    GUNNER_PREFERRED_DIST: 340,
+    GUNNER_DETECT_RANGE: 750,
+    GUNNER_TELEGRAPH_MS: 650,
+    GUNNER_RECOVER_MS: 950,
+
+    // Bullet
+    BULLET_SPEED: 420,
+    BULLET_DEFLECT_SPEED: 740,
+    BULLET_LIFETIME: 3000,
+    BULLET_SIZE: 8,
+    BULLET_COLOR: 0xff3344,
+    BULLET_DEFLECT_COLOR: 0x66ffaa,
+    BULLET_DAMAGE: 15,
+
+    // Waves
+    WAVES: [
+        { rushers: 2, gunners: 0 },
+        { rushers: 2, gunners: 1 },
+        { rushers: 3, gunners: 2 },
+    ],
+    WAVE_SPAWN_TELEGRAPH_MS: 450,
+    WAVE_INTERMISSION_MS: 1200,
+
+    // VFX
+    VFX_SLASH_LIFETIME: 140,
+    VFX_SPARK_LIFETIME: 250,
+    VFX_BURST_LIFETIME: 420,
+    VFX_DUST_LIFETIME: 300,
+
+    // UI
+    UI_FONT: '"Courier New", monospace',
+
+    // Persistent records (localStorage keys)
+    STORAGE_KEYS: {
+        BEST_TIME: 'neon_katana_best_time',
+        MAX_COMBO: 'neon_katana_max_combo',
+    },
+};
+
+export const Storage = {
+    getNumber(key) {
+        try {
+            const raw = window.localStorage.getItem(key);
+            if (raw === null) return null;
+            const n = Number(raw);
+            return Number.isFinite(n) ? n : null;
+        } catch (_) {
+            return null;
+        }
+    },
+    setNumber(key, value) {
+        try {
+            window.localStorage.setItem(key, String(value));
+            return true;
+        } catch (_) {
+            return false;
+        }
+    },
 };

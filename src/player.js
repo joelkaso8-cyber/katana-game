@@ -1,11 +1,12 @@
 import { CONFIG } from './config.js';
+import { audio } from './audio.js';
 
 export class Player {
-    constructor(scene, x, y, timeController) {
+    constructor(scene, x, y, timeController, vfx) {
         this.scene = scene;
         this.timeController = timeController;
+        this.vfx = vfx;
 
-        // Body
         this.sprite = scene.add.rectangle(
             x, y,
             CONFIG.PLAYER_WIDTH,
@@ -17,24 +18,21 @@ export class Player {
         this.sprite.body.setCollideWorldBounds(true);
         this.sprite.body.setMaxVelocity(2000, 2000);
 
-        // Facing pip
-        this.facingIndicator = scene.add.rectangle(x, y, 6, 20, 0xffffff);
-        this.facingIndicator.setDepth(11);
+        this.facingIndicator = scene.add.rectangle(x, y, 6, 20, 0xffffff).setDepth(11);
 
-        // State
         this.facing = 1;
         this.hp = CONFIG.PLAYER_MAX_HP;
         this.maxHp = CONFIG.PLAYER_MAX_HP;
         this.prevBoost = 1;
+        this.justDamaged = false;
+        this.wasOnGround = false;
 
-        // Jump
         this.coyoteTimer = 0;
         this.jumpBufferTimer = 0;
         this.jumpHeld = false;
         this.prevSpace = false;
         this.prevW = false;
 
-        // Dash
         this.dashCooldownTimer = 0;
         this.dashActiveTimer = 0;
         this.dashDirection = 1;
@@ -45,22 +43,18 @@ export class Player {
         this.prevShift = false;
         this.prevRightClick = false;
 
-        // Slash
-        this.slashState = 'idle'; // 'idle' | 'windup' | 'active'
+        this.slashState = 'idle';
         this.slashTimer = 0;
         this.slashCooldownTimer = 0;
-        this.slashHasHit = false;
-        this.slashVisual = null;
+        this.slashHits = new Set();
         this.prevJ = false;
         this.prevLeftClick = false;
 
-        // Mouse tracking
         this.lastMouseX = -1;
         this.lastMouseY = -1;
 
-        // Input
         this.keys = scene.input.keyboard.addKeys(
-            'A,D,LEFT,RIGHT,SPACE,W,SHIFT,E,J'
+            'A,D,LEFT,RIGHT,SPACE,W,S,DOWN,SHIFT,E,J'
         );
     }
 
@@ -73,8 +67,21 @@ export class Player {
         const cx = this.sprite.x + offX;
         const cy = this.sprite.y;
         const w = CONFIG.SLASH_RANGE;
-        const h = CONFIG.PLAYER_HEIGHT + 10;
+        const h = CONFIG.PLAYER_HEIGHT + 12;
         return { x: cx - w / 2, y: cy - h / 2, w, h };
+    }
+
+    takeDamage(amount, fromX) {
+        if (this.isInvincible() || this.hp <= 0) return false;
+        this.hp = Math.max(0, this.hp - amount);
+        this.invincibleUntil = performance.now() + CONFIG.PLAYER_HIT_INVULN;
+        this.justDamaged = true;
+
+        const boost = this.timeController.getPlayerVelocityBoost();
+        const dir = this.sprite.x >= fromX ? 1 : -1;
+        this.sprite.body.setVelocityX(dir * CONFIG.PLAYER_HIT_KNOCKBACK * boost);
+        this.sprite.body.setVelocityY(CONFIG.PLAYER_HIT_KNOCKBACK_Y * boost);
+        return true;
     }
 
     update(_time, delta) {
@@ -86,23 +93,24 @@ export class Player {
         const right = this.keys.D.isDown || this.keys.RIGHT.isDown;
         const onGround = body.blocked.down || body.touching.down;
 
-        // ---------- Slow-mo boost transition ----------
-        // Convention: any velocity written to body must be multiplied by `boost`
-        // when slow-mo is active, and by 1 otherwise. body.velocity reads are in
-        // this same scaled space — compare against CONFIG.X * boost, not CONFIG.X.
+        if (onGround && !this.wasOnGround) {
+            this.vfx.dustPuff(this.sprite.x, this.sprite.y + CONFIG.PLAYER_HEIGHT / 2);
+        }
+        this.wasOnGround = onGround;
+
         const boost = this.timeController.getPlayerVelocityBoost();
         if (this.prevBoost !== boost) {
             const ratio = boost / this.prevBoost;
             body.velocity.x *= ratio;
             body.velocity.y *= ratio;
-            // Compensate gravity so jump arcs scale correctly.
-            // Velocity scales by boost, so gravity must scale by boost² to keep
-            // the same jump height (boost alone made slow-mo jumps 2.43x higher).
-            body.setGravityY(CONFIG.WORLD_GRAVITY_Y * (boost * boost - 1));
+            body.setGravityY(CONFIG.WORLD_GRAVITY_Y * (boost - 1));
             this.prevBoost = boost;
         }
 
-        // ---------- Facing ----------
+        const wallLeft  = (body.blocked.left  || body.touching.left)  && left;
+        const wallRight = (body.blocked.right || body.touching.right) && right;
+        const wallSliding = !onGround && (wallLeft || wallRight) && this.dashActiveTimer <= 0;
+
         const canTurn = this.slashState === 'idle' && this.dashActiveTimer <= 0;
         if (canTurn) {
             if (left && !right) this.facing = -1;
@@ -117,7 +125,6 @@ export class Player {
             }
         }
 
-        // ---------- Jump / coyote / buffer ----------
         if (onGround) {
             this.coyoteTimer = CONFIG.COYOTE_TIME;
             this.airDashesLeft = CONFIG.AIR_DASH_MAX;
@@ -133,16 +140,27 @@ export class Player {
         this.prevSpace = spaceDown;
         this.prevW = wDown;
 
-        if (this.jumpBufferTimer > 0 && this.coyoteTimer > 0 && this.dashActiveTimer <= 0) {
-            body.setVelocityY(CONFIG.JUMP_VELOCITY * boost);
-            this.coyoteTimer = 0;
-            this.jumpBufferTimer = 0;
-            this.jumpHeld = true;
+        if (this.jumpBufferTimer > 0 && this.dashActiveTimer <= 0) {
+            if (this.coyoteTimer > 0) {
+                body.setVelocityY(CONFIG.JUMP_VELOCITY * boost);
+                this.coyoteTimer = 0;
+                this.jumpBufferTimer = 0;
+                this.jumpHeld = true;
+                this.vfx.dustPuff(this.sprite.x, this.sprite.y + CONFIG.PLAYER_HEIGHT / 2);
+                audio.playJump();
+            } else if (wallSliding) {
+                const wallDir = wallLeft ? -1 : 1;
+                body.setVelocityX(-wallDir * CONFIG.WALL_JUMP_X * boost);
+                body.setVelocityY(CONFIG.WALL_JUMP_Y * boost);
+                this.facing = -wallDir;
+                this.airDashesLeft = CONFIG.AIR_DASH_MAX;
+                this.jumpBufferTimer = 0;
+                this.jumpHeld = true;
+                this.vfx.dustPuff(this.sprite.x + wallDir * 14, this.sprite.y);
+                audio.playJump();
+            }
         }
 
-        // Variable jump — release early to clamp upward velocity.
-        // Compare against the *boost-scaled* threshold; body.velocity.y is scaled
-        // by boost during slow-mo, so an unscaled compare triggers instantly.
         const cutThreshold = CONFIG.JUMP_CUT_VELOCITY * boost;
         if (this.jumpHeld && !spaceDown && !wDown && body.velocity.y < cutThreshold) {
             body.setVelocityY(cutThreshold);
@@ -150,7 +168,6 @@ export class Player {
         }
         if (body.velocity.y >= 0) this.jumpHeld = false;
 
-        // ---------- Dash ----------
         if (this.dashCooldownTimer > 0) this.dashCooldownTimer -= delta;
 
         const shiftDown = this.keys.SHIFT.isDown;
@@ -184,7 +201,6 @@ export class Player {
                 body.setVelocityX(0);
             }
         } else {
-            // ---------- Horizontal movement ----------
             const accelRate = (onGround ? CONFIG.ACCEL : CONFIG.ACCEL * 0.7) * boost;
             const decelRate = (onGround ? CONFIG.DECEL_GROUND : CONFIG.DECEL_AIR) * boost;
             const targetVX =
@@ -203,9 +219,12 @@ export class Player {
                 if (Math.abs(body.velocity.x) <= dec) body.setVelocityX(0);
                 else body.setVelocityX(body.velocity.x - Math.sign(body.velocity.x) * dec);
             }
+
+            if (wallSliding && body.velocity.y > CONFIG.WALL_SLIDE_SPEED * boost) {
+                body.setVelocityY(CONFIG.WALL_SLIDE_SPEED * boost);
+            }
         }
 
-        // ---------- Slash input ----------
         if (this.slashCooldownTimer > 0) this.slashCooldownTimer -= delta;
 
         const jDown = this.keys.J.isDown;
@@ -224,13 +243,11 @@ export class Player {
         }
 
         this.updateSlash(delta);
-
-        // ---------- Visuals ----------
         this.updateAfterimages(now);
 
         this.facingIndicator.x = this.sprite.x + this.facing * (CONFIG.PLAYER_WIDTH / 2 + 4);
         this.facingIndicator.y = this.sprite.y;
-        this.sprite.alpha = this.isInvincible() ? 0.6 : 1;
+        this.sprite.alpha = this.isInvincible() ? 0.55 : 1;
     }
 
     startDash(onGround) {
@@ -240,6 +257,8 @@ export class Player {
         this.invincibleUntil = performance.now() + CONFIG.IFRAMES_DURATION;
         this.lastAfterimageAt = 0;
         if (!onGround) this.airDashesLeft--;
+        this.vfx.dustPuff(this.sprite.x, this.sprite.y + CONFIG.PLAYER_HEIGHT / 2);
+        audio.playDash();
     }
 
     spawnAfterimage() {
@@ -275,47 +294,26 @@ export class Player {
     startSlash() {
         this.slashState = 'windup';
         this.slashTimer = CONFIG.SLASH_WINDUP;
-        this.slashHasHit = false;
+        this.slashHits = new Set();
         this.slashCooldownTimer = CONFIG.SLASH_COOLDOWN;
 
-        const offX = this.facing * (CONFIG.PLAYER_WIDTH / 2 + CONFIG.SLASH_RANGE / 2);
-        this.slashVisual = this.scene.add.rectangle(
-            this.sprite.x + offX,
+        this.vfx.slashArc(
+            this.sprite.x + this.facing * 14,
             this.sprite.y,
-            CONFIG.SLASH_RANGE,
-            CONFIG.PLAYER_HEIGHT + 10,
-            0xffffff
+            this.facing
         );
-        this.slashVisual.setFillStyle(0xffffff, 0.5);
-        this.slashVisual.setDepth(15);
+        audio.playSlash();
     }
 
     updateSlash(delta) {
         if (this.slashState === 'idle') return;
         this.slashTimer -= delta;
 
-        // Anchor the visual to the player in BOTH windup and active so a
-        // dash mid-windup doesn't strand the sword behind the player.
-        if (this.slashVisual) {
-            const offX = this.facing * (CONFIG.PLAYER_WIDTH / 2 + CONFIG.SLASH_RANGE / 2);
-            this.slashVisual.x = this.sprite.x + offX;
-            this.slashVisual.y = this.sprite.y;
-        }
-
-        if (this.slashState === 'windup') {
-            if (this.slashTimer <= 0) {
-                this.slashState = 'active';
-                this.slashTimer = CONFIG.SLASH_ACTIVE;
-                if (this.slashVisual) this.slashVisual.setFillStyle(0xffffff, 0.9);
-            }
-        } else if (this.slashState === 'active') {
-            if (this.slashTimer <= 0) {
-                this.slashState = 'idle';
-                if (this.slashVisual) {
-                    this.slashVisual.destroy();
-                    this.slashVisual = null;
-                }
-            }
+        if (this.slashState === 'windup' && this.slashTimer <= 0) {
+            this.slashState = 'active';
+            this.slashTimer = CONFIG.SLASH_ACTIVE;
+        } else if (this.slashState === 'active' && this.slashTimer <= 0) {
+            this.slashState = 'idle';
         }
     }
 }

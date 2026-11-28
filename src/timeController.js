@@ -1,38 +1,30 @@
 import { CONFIG } from './config.js';
 
-/**
- * Owns the final physics time scale. Composed of:
- *  - slow-mo (physics world slows, player velocity/gravity boosted to 0.85x)
- *  - hit-stop (physics paused; real-time timer guarantees it terminates)
- */
 export class TimeController {
     constructor(scene) {
         this.scene = scene;
         this.slowmoActive = false;
-        this.slowmoEnergy = 100;         // 0..100
-        this.hitstopEndRealTime = 0;     // performance.now() timestamp
+        this.slowmoEnergy = 100;
+        this.hitstopEndRealTime = 0;
+        this.currentBoost = 1;
     }
 
     triggerHitstop(ms) {
-        this.hitstopEndRealTime = performance.now() + ms;
+        this.hitstopEndRealTime = Math.max(
+            this.hitstopEndRealTime,
+            performance.now() + ms
+        );
     }
 
     isInHitstop() {
         return performance.now() < this.hitstopEndRealTime;
     }
 
-    /**
-     * Multiplier to apply to player velocity & gravity commands so the
-     * player feels 0.85x while the world is 0.35x.
-     */
     getPlayerVelocityBoost() {
-        return this.slowmoActive
-            ? CONFIG.PLAYER_SLOWMO_FACTOR / CONFIG.WORLD_TIMESCALE
-            : 1;
+        return this.currentBoost;
     }
 
     update(isHeld, deltaMs) {
-        // --- Slow-mo energy bookkeeping ---
         if (this.slowmoActive && isHeld && this.slowmoEnergy > 0) {
             this.slowmoEnergy -= (CONFIG.SLOWMO_DRAIN * deltaMs) / 1000;
             if (this.slowmoEnergy <= 0) {
@@ -50,27 +42,33 @@ export class TimeController {
             );
         }
 
-        // --- Apply physics time state ---
+        const maxBoost = CONFIG.PLAYER_SLOWMO_FACTOR / CONFIG.WORLD_TIMESCALE;
+        const targetBoost = this.slowmoActive ? maxBoost : 1;
+        if (!this.isInHitstop() && this.currentBoost !== targetBoost) {
+            const maxStep = ((maxBoost - 1) * deltaMs) / CONFIG.BOOST_BLEND_MS;
+            const diff = targetBoost - this.currentBoost;
+            if (Math.abs(diff) <= maxStep) {
+                this.currentBoost = targetBoost;
+            } else {
+                this.currentBoost += Math.sign(diff) * maxStep;
+            }
+        }
+
         if (this.isInHitstop()) {
             if (!this.scene.physics.world.isPaused) {
                 this.scene.physics.world.pause();
             }
+            this.scene.tweens.timeScale = 0;
         } else {
             if (this.scene.physics.world.isPaused) {
                 this.scene.physics.world.resume();
             }
-            // Note: Phaser's `physics.world.timeScale` is INVERTED:
-            //   timeScale > 1 → slower.
             this.scene.physics.world.timeScale = this.slowmoActive
                 ? 1 / CONFIG.WORLD_TIMESCALE
                 : 1;
+            this.scene.tweens.timeScale = this.slowmoActive
+                ? CONFIG.WORLD_TIMESCALE
+                : 1;
         }
-
-        // Scene tweens run on the scene clock (real time), not the physics clock.
-        // Mirror slow-mo onto them so the enemy's return-to-spawn animation
-        // visually matches the rest of the world.
-        this.scene.tweens.timeScale = this.slowmoActive
-            ? CONFIG.WORLD_TIMESCALE
-            : 1;
     }
 }

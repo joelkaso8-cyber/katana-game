@@ -9,3 +9,5 @@ _qa/*.png
 _qa/lighthouse.json
 tests/*.png
 test-results/
+playwright-report/
+blob-report/
