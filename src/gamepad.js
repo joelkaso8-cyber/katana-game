@@ -28,10 +28,17 @@ export function emptyPadState() {
     return { left: false, right: false, down: false, jump: false, slash: false, dash: false, slowmo: false };
 }
 
+/**
+ * Connected pads the browser maps to the standard layout. Others (mapping '') put
+ * sticks, triggers and hats on arbitrary indices; a cheap USB joystick read that
+ * way sent random movement and slashes, so they are ignored (and don't count as
+ * connected for menus or the co-op lobby).
+ */
 function readRaw() {
     try {
         if (typeof navigator === 'undefined' || !navigator.getGamepads) return [];
-        return Array.from(navigator.getGamepads() || []).filter((gp) => gp && gp.connected !== false);
+        return Array.from(navigator.getGamepads() || [])
+            .filter((gp) => gp && gp.connected !== false && gp.mapping === 'standard');
     } catch (_) {
         return [];
     }
