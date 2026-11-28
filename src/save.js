@@ -11,11 +11,13 @@
 //   Phase L: archive [runs, newest first], career { runs, victories, trueEndings, kills },
 //            mastery { WEAPON_ID: { kills, clears, bestHeat } }, achievements.inferno / .bladeMaster
 //   Phase M: flags { vanceHitless }, achievements.phantomBlade / .neonLegend
+//   Phase S: selectedCharacter, unlockedCharacters [ids], bestWave (highest wave completed)
 // migrateSave() runs on boot. It never touches a v1 key and is idempotent: once
 // the version is 2 and the record parses, it does nothing. Every read and write
 // goes through Storage, so blocked or corrupted storage never throws.
 import { CONFIG, Storage } from './config.js';
 import { clampHeat, HEAT_MAX } from './heat.js';
+import { CHARACTERS, CHARACTER_ORDER, DEFAULT_CHARACTER } from './characters.js';
 
 export const SAVE_SCHEMA_VERSION = 2;
 
@@ -117,6 +119,16 @@ function normalize(raw) {
         if (isObj(a[id])) save.achievements[id] = achievementEntry(id, a[id]);
     }
     if (isObj(raw.flags)) save.flags = { vanceHitless: raw.flags.vanceHitless === true };
+    // Characters: unknown ids dropped, KAZE always owned, the selection must be owned.
+    if (Array.isArray(raw.unlockedCharacters)) {
+        const owned = new Set([DEFAULT_CHARACTER, ...raw.unlockedCharacters.filter((id) => CHARACTERS[id])]);
+        save.unlockedCharacters = CHARACTER_ORDER.filter((id) => owned.has(id));
+    }
+    if ('selectedCharacter' in raw) {
+        const owned = save.unlockedCharacters || [DEFAULT_CHARACTER];
+        save.selectedCharacter = owned.includes(raw.selectedCharacter) ? raw.selectedCharacter : DEFAULT_CHARACTER;
+    }
+    if ('bestWave' in raw) save.bestWave = Math.min(CONFIG.WAVES.length, count(Number(raw.bestWave)));
     if (Array.isArray(raw.archive)) {
         save.archive = raw.archive.map(normalizeRun).filter(Boolean).slice(0, CONFIG.ARCHIVE_MAX);
     }
@@ -379,6 +391,11 @@ export function finishRun(run = {}) {
         save.career = c;
     }
 
+    // Highest wave completed (a lost wave doesn't count; a victory completes the last).
+    const reached = Math.min(CONFIG.WAVES.length, Math.max(1, count(run.wave) || 1));
+    const completed = run.result === 'victory' ? reached : reached - 1;
+    save.bestWave = Math.max(save.bestWave ?? 0, completed);
+
     const goal = ACHIEVEMENTS.bladeMaster.goal;
     const bestKills = Math.max(0, ...Object.values(save.mastery).map((x) => x.kills));
     const bm = save.achievements.bladeMaster || achievementEntry('bladeMaster');
@@ -389,7 +406,82 @@ export function finishRun(run = {}) {
     const achievements = [];
     if (bestKills >= goal) achievements.push(...unlockChain('bladeMaster'));
     if (cleared && heat >= HEAT_MAX) achievements.push(...unlockChain('inferno'));
-    return { entry, rankUp: rankAfter > rankBefore ? rankAfter : null, achievements };
+    const characters = syncCharacterUnlocks();
+    return { entry, rankUp: rankAfter > rankBefore ? rankAfter : null, achievements, characters };
+}
+
+// ----- Characters (Phase S) -----
+
+/** Lifetime kills across every run (the Mastery tallies of all weapons). */
+export function lifetimeKills(save = loadSave()) {
+    return Object.values(save.mastery || {}).reduce((sum, m) => sum + m.kills, 0);
+}
+
+/** { selected, unlocked, bestWave, kills, shards } with KAZE as the fallback everywhere. */
+export function getCharacterState(save = loadSave()) {
+    const unlocked = save.unlockedCharacters ? save.unlockedCharacters.slice() : [DEFAULT_CHARACTER];
+    const selected = unlocked.includes(save.selectedCharacter) ? save.selectedCharacter : DEFAULT_CHARACTER;
+    return {
+        selected, unlocked, bestWave: save.bestWave ?? 0, kills: lifetimeKills(save),
+        shards: count(Storage.getNumber(KEYS.SHARDS)),
+    };
+}
+
+/** True when kills / best wave already earn this character (no shards needed). */
+export function characterEarned(id, state = getCharacterState()) {
+    const u = CHARACTERS[id] && CHARACTERS[id].unlock;
+    if (!CHARACTERS[id]) return false;
+    if (!u) return true;
+    return (u.kills !== undefined && state.kills >= u.kills) || (u.wave !== undefined && state.bestWave >= u.wave);
+}
+
+function addUnlocked(save, id) {
+    const owned = new Set(save.unlockedCharacters || [DEFAULT_CHARACTER]);
+    owned.add(DEFAULT_CHARACTER);
+    owned.add(id);
+    save.unlockedCharacters = CHARACTER_ORDER.filter((c) => owned.has(c));
+}
+
+/** Unlocks every character the progress already earns. Returns the newly unlocked ids. */
+export function syncCharacterUnlocks() {
+    const save = loadSave();
+    const state = getCharacterState(save);
+    const fresh = CHARACTER_ORDER.filter((id) => !state.unlocked.includes(id) && characterEarned(id, state));
+    if (!fresh.length) return [];
+    for (const id of fresh) addUnlocked(save, id);
+    writeSave(save);
+    return fresh;
+}
+
+/**
+ * Gets a character: 'owned' (already had it, nothing changes), 'earned' (progress
+ * unlocked it, free), 'bought' (shards spent exactly once), 'poor', or 'unknown'.
+ */
+export function acquireCharacter(id) {
+    if (!CHARACTERS[id]) return 'unknown';
+    const save = loadSave();
+    const state = getCharacterState(save);
+    if (state.unlocked.includes(id)) return 'owned';
+    if (characterEarned(id, state)) {
+        addUnlocked(save, id);
+        writeSave(save);
+        return 'earned';
+    }
+    const cost = CHARACTERS[id].unlock.shards;
+    if (state.shards < cost) return 'poor';
+    if (!Storage.setNumber(KEYS.SHARDS, state.shards - cost)) return 'poor';
+    addUnlocked(save, id);
+    writeSave(save);
+    return 'bought';
+}
+
+/** Picks the character for the next run. Returns its id, or null when it is locked. */
+export function selectCharacter(id) {
+    const save = loadSave();
+    if (!getCharacterState(save).unlocked.includes(id)) return null;
+    save.selectedCharacter = id;
+    if (!save.unlockedCharacters) save.unlockedCharacters = [DEFAULT_CHARACTER];
+    return writeSave(save) ? id : null;
 }
 
 // Storage hooks the Phase I code already calls with optional chaining:

@@ -50,7 +50,16 @@ export class Player {
         this.dashCooldownTimer = 0;
         this.dashActiveTimer = 0;
         this.dashDirection = 1;
-        this.airDashesLeft = CONFIG.AIR_DASH_MAX;
+        // Character (Phase S, setCharacter): KAZE values are all neutral.
+        this.airDashMax = CONFIG.AIR_DASH_MAX;
+        this.charSpeedMult = 1;
+        this.charReachMult = 1;
+        this.cdr = 0;
+        this.passive = null;
+        this.slashCount = 0;      // NYX: every 4th slash chains lightning
+        this.chainSlash = false;
+        this.chainFired = false;
+        this.airDashesLeft = this.airDashMax;
         // Phase R: jumps left before landing (ground jump + air jumps), and what the
         // current airtime did (for the landing shockwave and character passives).
         this.jumpsLeft = CONFIG.MAX_JUMPS;
@@ -133,6 +142,17 @@ export class Player {
         return (this.useKeyboard && (this.keys.S.isDown || this.keys.DOWN.isDown)) || this.touch.down || this.readPad().down;
     }
 
+    /** Applies a resolved character (characters.js resolveCharacter). */
+    setCharacter(c) {
+        this.character = c.id;
+        this.charSpeedMult = c.speed;
+        this.charReachMult = c.reach;
+        this.cdr = c.cdr;
+        this.airDashMax = c.airDashes;
+        this.airDashesLeft = c.airDashes;
+        this.passive = c.passive;
+    }
+
     /** Applies a CONFIG.WEAPONS entry: reach, slash cooldown, run speed and slash tint. */
     setWeapon(weapon) {
         this.weapon = weapon;
@@ -158,7 +178,8 @@ export class Player {
     slashRange() {
         return CONFIG.SLASH_RANGE * this.reachMult
             * (this.skills.sharpenedSteel ? CONFIG.SHARPENED_STEEL_RANGE_MULT : 1)
-            * (this.slashAerial ? CONFIG.AERIAL_SLASH_RANGE_MULT : 1);
+            * (this.slashAerial ? CONFIG.AERIAL_SLASH_RANGE_MULT : 1)
+            * this.charReachMult;
     }
 
     /** Not standing on the floor or a ledge. */
@@ -180,7 +201,8 @@ export class Player {
 
     dashCooldown() {
         return CONFIG.DASH_COOLDOWN * this.dashCooldownMult
-            * (this.skills.dashMaster ? CONFIG.DASH_MASTER_COOLDOWN_MULT : 1);
+            * (this.skills.dashMaster ? CONFIG.DASH_MASTER_COOLDOWN_MULT : 1)
+            * (1 - this.cdr);
     }
 
     getSlashRect() {
@@ -258,7 +280,7 @@ export class Player {
 
         if (onGround) {
             this.coyoteTimer = CONFIG.COYOTE_TIME;
-            this.airDashesLeft = CONFIG.AIR_DASH_MAX;
+            this.airDashesLeft = this.airDashMax;
             // The frame after a jump the body still reads as touching the floor; only
             // refill the jumps once it is really down (not moving up).
             if (body.velocity.y >= 0) this.jumpsLeft = CONFIG.MAX_JUMPS;
@@ -292,7 +314,7 @@ export class Player {
                 body.setVelocityX(-wallDir * CONFIG.WALL_JUMP_X * boost);
                 body.setVelocityY(CONFIG.WALL_JUMP_Y * boost);
                 this.facing = -wallDir;
-                this.airDashesLeft = CONFIG.AIR_DASH_MAX;
+                this.airDashesLeft = this.airDashMax;
                 this.jumpsLeft = CONFIG.MAX_JUMPS - 1; // a wall-jump gives the air jump back
                 this.jumpBufferTimer = 0;
                 this.jumpHeld = true;
@@ -354,7 +376,7 @@ export class Player {
         } else {
             const accelRate = (onGround ? CONFIG.ACCEL : CONFIG.ACCEL * 0.7) * boost;
             const decelRate = (onGround ? CONFIG.DECEL_GROUND : CONFIG.DECEL_AIR) * boost;
-            const speed = CONFIG.MOVE_SPEED * this.moveSpeedMult * this.weaponSpeedMult * boost;
+            const speed = CONFIG.MOVE_SPEED * this.moveSpeedMult * this.weaponSpeedMult * this.charSpeedMult * boost;
             const targetVX =
                 left && !right ? -speed
               : right && !left ? speed
@@ -423,6 +445,7 @@ export class Player {
         if (!onGround) this.airDashesLeft--;
         this.vfx.dustPuff(this.sprite.x, this.sprite.y + CONFIG.PLAYER_HEIGHT / 2);
         audio.playDash();
+        this.scene.events.emit('player-dash', this);
     }
 
     spawnAfterimage(alpha = CONFIG.AFTERIMAGE_ALPHA) {
@@ -464,6 +487,9 @@ export class Player {
         // sends out a shockwave (GameScene.onPlayerLanded).
         this.slashAerial = this.isAirborne();
         if (this.slashAerial) this.aerialSlashPending = true;
+        this.slashCount += 1;
+        this.chainSlash = this.passive === 'chainLightning' && this.slashCount % 4 === 0;
+        this.chainFired = false;
         this.slashState = 'windup';
         this.slashTimer = CONFIG.SLASH_WINDUP;
         this.slashHits = new Set();

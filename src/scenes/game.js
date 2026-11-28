@@ -11,12 +11,14 @@ import { DialogueRunner, INTRO_DIALOGUE, WAVE_COMMS, OUTRO_TWIST, VANCE_DEFEAT, 
 import { rollSkillOffers } from '../skills.js';
 import { createPerkState, rollPerkOffers } from '../perks.js';
 import {
-    ACHIEVEMENTS, recordParry, recordShards, unlockChain, getHeatState, recordHeatClear, finishRun,
+    ACHIEVEMENTS, recordParry, recordShards, unlockChain, getHeatState, recordHeatClear, finishRun, getCharacterState,
     getFlags, setVanceHitless,
 } from '../save.js';
 import { heatModifiers } from '../heat.js';
 import { touchControlsEnabled } from '../touch.js';
 import { pads, padsForPlayer } from '../gamepad.js';
+import { firstKeyEvent } from '../keyonce.js';
+import { CHARACTERS, PASSIVES, resolveCharacter, characterMaxHp } from '../characters.js';
 import { Arena } from '../arena.js';
 import { Props } from '../props.js';
 import {
@@ -161,7 +163,9 @@ export class GameScene extends Phaser.Scene {
         const coop = this.registry.get('coop');
         this.coop = !!(coop && Number.isInteger(coop.p2Pad));
         this.p2Pad = this.coop ? coop.p2Pad : null;
-        const maxHp = Math.round(this.stats.maxHp * this.heatMods.playerHpMult);
+        // Character (Phase S): picked in the menu, shared by both heroes in co-op.
+        this.character = resolveCharacter(getCharacterState().selected);
+        const maxHp = characterMaxHp(Math.round(this.stats.maxHp * this.heatMods.playerHpMult), this.character.id);
 
         this.player = new Player(
             this,
@@ -186,6 +190,7 @@ export class GameScene extends Phaser.Scene {
             // The sprite shows facing itself, so the white facing pip is no longer needed.
             pl.facingIndicator.setVisible(false);
             pl.setWeapon(this.weapon);
+            pl.setCharacter(this.character);
         }
         // Armory closed moments ago (menu.js): keep its click from turning into a slash.
         // A button held since a menu panel opened must be released before it slashes.
@@ -195,7 +200,8 @@ export class GameScene extends Phaser.Scene {
         if (typeof lockUntil === 'number' && lockUntil > performance.now()) this.player.lockAttack(lockUntil);
         this.registry.remove('attackLockUntil');
         for (const pl of this.players) {
-            pl.skin = new CharacterSkin(this, pl, 'player', { baseTint: pl.slot === 2 ? CONFIG.COOP_P2_TINT : null });
+            const tint = pl.slot === 2 ? CONFIG.COOP_P2_TINT : CHARACTERS[this.character.id].tint;
+            pl.skin = new CharacterSkin(this, pl, 'player', { baseTint: tint });
             this.skins.push(pl.skin);
             this.physics.add.collider(pl.sprite, this.solidPlatforms);
             this.physics.add.collider(
@@ -255,7 +261,10 @@ export class GameScene extends Phaser.Scene {
         this.events.on('player-slash', this.onPlayerSlash, this);
         this.events.on('player-damaged', this.onPlayerDamaged, this);
         this.events.on('player-landed', this.onPlayerLanded, this);
+        this.events.on('player-dash', this.onPlayerDash, this);
         this.lastLandShock = null;
+        this.trails = [];        // VEX shadow trails
+        this.lastChain = null;   // NYX chain lightning (for tests)
         this.events.once('shutdown', () => {
             this.input.keyboard.off('keydown-R', this.handleRestart, this);
             this.input.keyboard.off('keydown-M', this.toggleMute, this);
@@ -265,6 +274,9 @@ export class GameScene extends Phaser.Scene {
             this.events.off('player-slash', this.onPlayerSlash, this);
             this.events.off('player-damaged', this.onPlayerDamaged, this);
             this.events.off('player-landed', this.onPlayerLanded, this);
+            this.events.off('player-dash', this.onPlayerDash, this);
+            for (const t of this.trails) for (const seg of t.segments) seg.g.destroy();
+            this.trails = [];
             this.perkSelectActive = false;
             this.perkOffers = null;
             this.perkResolve = null; // a restart never resolves the old run's card promise
@@ -302,28 +314,107 @@ export class GameScene extends Phaser.Scene {
 
     /** A hero landed. After an aerial slash (and off cooldown) the landing pushes enemies away. */
     onPlayerLanded(pl, info) {
-        if (!info || !info.aerialSlash || pl.downed) return;
+        if (!info || pl.downed) return;
+        const quake = pl.passive === 'landStun' && info.doubleJumped; // TITAN-X
+        if (!info.aerialSlash && !quake) return;
         const now = performance.now();
-        if (now < pl.landShockReadyAt) return;
+        if (now < pl.landShockReadyAt) return; // one landing wave per cooldown, never stacked
         pl.landShockReadyAt = now + CONFIG.LAND_SHOCK_COOLDOWN_MS;
-        this.landShockwave(pl);
+        this.landShockwave(pl, { knockback: !!info.aerialSlash, stun: quake });
     }
 
-    landShockwave(pl) {
+    landShockwave(pl, { knockback = true, stun = false } = {}) {
         const x = pl.sprite.x;
         const y = pl.sprite.y + CONFIG.PLAYER_HEIGHT / 2;
         const R = CONFIG.LAND_SHOCK_RADIUS;
         this.vfx.landShock(x, y, R, pl.slot === 2 ? CONFIG.COOP_P2_TINT : CONFIG.PLAYER_COLOR);
         let hits = 0;
+        let stunned = 0;
+        const S = PASSIVES.landStun;
         for (const e of this.enemies) {
             if (e.dead || e.hovers || !e.sprite.body) continue;
-            if (Math.abs(e.sprite.x - x) > R + e.width / 2 || Math.abs(e.sprite.y - pl.sprite.y) > R) continue;
+            const dx = Math.abs(e.sprite.x - x) - e.width / 2;
+            const dy = Math.abs(e.sprite.y - pl.sprite.y);
+            if (stun && e.type !== 'boss' && dx <= S.radius && dy <= S.radius) {
+                e.stunnedUntil = this.runTime + S.stunMs;
+                stunned++;
+            }
+            if (!knockback || dx > R || dy > R) continue;
             const dir = Math.sign(e.sprite.x - x) || 1;
             e.sprite.body.setVelocity(dir * CONFIG.LAND_SHOCK_KNOCKBACK, CONFIG.LAND_SHOCK_LIFT);
             hits++;
         }
-        this.lastLandShock = { x, y, hits, at: performance.now() };
+        this.lastLandShock = { x, y, hits, stunned, at: performance.now() };
         this.events.emit('land-shockwave', this.lastLandShock);
+    }
+
+    // ----- Phase S: character passives -----
+
+    /** VEX: every dash lays a shadow trail. */
+    onPlayerDash(pl) {
+        if (pl.passive !== 'shadowTrail' || pl.downed) return;
+        this.trails.push({ pl, segments: [], hit: new Set(), until: this.runTime + PASSIVES.shadowTrail.lifeMs, lastDrop: -1e9 });
+    }
+
+    /** Trails grow while their dash lasts, cut each enemy once, then fade out. */
+    updateTrails() {
+        const T = PASSIVES.shadowTrail;
+        for (let i = this.trails.length - 1; i >= 0; i--) {
+            const t = this.trails[i];
+            const ps = t.pl.sprite;
+            if (t.pl.dashActiveTimer > 0 && this.runTime - t.lastDrop >= T.dropMs) {
+                t.lastDrop = this.runTime;
+                const g = this.add.rectangle(ps.x, ps.y, 22, CONFIG.PLAYER_HEIGHT - 6, 0xb46aff, 0.35).setDepth(8);
+                t.segments.push({ x: ps.x, y: ps.y, g });
+            }
+            const life = Math.max(0, (t.until - this.runTime) / T.lifeMs);
+            for (const seg of t.segments) seg.g.setAlpha(0.35 * life);
+            for (const e of this.enemies) {
+                if (e.dead || t.hit.has(e)) continue;
+                const touch = t.segments.some((seg) => Math.abs(e.sprite.x - seg.x) <= T.radius + e.width / 2
+                    && Math.abs(e.sprite.y - seg.y) <= T.radius + e.height / 2);
+                if (!touch) continue;
+                t.hit.add(e);
+                e.invincibleUntil = 0;
+                const res = e.takeHit(e.sprite.x, Math.sign(e.sprite.x - ps.x) || 1, this.playerDamage() * T.damageMult);
+                if (res === 'hit' || res === 'kill') this.vfx.hitSpark(e.sprite.x, e.sprite.y, 1);
+                if (res === 'kill') this.registerKill(e, { combo: false }); // the trail never feeds the combo
+            }
+            if (this.runTime >= t.until) {
+                for (const seg of t.segments) seg.g.destroy();
+                this.trails.splice(i, 1);
+            }
+        }
+    }
+
+    /** NYX: the 4th slash arcs from the first enemy it cut to up to 3 more nearby. */
+    chainLightning(pl, first, damage) {
+        const C = PASSIVES.chainLightning;
+        const hit = new Set([first]);
+        const dealt = [];
+        let from = first;
+        const g = this.add.graphics().setDepth(16);
+        g.lineStyle(2, 0x9fffe0, 1);
+        for (const share of C.falloff) {
+            let next = null;
+            let best = Infinity;
+            for (const e of this.enemies) {
+                if (e.dead || hit.has(e)) continue;
+                const d = Math.hypot(e.sprite.x - from.sprite.x, e.sprite.y - from.sprite.y);
+                if (d <= C.range && d < best) { best = d; next = e; }
+            }
+            if (!next) break;
+            hit.add(next);
+            g.lineBetween(from.sprite.x, from.sprite.y, next.sprite.x, next.sprite.y);
+            next.invincibleUntil = 0;
+            const res = next.takeHit(from.sprite.x, Math.sign(next.sprite.x - from.sprite.x) || 1, damage * share);
+            dealt.push(damage * share);
+            if (res === 'kill') this.registerKill(next);
+            from = next;
+        }
+        this.tweens.add({ targets: g, alpha: 0, duration: 220, onComplete: () => g.destroy() });
+        this.lastChain = { count: dealt.length, dealt, at: this.runTime };
+        if (dealt.length) audio.playParry();
     }
 
     /**
@@ -429,7 +520,8 @@ export class GameScene extends Phaser.Scene {
 
     // R mid-run restarts at once. On the end screens it goes to the menu to spend
     // shards, except under Playwright, where tests expect a direct restart.
-    handleRestart() {
+    handleRestart(event) {
+        if (!firstKeyEvent(event, 'restart')) return; // Phaser replayed this R press
         const runOver = this.gameOver || this.victory;
         // A run quit midway still banks its kills toward weapon Mastery (not archived).
         if (!runOver && this.kills > 0) this.finalizeRun('abandoned');
@@ -444,6 +536,7 @@ export class GameScene extends Phaser.Scene {
 
     toggleMute(event) {
         if (event && event.repeat) return;
+        if (!firstKeyEvent(event, 'mute')) return;
         audio.toggleMute();
         this.events.emit('mute-changed', audio.muted);
     }
@@ -555,7 +648,14 @@ export class GameScene extends Phaser.Scene {
 
         this.updateCombo(delta);
         for (const pl of this.livePlayers()) pl.update(time, delta);
-        for (const e of this.enemies) e.update(time, delta, this.nearestPlayer(e.sprite.x, e.sprite.y));
+        for (const e of this.enemies) {
+            if (e.stunnedUntil > this.runTime) { // TITAN-X quake: frozen in place
+                if (!e.hovers && e.sprite.body) e.sprite.body.setVelocityX(0);
+                continue;
+            }
+            e.update(time, delta, this.nearestPlayer(e.sprite.x, e.sprite.y));
+        }
+        this.updateTrails();
 
         this.checkSlashHits();
         this.updateArcaneWaves(delta);
@@ -643,6 +743,10 @@ export class GameScene extends Phaser.Scene {
                 const res = e.takeHit(pl.sprite.x, pl.facing, this.bladeDamage() * aerial);
                 if (res === 'hit' || res === 'kill') {
                     hitSomething = true;
+                    if (pl.chainSlash && !pl.chainFired) {
+                        pl.chainFired = true;
+                        this.chainLightning(pl, e, this.bladeDamage() * aerial);
+                    }
                     this.heavyKnockback(e);
                     this.weaponKnockback(e);
                     this.vfx.hitSpark(e.sprite.x, e.sprite.y, pl.facing);
@@ -762,13 +866,13 @@ export class GameScene extends Phaser.Scene {
         return bestX;
     }
 
-    registerKill(enemy) {
+    registerKill(enemy, { combo = true } = {}) {
         this.vfx.defeatBurst(enemy.sprite.x, enemy.sprite.y, enemy.color);
         if (enemy.elite) this.vfx.shockwave(enemy.sprite.x, enemy.sprite.y);
         audio.playDefeat();
         this.kills++;
         this.bountyEvent('kill');
-        this.bumpCombo();
+        if (combo) this.bumpCombo();
         this.dropKillShards(enemy);
 
         for (const pl of this.livePlayers()) {
@@ -1520,6 +1624,7 @@ export class GameScene extends Phaser.Scene {
             heat: this.heat,
             weapon: this.weapon.name,
             rankUp: this.runSummary ? this.runSummary.rankUp : null,
+            characters: this.runSummary ? this.runSummary.characters : [],
         });
     }
 
@@ -1576,6 +1681,7 @@ export class GameScene extends Phaser.Scene {
                     heatUnlocked: this.heatUnlocked,
                     weapon: this.weapon.name,
                     rankUp: this.runSummary ? this.runSummary.rankUp : null,
+                    characters: this.runSummary ? this.runSummary.characters : [],
                 });
             });
     }

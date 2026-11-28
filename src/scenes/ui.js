@@ -5,6 +5,7 @@ import { PERKS } from '../perks.js';
 import { achievementList } from '../save.js';
 import { TouchControls } from '../touch.js';
 import { pads } from '../gamepad.js';
+import { firstKeyEvent } from '../keyonce.js';
 
 // Achievement rows every end card shows (Phase M).
 const END_CARD_ACHIEVEMENTS = ['phantomBlade', 'neonLegend'];
@@ -36,11 +37,12 @@ const END_CARD_ARM_MS = 500; // touch CONTINUE ignores taps this long after the 
 const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
 
 /** End-card notes line: the run's Heat and bonus, a Heat unlock, a Mastery rank-up. '' when none apply. */
-function heatSummary({ heat = 0, heatUnlocked = null, weapon = null, rankUp = null }) {
+function heatSummary({ heat = 0, heatUnlocked = null, weapon = null, rankUp = null, characters = [] }) {
     const parts = [];
     if (heat > 0) parts.push(`HEAT ${heat}  ·  +${Math.round(CONFIG.HEAT_SHARD_BONUS * heat * 100)}% SHARDS`);
     if (heatUnlocked !== null && heatUnlocked !== undefined) parts.push(`★ HEAT ${heatUnlocked} UNLOCKED`);
     if (rankUp && weapon) parts.push(`★ ${weapon} MASTERY ${ROMAN[rankUp]}`);
+    for (const id of characters || []) parts.push(`★ ${id.replace('_', '-')} UNLOCKED`);
     return parts.join('   ·   ');
 }
 
@@ -814,6 +816,7 @@ export class UIScene extends Phaser.Scene {
 
     onSkillKey(event) {
         if (!event || event.repeat) return;
+        if (!firstKeyEvent(event, 'skill')) return;
         const K = Phaser.Input.Keyboard.KeyCodes;
         const index = {
             [K.ONE]: 0, [K.NUMPAD_ONE]: 0,
@@ -1097,21 +1100,25 @@ export class UIScene extends Phaser.Scene {
 
     onAdvanceKey(event) {
         if (event && event.repeat) return;
+        if (!firstKeyEvent(event, 'advance')) return; // a replay would skip a line
         this.handleDialogueAdvance();
     }
 
     onChoiceOneKey(event) {
         if (event && event.repeat) return;
+        if (!firstKeyEvent(event, 'choice')) return;
         this.selectChoice(0);
     }
 
     onChoiceTwoKey(event) {
         if (event && event.repeat) return;
+        if (!firstKeyEvent(event, 'choice')) return;
         this.selectChoice(1);
     }
 
     onSkipKey(event) {
         if (event) event.preventDefault();
+        if (!firstKeyEvent(event, 'skip')) return;
         if (!this.dialogueVisible || !this.lineSkippable) return;
         this.lineCallbacks.onSkip();
     }
@@ -1343,7 +1350,7 @@ export class UIScene extends Phaser.Scene {
                 .text(cx, cy + 130, heatLine, {
                     ...MONO,
                     fontSize: '15px',
-                    color: stats.heatUnlocked || stats.rankUp ? '#ffdd66' : cssColor(CONFIG.HEAT_COLOR),
+                    color: stats.heatUnlocked || stats.rankUp || (stats.characters && stats.characters.length) ? '#ffdd66' : cssColor(CONFIG.HEAT_COLOR),
                     fontStyle: 'bold',
                 })
                 .setOrigin(0.5)

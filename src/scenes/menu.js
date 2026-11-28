@@ -12,6 +12,9 @@ import {
 import { heatModifiers } from '../heat.js';
 import { touchControlsEnabled, touchDeviceDetected, requestLandscapeFullscreen } from '../touch.js';
 import { pads } from '../gamepad.js';
+import { firstKeyEvent } from '../keyonce.js';
+import { CHARACTERS, CHARACTER_ORDER, characterStatLines, unlockText } from '../characters.js';
+import { getCharacterState, acquireCharacter, selectCharacter, syncCharacterUnlocks, characterEarned } from '../save.js';
 
 const MONO = { fontFamily: CONFIG.UI_FONT };
 
@@ -57,7 +60,16 @@ const GUIDE_LOOP = [
     'Weapon Mastery ranks I-V from kills with each weapon',
     'Beat Dr. Vance on wave 30 for the True Ending',
 ];
-const MODAL_KEYS = { armory: 'A', heat: 'H', records: 'T', coop: 'C' };
+const MODAL_KEYS = { armory: 'A', heat: 'H', records: 'T', coop: 'C', characters: 'K' };
+
+// Characters panel (Phase S)
+const CHAR_W = 1040;
+const CHAR_H = 470;
+const CHAR_TOP = (CONFIG.ARENA_HEIGHT - CHAR_H) / 2;
+const CHAR_CARD_W = 232;
+const CHAR_CARD_H = 330;
+const CHAR_GAP = 16;
+const CHAR_ACCENT = 0x9fffe0;
 
 // Co-op lobby (Phase O)
 const COOP_W = 860;
@@ -152,6 +164,7 @@ export class MenuScene extends Phaser.Scene {
         this.records = null;
         this.guide = null;
         this.coopPanel = null;
+        this.charPanel = null;
         this.coopP2 = null;   // controller index that joined as Player 2
         // Controller focus (input foundation): a ring the D-pad moves; A presses.
         this.focusCtx = null;
@@ -213,9 +226,23 @@ export class MenuScene extends Phaser.Scene {
         this.coopBtn.on('pointerover', () => this.coopBtn.setFillStyle(0x1a2230));
         this.coopBtn.on('pointerout', () => this.coopBtn.setFillStyle(0x11151d));
         this.coopBtn.on('pointerdown', (p) => { if (!p.rightButtonDown() && !this.pointerLocked()) this.openCoop(); });
+        // HERO (Phase S): the Characters panel. Progress may have earned someone already.
+        syncCharacterUnlocks();
+        const heroX = CX - 170 - 12 - 80;
+        this.heroBtn = this.add
+            .rectangle(heroX, startY, 160, 52, 0x11151d)
+            .setStrokeStyle(2, CHAR_ACCENT)
+            .setInteractive({ useHandCursor: true });
+        this.heroLabel = this.add
+            .text(heroX, startY, '', { ...MONO, fontSize: '17px', fontStyle: 'bold', color: hex(CHAR_ACCENT) })
+            .setOrigin(0.5);
+        this.heroBtn.on('pointerover', () => this.heroBtn.setFillStyle(0x1a2230));
+        this.heroBtn.on('pointerout', () => this.heroBtn.setFillStyle(0x11151d));
+        this.heroBtn.on('pointerdown', (p) => { if (!p.rightButtonDown() && !this.pointerLocked()) this.openCharacters(); });
+
         // Controller hint, shown while a pad is connected.
         this.padHint = this.add
-            .text(CX, CONFIG.ARENA_HEIGHT - 50, 'CONTROLLER:  D-pad choose  ·  A select  ·  START play  ·  Y co-op  ·  B close', {
+            .text(CX, CONFIG.ARENA_HEIGHT - 50, 'CONTROLLER:  D-pad choose  ·  A select  ·  START play  ·  Y co-op  ·  BACK hero  ·  B close', {
                 ...MONO, fontSize: '13px', fontStyle: 'bold', color: '#ffb050',
             })
             .setOrigin(0.5)
@@ -274,7 +301,7 @@ export class MenuScene extends Phaser.Scene {
         this.add
             .text(CX, CONFIG.ARENA_HEIGHT - 28, touch
                 ? 'Tap a button  ·  in a run: ◀ ▶ move, JUMP, SLASH, DASH, SLOW (hold)  ·  tap START MISSION'
-                : '1 / 2 / 3 or BUY to upgrade  ·  H heat  ·  A armory  ·  T records  ·  I guide  ·  C co-op  ·  M sound  ·  SPACE start', {
+                : '1 / 2 / 3 BUY  ·  H heat  ·  A armory  ·  T records  ·  I guide  ·  C co-op  ·  K hero  ·  M sound  ·  SPACE start', {
                 ...MONO, fontSize: '13px', color: '#7a8496',
             })
             .setOrigin(0.5);
@@ -347,6 +374,9 @@ export class MenuScene extends Phaser.Scene {
             const heat = getHeatState();
             this.heatLabel.setText(`HEAT  ${heat.selected} / ${heat.unlocked}`);
         }
+        if (this.heroLabel) {
+            this.heroLabel.setText(`HERO · ${CHARACTERS[getCharacterState().selected].name}`);
+        }
         if (this.recordsLabel) {
             // Intentional "N / 6", not "/ 8": the optional Phase M pair (PHANTOM BLADE,
             // NEON LEGEND) is left out because tests/phase-l.spec.js asserts the exact
@@ -390,6 +420,7 @@ export class MenuScene extends Phaser.Scene {
 
     onKey(event) {
         if (!event || event.repeat) return;
+        if (!firstKeyEvent(event, 'menu')) return; // Phaser replayed it: toggle once, not twice
         if (!this.scene.isActive()) return; // H / A / T / I are menu-only hotkeys
         this.unlockAudio();
         const K = Phaser.Input.Keyboard.KeyCodes;
@@ -417,6 +448,13 @@ export class MenuScene extends Phaser.Scene {
         }
         if (this.guide) {
             if (event.keyCode === K.M) audio.toggleMute();
+            return;
+        }
+        if (this.charPanel) {
+            const idx = { [K.ONE]: 0, [K.TWO]: 1, [K.THREE]: 2, [K.FOUR]: 3,
+                [K.NUMPAD_ONE]: 0, [K.NUMPAD_TWO]: 1, [K.NUMPAD_THREE]: 2, [K.NUMPAD_FOUR]: 3 }[event.keyCode];
+            if (idx !== undefined) this.pickCharacter(idx);
+            else if (event.keyCode === K.M) audio.toggleMute();
             return;
         }
         if (this.coopPanel) {
@@ -484,6 +522,10 @@ export class MenuScene extends Phaser.Scene {
                 this.startMission();
                 return;
             }
+            if (pads.anyPressed('back') >= 0) {
+                this.openCharacters();
+                return;
+            }
         }
         this.navigateFocus();
     }
@@ -499,11 +541,13 @@ export class MenuScene extends Phaser.Scene {
                 { obj: this.armoryBtn, act: () => this.openArmory() },
                 { obj: this.recordsBtn, act: () => this.openRecords() },
                 { obj: this.guideBtn, act: () => this.openGuide() },
+                { obj: this.heroBtn, act: () => this.openCharacters() }, // last: START stays index 3
             ];
             case 'heat': return this.heatPanel ? this.heatPanel.rows.map((r) => ({ obj: r.bg, act: () => this.selectHeat(r.level) })) : [];
             case 'armory': return this.armory ? this.armory.cards.map((c, i) => ({ obj: c.bg, act: () => this.selectWeapon(i) })) : [];
             case 'records': return this.records ? this.records.tabs.map((t, i) => ({ obj: t.bg, act: () => this.showRecordsTab(i) })) : [];
             case 'guide': return this.guide ? [{ obj: this.guide.closeBtn, act: () => this.closeGuide() }] : [];
+            case 'characters': return this.charPanel ? this.charPanel.cards.map((c, i) => ({ obj: c.bg, act: () => this.pickCharacter(i) })) : [];
             default: return [];
         }
     }
@@ -511,6 +555,7 @@ export class MenuScene extends Phaser.Scene {
     /** Where focus starts on each screen: START, the chosen Heat, the equipped weapon, the open tab. */
     defaultFocus(ctx) {
         if (ctx === 'main') return this.mainFocus ?? this.rows.length; // START MISSION
+        if (ctx === 'characters') return Math.max(0, CHARACTER_ORDER.indexOf(getCharacterState().selected));
         if (ctx === 'heat') return getHeatState().selected;
         if (ctx === 'armory') return Math.max(0, CONFIG.WEAPON_ORDER.indexOf(getEquippedWeapon()));
         if (ctx === 'records') return this.records ? this.records.tab : 0;
@@ -594,6 +639,7 @@ export class MenuScene extends Phaser.Scene {
             records: () => this.buildRecords(),
             guide: () => this.buildGuide(),
             coop: () => this.buildCoop(),
+            characters: () => this.buildCharacters(),
         }[target];
         build();
         return true;
@@ -607,6 +653,7 @@ export class MenuScene extends Phaser.Scene {
             records: () => this.closeRecords(),
             guide: () => this.closeGuide(),
             coop: () => this.closeCoop(),
+            characters: () => this.closeCharacters(),
         }[this.activeModal];
         if (close) close();
     }
@@ -635,6 +682,7 @@ export class MenuScene extends Phaser.Scene {
     openRecords() { return this.openModal('records'); }
     openGuide() { return this.openModal('guide'); }
     openCoop() { return this.openModal('coop'); }
+    openCharacters() { return this.openModal('characters'); }
 
     buildArmory() {
         const c = this.add.container(0, 0).setDepth(100);
@@ -1188,6 +1236,109 @@ export class MenuScene extends Phaser.Scene {
     }
 
     // =====================================================================
+    // Characters (Phase S): pick who runs. Locked ones show how to earn them, or a
+    // shard price. Stats and passives come straight from characters.js.
+    // =====================================================================
+
+    buildCharacters() {
+        const c = this.buildPanel(CHAR_W, CHAR_H, CHAR_ACCENT, () => this.closeCharacters());
+        const left = CX - CHAR_W / 2;
+        const parts = [
+            this.add.text(CX, CHAR_TOP + 30, 'CHARACTERS', { ...MONO, fontSize: '30px', fontStyle: 'bold', color: hex(CHAR_ACCENT) }).setOrigin(0.5),
+            this.add.text(CX, CHAR_TOP + CHAR_H - 22, '1-4 or click to pick, unlock or buy  ·  ESC, B or click outside to close', {
+                ...MONO, fontSize: '13px', color: '#7a8496',
+            }).setOrigin(0.5),
+        ];
+        const shards = this.add.text(left + CHAR_W - 24, CHAR_TOP + 30, '', { ...MONO, fontSize: '16px', fontStyle: 'bold', color: '#ffdd66' }).setOrigin(1, 0.5);
+        const msg = this.add.text(CX, CHAR_TOP + CHAR_H - 48, '', { ...MONO, fontSize: '15px', fontStyle: 'bold', color: '#ff6677' }).setOrigin(0.5);
+        parts.push(shards, msg);
+        const totalW = CHARACTER_ORDER.length * CHAR_CARD_W + (CHARACTER_ORDER.length - 1) * CHAR_GAP;
+        const top = CHAR_TOP + 62;
+        const cards = CHARACTER_ORDER.map((id, i) => {
+            const ch = CHARACTERS[id];
+            const x = CX - totalW / 2 + i * (CHAR_CARD_W + CHAR_GAP);
+            const bg = this.add.rectangle(x, top, CHAR_CARD_W, CHAR_CARD_H, 0x11151d).setOrigin(0).setStrokeStyle(2, 0x2a3242)
+                .setInteractive({ useHandCursor: true });
+            const stripe = this.add.rectangle(x, top, CHAR_CARD_W, 4, ch.color).setOrigin(0);
+            const name = this.add.text(x + 14, top + 16, `[${i + 1}] ${ch.name}`, { ...MONO, fontSize: '19px', fontStyle: 'bold', color: hex(ch.color) });
+            const blurb = this.add.text(x + 14, top + 48, ch.blurb, {
+                ...MONO, fontSize: '12px', color: '#aab0bf', wordWrap: { width: CHAR_CARD_W - 28, useAdvancedWrap: true },
+            });
+            const stats = this.add.text(x + 14, top + 96, characterStatLines(id).join('\n'), { ...MONO, fontSize: '12px', color: '#c8d0de', lineSpacing: 3 });
+            const passive = this.add.text(x + 14, top + 186, ch.passiveText, {
+                ...MONO, fontSize: '11px', color: '#9fffe0', wordWrap: { width: CHAR_CARD_W - 28, useAdvancedWrap: true }, lineSpacing: 2,
+            });
+            const how = this.add.text(x + CHAR_CARD_W / 2, top + CHAR_CARD_H - 52, '', { ...MONO, fontSize: '11px', color: '#7a8496', align: 'center' }).setOrigin(0.5);
+            const state = this.add.text(x + CHAR_CARD_W / 2, top + CHAR_CARD_H - 24, '', { ...MONO, fontSize: '15px', fontStyle: 'bold' }).setOrigin(0.5);
+            bg.on('pointerdown', (p, _x, _y, event) => {
+                stopEvent(event);
+                if (!p.rightButtonDown()) this.pickCharacter(i);
+            });
+            parts.push(bg, stripe, name, blurb, stats, passive, how, state);
+            return { id, bg, how, state };
+        });
+        c.add(parts);
+        this.charPanel = { container: c, cards, shards, msg };
+        this.refreshCharacters();
+    }
+
+    refreshCharacters() {
+        const cp = this.charPanel;
+        if (!cp) return;
+        const st = getCharacterState();
+        cp.shards.setText(`◆ ${st.shards}`);
+        for (const card of cp.cards) {
+            const ch = CHARACTERS[card.id];
+            const owned = st.unlocked.includes(card.id);
+            const selected = st.selected === card.id;
+            card.bg.setStrokeStyle(2, selected ? 0x66ffaa : 0x2a3242);
+            if (selected) card.state.setText('SELECTED').setColor('#66ffaa');
+            else if (owned) card.state.setText('SELECT').setColor('#e0e6f0');
+            else if (characterEarned(card.id, st)) card.state.setText('UNLOCK').setColor('#ffdd66');
+            else card.state.setText(`BUY  ◆ ${ch.unlock.shards}`).setColor(st.shards >= ch.unlock.shards ? '#ffdd66' : '#5a6272');
+            card.how.setText(owned ? '' : unlockText(card.id));
+        }
+    }
+
+    /** Select an owned character, or unlock / buy a locked one (then select it). */
+    pickCharacter(index) {
+        const cp = this.charPanel;
+        const id = CHARACTER_ORDER[index];
+        if (!cp || !id) return;
+        this.unlockAudio();
+        const ch = CHARACTERS[id];
+        const got = acquireCharacter(id);
+        if (got === 'poor') {
+            audio.playHurt();
+            cp.msg.setColor('#ff6677').setText(`${ch.name}: ${unlockText(id)}`);
+        } else {
+            selectCharacter(id);
+            if (got === 'bought') {
+                audio.playChest();
+                cp.msg.setColor('#66ffaa').setText(`${ch.name} unlocked for ◆ ${ch.unlock.shards}.`);
+            } else if (got === 'earned') {
+                audio.playChest();
+                cp.msg.setColor('#66ffaa').setText(`${ch.name} unlocked.`);
+            } else {
+                audio.playSpawn();
+                cp.msg.setColor('#66ffaa').setText(`${ch.name} selected.`);
+            }
+        }
+        this.refreshCharacters();
+        this.refresh();
+    }
+
+    closeCharacters() {
+        const cp = this.charPanel;
+        if (!cp) return;
+        this.charPanel = null;
+        this.tweens.killTweensOf(cp.container);
+        cp.container.destroy();
+        this.modalClosed();
+        this.armCloseLock();
+    }
+
+    // =====================================================================
     // Co-op lobby (Phase O). Player 1: keyboard + mouse (+ any other controller).
     // Player 2: the controller that presses A here. Same panel guard as the others.
     // =====================================================================
@@ -1291,6 +1442,7 @@ export class MenuScene extends Phaser.Scene {
         this.closeRecords();
         this.closeGuide();
         this.closeCoop();
+        this.closeCharacters();
         this.input.keyboard.off('keydown', this.onKey, this);
         this.input.off('pointerdown', this.unlockAudio, this);
         this.input.off('pointerup', this.onPointerUp, this);
