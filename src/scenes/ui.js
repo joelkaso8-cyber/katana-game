@@ -127,6 +127,11 @@ export class UIScene extends Phaser.Scene {
             })
             .setOrigin(0.5, 0);
 
+        // Phase T: the district hazard of this wave, if any.
+        this.hazardText = this.add
+            .text(CONFIG.ARENA_WIDTH / 2, 46, '', { ...MONO, fontSize: '11px', fontStyle: 'bold', color: '#ffb050' })
+            .setOrigin(0.5, 0);
+
         this.buildBossBar();
 
         this.timerText = this.add
@@ -279,6 +284,8 @@ export class UIScene extends Phaser.Scene {
             const stage = g.arena ? `  ·  ${g.arena.theme.name}` : '';
             const heat = g.heat > 0 ? `  ·  HEAT ${g.heat}` : '';
             this.waveText.setText(`WAVE ${g.currentWave + 1} / ${CONFIG.WAVES.length}${stage}${heat}`);
+            const hz = g.hazards && g.hazards.label;
+            this.hazardText.setText(hz ? `HAZARD · ${hz}` : '');
             this.timerText.setText(formatTime(g.runTime));
             this.updateXpHUD();
             this.updateComboHUD();

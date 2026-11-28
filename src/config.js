@@ -423,7 +423,7 @@ export const CONFIG = {
 
     // XP and level-ups. Kills give XP; level L ends at XP_PER_LEVEL * L total XP
     // (50, 100, 150...), so a full run earns two skills before the boss.
-    XP_REWARDS: { rusher: 10, gunner: 15, drone: 15, turret: 30, boss: 100 },
+    XP_REWARDS: { rusher: 10, gunner: 15, drone: 15, turret: 30, boss: 100, stalker: 20, aegis: 25, brute: 35, sniper: 20, swarm: 10 },
     XP_PER_LEVEL: 50,
     SKILL_CHOICES: 3,
     SKILL_ARM_MS: 350,           // cards ignore input this long, so a held slash click can't pick one
@@ -492,6 +492,50 @@ export const CONFIG = {
     COOP_LEASH: 1080,            // max x gap (the view is 1280 wide)
     COOP_REVIVE_PCT: 0.5,
     COOP_REVIVE_IFRAMES: 1500,
+
+    // Enemy archetypes (Phase T, archetypes.js). From wave 11 (index 10) a share of each
+    // normal wave's spawns become archetypes; wave sizes never change. Which ones can
+    // appear grows with the waves. HP and damage are on this game's scale (a rusher
+    // has 2 HP, a slash deals about 1), so the spec's 60 HP shield is 6 here.
+    ARCHETYPE_FROM_WAVE_INDEX: 10,
+    ARCHETYPE_SHARE: 0.25,
+    ARCHETYPE_TIERS: [
+        { from: 10, types: ['stalker', 'swarm'] },
+        { from: 15, types: ['stalker', 'swarm', 'aegis', 'sniper'] },
+        { from: 20, types: ['stalker', 'swarm', 'aegis', 'sniper', 'brute'] },
+    ],
+    ARCHETYPES: {
+        stalker: { hp: 3, w: 32, h: 48, color: 0x9a4dff, tint: 0xd08cff, speed: 150, intervalMs: 1600, shimmerMs: 600, behind: 40,
+            strikeMs: 180, strikeSpeed: 420, damage: 20, recoverMs: 900 },
+        aegis: { hp: 4, shieldHp: 6, w: 36, h: 52, color: 0x3a8fd0, tint: 0x8fd8ff, speed: 70, arcDeg: 120, reach: 80,
+            telegraphMs: 500, bashMs: 220, bashSpeed: 320, damage: 15, recoverMs: 800 },
+        brute: { hp: 8, w: 48, h: 68, color: 0xd0602a, tint: 0xff9a5a, speed: 60, range: 420, windupMs: 900,
+            ringSpeed: 220, ringThickness: 24, ringRange: 520, damage: 20, recoverMs: 1500 },
+        sniper: { hp: 2, w: 30, h: 46, color: 0x2aa0c0, tint: 0x9ff0ff, speed: 90, near: 380, far: 620, intervalMs: 2400,
+            sightMs: 1100, lockMs: 300, railSpeed: 900, damage: 22, recoverMs: 900 },
+        swarm: { hp: 1, w: 24, h: 20, color: 0x2ad0a0, tint: 0xa0ffd0, speed: 260, above: 90, orbit: 120, diveEveryMinMs: 2200,
+            diveEveryMaxMs: 3400, telegraphMs: 500, diveSpeed: 520, diveMs: 700, damage: 12 },
+    },
+
+    // District hazards (Phase T, hazards.js), normal waves from wave 11; boss waves stay
+    // clean. Ground hazards miss airborne heroes (GameScene.hitWithGroundHazard).
+    HAZARDS_FROM_WAVE_INDEX: 10,
+    HAZARD_BY_THEME: { 'ORBITAL SPIRE': 'pads', 'DATA VAULT': 'barriers', 'CHRONOS CORE': 'vents', 'CONTROL ROOM': 'vents' },
+    HAZARD_LABELS: { pads: 'JUMP PADS', barriers: 'SHIFTING BARRIERS', vents: 'PLASMA VENTS' },
+    PAD_LAUNCH_VELOCITY: -900,
+    PAD_X: [300, 2100],
+    BARRIER_X: [800, 1600],
+    BARRIER_W: 22,
+    BARRIER_H: 120,             // a single jump clears it
+    BARRIER_SPEED: 70,
+    BARRIER_SWING: 180,
+    VENT_COUNT: 3,
+    VENT_W: 60,
+    VENT_IDLE_MS: 2000,
+    VENT_TELEGRAPH_MS: 1200,
+    VENT_ACTIVE_MS: 800,
+    VENT_DAMAGE: 15,
+    VENT_SAFE_RADIUS: 220,      // never right under the hero when the wave starts
 
     // Run Archive and weapon Mastery (Phase L, save.js). The archive keeps the newest
     // ARCHIVE_MAX finished runs; Mastery ranks I-V need these lifetime kills per weapon.

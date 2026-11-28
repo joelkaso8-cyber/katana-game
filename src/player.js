@@ -194,6 +194,7 @@ export class Player {
      */
     onLand() {
         const info = { doubleJumped: this.doubleJumped, aerialSlash: this.aerialSlashPending };
+        this.padLaunched = false;
         this.doubleJumped = false;
         this.aerialSlashPending = false;
         this.scene.events.emit('player-landed', this, info);
@@ -287,8 +288,9 @@ export class Player {
         } else if (this.coyoteTimer > 0) {
             this.coyoteTimer -= delta;
         }
-        // Walked off a ledge: the ground jump is gone, the air jump stays.
-        if (!onGround && this.coyoteTimer <= 0 && this.jumpsLeft > CONFIG.MAX_JUMPS - 1) {
+        // Walked off a ledge: the ground jump is gone, the air jump stays. (A jump pad
+        // launch keeps every jump: hazards.js sets padLaunched.)
+        if (!onGround && this.coyoteTimer <= 0 && !this.padLaunched && this.jumpsLeft > CONFIG.MAX_JUMPS - 1) {
             this.jumpsLeft = CONFIG.MAX_JUMPS - 1;
         }
 
@@ -441,6 +443,7 @@ export class Player {
         this.dashCooldownTimer = this.dashCooldown();
         this.dashDirection = this.facing;
         this.invincibleUntil = performance.now() + CONFIG.IFRAMES_DURATION;
+        this.dashIframesUntil = this.invincibleUntil; // ground rings pierce these (Phase T)
         this.lastAfterimageAt = 0;
         if (!onGround) this.airDashesLeft--;
         this.vfx.dustPuff(this.sprite.x, this.sprite.y + CONFIG.PLAYER_HEIGHT / 2);

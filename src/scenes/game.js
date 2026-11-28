@@ -19,6 +19,8 @@ import { touchControlsEnabled } from '../touch.js';
 import { pads, padsForPlayer } from '../gamepad.js';
 import { firstKeyEvent } from '../keyonce.js';
 import { CHARACTERS, PASSIVES, resolveCharacter, characterMaxHp } from '../characters.js';
+import { ARCHETYPE_CLASSES } from '../archetypes.js';
+import { Hazards } from '../hazards.js';
 import { Arena } from '../arena.js';
 import { Props } from '../props.js';
 import {
@@ -29,7 +31,21 @@ import {
 } from '../sprites.js';
 
 // Spawn data per wave key: marker colour/size, skin tint/scale and constructor.
+// Phase T archetypes: same spawn data shape, built from CONFIG.ARCHETYPES.
+const archetypeType = (type, scale) => {
+    const d = CONFIG.ARCHETYPES[type];
+    return {
+        color: d.color, markerW: d.w, markerH: d.h, tint: d.tint, scale,
+        create: (scene, x, y, onShot) => new ARCHETYPE_CLASSES[type](scene, x, y, onShot),
+    };
+};
+
 const ENEMY_TYPES = {
+    stalker: archetypeType('stalker'),
+    aegis: archetypeType('aegis'),
+    brute: archetypeType('brute', 3),
+    sniper: archetypeType('sniper'),
+    swarm: archetypeType('swarm', 1.5),
     rusher: {
         color: CONFIG.RUSHER_COLOR, markerW: 28, markerH: 44, tint: null, scale: undefined,
         create: (scene, x, y) => new RusherEnemy(scene, x, y),
@@ -263,6 +279,9 @@ export class GameScene extends Phaser.Scene {
         this.events.on('player-landed', this.onPlayerLanded, this);
         this.events.on('player-dash', this.onPlayerDash, this);
         this.lastLandShock = null;
+        // District hazards (Phase T): pads, barriers or vents, rebuilt every wave.
+        this.hazards = new Hazards(this);
+        for (const pl of this.players) this.physics.add.collider(pl.sprite, this.hazards.barrierGroup);
         this.trails = [];        // VEX shadow trails
         this.lastChain = null;   // NYX chain lightning (for tests)
         this.events.once('shutdown', () => {
@@ -275,6 +294,7 @@ export class GameScene extends Phaser.Scene {
             this.events.off('player-damaged', this.onPlayerDamaged, this);
             this.events.off('player-landed', this.onPlayerLanded, this);
             this.events.off('player-dash', this.onPlayerDash, this);
+            this.hazards.destroy();
             for (const t of this.trails) for (const seg of t.segments) seg.g.destroy();
             this.trails = [];
             this.perkSelectActive = false;
@@ -421,9 +441,26 @@ export class GameScene extends Phaser.Scene {
      * A ground hazard (shockwave ring, plasma vent; hitsAirborne: false) touching a hero.
      * Airborne heroes are skipped. Returns the damage dealt (0 when it missed).
      */
-    hitWithGroundHazard(pl, damage, fromX) {
+    hitWithGroundHazard(pl, damage, fromX, { pierceDash = false } = {}) {
         if (!pl || pl.downed || pl.isAirborne()) return 0;
+        // A brute's ring isn't dodged by dashing through it: only by being in the air.
+        if (pierceDash && pl.invincibleUntil === pl.dashIframesUntil) pl.invincibleUntil = 0;
         return pl.takeDamage(damage, fromX) ? damage : 0;
+    }
+
+    /**
+     * Phase T: from wave 11, ARCHETYPE_SHARE of a normal wave's spawns become
+     * archetypes allowed at that wave (CONFIG.ARCHETYPE_TIERS). The wave keeps its size.
+     * Returns the queue (changed in place).
+     */
+    mixArchetypes(queue, waveIndex) {
+        if (waveIndex < CONFIG.ARCHETYPE_FROM_WAVE_INDEX || !queue.length) return queue;
+        let types = [];
+        for (const tier of CONFIG.ARCHETYPE_TIERS) if (waveIndex >= tier.from) types = tier.types;
+        const n = Math.round(queue.length * CONFIG.ARCHETYPE_SHARE);
+        const slots = Phaser.Utils.Array.Shuffle(queue.map((_, i) => i)).slice(0, n);
+        slots.forEach((slot, k) => { queue[slot] = types[k % types.length]; });
+        return queue;
     }
 
     /** Damage feedback: rumble on that hero's controllers, a buzz on a phone. Off when muted. */
@@ -656,6 +693,7 @@ export class GameScene extends Phaser.Scene {
             e.update(time, delta, this.nearestPlayer(e.sprite.x, e.sprite.y));
         }
         this.updateTrails();
+        this.hazards.update(delta);
 
         this.checkSlashHits();
         this.updateArcaneWaves(delta);
@@ -740,6 +778,12 @@ export class GameScene extends Phaser.Scene {
                 // Cutting a rusher or drone mid wind-up or attack interrupts it: a melee parry.
                 const parried = e.state === 'telegraph' || e.state === 'lunge' || e.state === 'dive';
                 const aerial = pl.slashAerial ? CONFIG.AERIAL_SLASH_DAMAGE_MULT : 1;
+                // Shields (AEGIS front arc) and immunities (SWARM vs grounded cuts).
+                const guarded = e.guard ? e.guard(pl.sprite.x, pl.sprite.y, pl.isAirborne(), this.bladeDamage() * aerial) : null;
+                if (guarded) {
+                    if (guarded === 'blocked') this.vfx.hitSpark(e.sprite.x + (e.facing || 1) * e.width / 2, e.sprite.y, -pl.facing);
+                    continue;
+                }
                 const res = e.takeHit(pl.sprite.x, pl.facing, this.bladeDamage() * aerial);
                 if (res === 'hit' || res === 'kill') {
                     hitSomething = true;
@@ -821,6 +865,7 @@ export class GameScene extends Phaser.Scene {
                 };
                 if (rectsOverlap(br, er)) {
                     const dir = Math.sign(b.sprite.body.velocity.x) || 1;
+                    if (e.guard && e.guard(b.sprite.x, b.sprite.y, true, this.playerDamage()) === 'blocked') return true;
                     const res = e.takeHit(b.sprite.x, dir, this.playerDamage());
                     if (res === 'hit' || res === 'kill') {
                         this.vfx.hitSpark(e.sprite.x, e.sprite.y, dir);
@@ -1397,6 +1442,7 @@ export class GameScene extends Phaser.Scene {
         if (this.coop) this.revivePlayers();
         this.props.spawnForWave(waveIndex, !!wave.boss, this.arena, this.focusX());
         this.startBounty(waveIndex);
+        this.hazards.setup(waveIndex, !!wave.boss, this.focusX());
 
         if (wave.boss) {
             this.spawnBoss(wave.boss === true ? {} : wave.boss, waveIndex);
@@ -1408,6 +1454,7 @@ export class GameScene extends Phaser.Scene {
         for (let i = 0; i < (wave.drones ?? 0); i++) queue.push('drone');
         for (let i = 0; i < (wave.turrets ?? 0); i++) queue.push('turret');
         Phaser.Utils.Array.Shuffle(queue);
+        this.mixArchetypes(queue, waveIndex);
 
         const taken = [];
         let pending = queue.length;
@@ -1441,6 +1488,7 @@ export class GameScene extends Phaser.Scene {
                 if (!enemy.hovers) {
                     this.physics.add.collider(enemy.sprite, this.solidPlatforms);
                     this.physics.add.collider(enemy.sprite, this.oneWayPlatforms);
+                    this.physics.add.collider(enemy.sprite, this.hazards.barrierGroup);
                 }
                 // One trooper sprite for every type; tints and scale tell them apart.
                 const scale = def.scale ?? SPRITE_SCALE;
@@ -1506,6 +1554,8 @@ export class GameScene extends Phaser.Scene {
         const max = CONFIG.WORLD_WIDTH - CONFIG.SPAWN_MIN_X;
         const px = this.focusX();
 
+        if (type === 'swarm') type = 'drone';  // hovers like a drone
+        if (type === 'brute') type = 'turret'; // too heavy for ledges: the floor
         if (type === 'drone' || type === 'turret') {
             let x = min + Math.random() * (max - min);
             for (let t = 0; t < 20 && Math.abs(x - px) < CONFIG.SPAWN_MIN_PLAYER_DIST; t++) {

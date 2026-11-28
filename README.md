@@ -1,6 +1,6 @@
 # Neon Katana
 
-A fast 2D action arena game built with Phaser 3.90 and Vite. Fight through 30 waves across a scrolling 2400 px arena with a katana, slow-mo and parries: six stages, six boss fights ending with Dr. Vance, loot, roguelite perks, a style rank, Heat 0-5 difficulty, weapon Mastery, a Run Archive, eight achievements, an in-menu Guide, touch controls for phones, controller support, two-player local co-op and a True Ending.
+A fast 2D action arena game built with Phaser 3.90 and Vite. Fight through 30 waves across a scrolling 2400 px arena with a katana, slow-mo and parries: six stages, six boss fights ending with Dr. Vance, loot, roguelite perks, a style rank, Heat 0-5 difficulty, weapon Mastery, a Run Archive, eight achievements, an in-menu Guide, touch controls for phones, controller support, two-player local co-op, four playable characters, double jump, five late-game enemy types, district hazards and a True Ending.
 
 ## Run it
 
@@ -31,7 +31,11 @@ src/
   heat.js               Heat 0-5: clampHeat() and the stacked heatModifiers()
   debug.js              ?debug=1 only: window.__test__ hooks for tests (inert otherwise)
   touch.js              On-screen touch buttons for phones (multi-touch), touch detection, fullscreen landscape
-  gamepad.js            Controllers: one navigator.getGamepads() snapshot per step, press edges, pad -> player mapping
+  gamepad.js            Controllers: one navigator.getGamepads() snapshot per step, press edges, menu repeat, rumble, pad -> player mapping
+  keyonce.js            Ignores Phaser's replayed key events (a keydown dispatched twice in one frame)
+  characters.js         KAZE / VEX / TITAN-X / NYX: stat multipliers, passives, unlock rules, menu text from data
+  archetypes.js         Wave 11+ enemies: Blink Stalker, Aegis Guard, Shockwave Brute, Volt Sniper, Swarm Drone
+  hazards.js            District hazards: jump pads, shifting barriers, plasma vents (hazardKindFor)
   timeController.js     Slow-mo, energy, player boost blending, hit-stop
   player.js             Movement, jump, wall-jump, dash, slash, damage
   enemy.js              Rusher, Gunner, Drone, Turret, the hovering bosses, the Chronos Phantom, Dr. Vance (VanceBoss), applyElite()
@@ -61,6 +65,11 @@ tests/
   phase-m.spec.js       PHANTOM BLADE, the NEON LEGEND cascade, Guide panel and modal switching (uses ?debug=1)
   phase-n.spec.js       Touch controls: desktop stays keyboard-only, two-finger move + jump, SLOW hold, SLASH / DASH taps, SKIP, CONTINUE
   phase-o.spec.js       Controllers (scripted pads) and local co-op: inputs per hero, leash, down / revive, the CO-OP lobby
+  gamepad-standard.spec.js  Non-standard controllers are ignored
+  input-foundation.spec.js  Controller menu focus and repeat, close lock, rumble, touch idle fade
+  phase-r.spec.js       Double jump, aerial slash, landing shockwave, ground hazards vs airborne
+  phase-s.spec.js       Characters: stats, passives, unlocks, save fields, the Characters panel
+  phase-t.spec.js       Hazards by district, archetype mixing, each archetype's telegraph and counter
 ```
 
 ## Controls
@@ -76,8 +85,9 @@ tests/
 | Restart | R |
 | Mute / unmute | M |
 | Menu: Heat / Armory / Records / Guide / Co-op | H / A / T / I or ? / C (each toggles; ESC or a click outside closes) |
-| Controller (fight) | Left stick or D-pad move (down drops), A jump, X slash, B or RB dash, LT / RT / LB hold slow-mo |
-| Controller (screens) | A start / advance / pick, Y skip dialogue or open CO-OP, B close a panel, D-pad choose a card or answer, Start continue |
+| Controller (fight) | Left stick or D-pad move (down drops), A jump (again in the air: double jump), X slash, B or RB dash, LT / RT / LB hold slow-mo |
+| Controller (screens) | D-pad / stick move the focus ring (repeats when held), A press it, B close, Start play, Y co-op, Back characters; in dialogue A advance, Y skip |
+| Menu: Characters | K (or the HERO button) |
 
 ## Core mechanics
 
@@ -131,11 +141,19 @@ tests/
   - A solo start (START MISSION, Space, or A on a pad) clears the co-op setup. R during a run restarts it as co-op; after a run ends you are back in the menu, so open CO-OP again for another two-player run.
 - Solo play is unchanged; `this.player` is still Player 1 and every older test runs as before.
 
+## Input foundation and Phases R, S, T
+
+- **Controller menus.** Every menu screen and panel is controller-navigable: a white focus ring moves with the D-pad or stick (one step, then repeats after 350 ms, then every 80 ms), A presses, B closes. A respects the 150 ms close lock. Damage rumbles the hurt hero's controller and buzzes a phone (both off when muted). Touch buttons fade to 35% after 4 s without a touch. Controllers without the standard layout are ignored.
+- **Double jump and aerial slash (R).** One extra jump in mid-air (a wall-jump or walking off a ledge leaves it; an air dash never spends it). A slash in the air reaches 25% further and hits 1.2x harder; landing after one pushes nearby enemies away (0.6 s cooldown). Ground hazards never hit a hero in the air.
+- **Characters (S, K / HERO / controller Back).** KAZE (default, the original hero), VEX (+25% speed, -15% HP, extra air dash, shadow trail on dashes), TITAN-X (-10% speed, +40% HP, +30% reach, quake stun when landing a double jump), NYX (-35% dash cooldown, every 4th slash chains lightning to up to 3 enemies at 60/40/25%). Unlocks: VEX at 150 lifetime kills, TITAN-X after clearing wave 15, NYX after wave 30, or buy each with shards (300 / 500 / 800).
+- **Late-game enemies and hazards (T).** From wave 11 a quarter of each normal wave's spawns are newer enemies (wave sizes never change): Blink Stalker (shimmers, blinks behind you; dash, jump or kill it mid-shimmer), Swarm Drone (circles overhead; only airborne cuts reach it), Aegis Guard (shield blocks the front 120 degrees; hit it from above or behind), Volt Sniper (laser sight needs line of sight; break it or dash out of the line), Shockwave Brute (ground ring; jump it, a dash alone still gets hit). Districts add hazards on normal waves: jump pads (Orbital Spire), shifting barriers (Data Vault), plasma vents (Chronos Core, Control Room). Boss waves stay clean.
+- **Input fix.** Phaser 3.90 can dispatch one keydown twice when its keyup lands in the same frame; restart, mute, menu and dialogue keys now ignore the replay (`keyonce.js`).
+
 ## Verify
 
 ```bash
 npm run build      # production build to dist/
-npm test           # 70 Playwright tests (starts the dev server itself; stop any old dev server first)
+npm test           # 95 Playwright tests (starts the dev server itself; stop any old dev server first)
 npm run preview    # serve the built dist/ folder
 ```
 
