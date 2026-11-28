@@ -57,7 +57,13 @@ export class UIScene extends Phaser.Scene {
             .rectangle(36, 144, BAR_W, BAR_H, 0x66ff88)
             .setOrigin(0, 0.5);
 
-        this.fpsText = this.add.text(36, 168, 'FPS: --', {
+        // Level + XP toward the next level
+        this.levelText = this.add.text(36, 170, 'LV 1', { ...MONO, fontSize: '12px', color: '#8899aa' });
+        this.add.rectangle(36, 194, BAR_W, 6, 0x222831).setOrigin(0, 0.5);
+        this.xpFill = this.add.rectangle(36, 194, BAR_W, 6, 0xffdd66).setOrigin(0, 0.5);
+        this.xpFill.scaleX = 0;
+
+        this.fpsText = this.add.text(36, 212, 'FPS: --', {
             ...MONO,
             fontSize: '12px',
             color: '#7a8496',
@@ -137,9 +143,19 @@ export class UIScene extends Phaser.Scene {
         // focus switch at the native event.
         this.input.keyboard.addCapture('TAB');
 
+        // ----- Skill select -----
+        this.skillVisible = false;
+        this.skillBound = false;
+        this.skillOffers = null;
+        this.skillArmedAt = 0;
+        this.skillContainer = null;
+        this.bindSkillEvents();
+
         this.events.once('shutdown', this.cleanupDialogueInput, this);
         this.events.once('shutdown', this.unbindBossEvents, this);
+        this.events.once('shutdown', this.cleanupSkillUI, this);
         this.dialogueReady = true;
+        this.skillUIReady = true;
     }
 
     update() {
@@ -149,7 +165,7 @@ export class UIScene extends Phaser.Scene {
         this.hpFill.scaleX = hpPct;
         this.hpFill.setFillStyle(hpPct <= 0.3 ? 0xff4466 : 0x66e0ff);
 
-        const dashPct = 1 - Math.max(0, this.player.dashCooldownTimer / CONFIG.DASH_COOLDOWN);
+        const dashPct = 1 - Math.max(0, this.player.dashCooldownTimer / this.player.dashCooldown());
         this.dashFill.scaleX = dashPct;
         this.dashFill.setFillStyle(dashPct >= 1 ? 0x66e0ff : 0x4a5262);
 
@@ -168,6 +184,7 @@ export class UIScene extends Phaser.Scene {
                 `WAVE ${this.gameScene.currentWave + 1} / ${CONFIG.WAVES.length}`
             );
             this.timerText.setText(formatTime(this.gameScene.runTime));
+            this.updateXpHUD();
             this.comboText.setText(
                 this.gameScene.combo > 1 ? `x${this.gameScene.combo} COMBO` : ''
             );
@@ -242,6 +259,146 @@ export class UIScene extends Phaser.Scene {
         events.off('boss-spawn', this.onBossSpawn, this);
         events.off('boss-hp', this.onBossHp, this);
         events.off('boss-defeated', this.hideBossBar, this);
+    }
+
+    // Level L runs from XP_PER_LEVEL * (L - 1) to XP_PER_LEVEL * L total XP.
+    updateXpHUD() {
+        const g = this.gameScene;
+        if (typeof g.level !== 'number') return;
+        const floor = CONFIG.XP_PER_LEVEL * (g.level - 1);
+        const next = CONFIG.XP_PER_LEVEL * g.level;
+        this.xpFill.scaleX = Math.max(0, Math.min(1, (g.xp - floor) / (next - floor)));
+        this.levelText.setText(`LV ${g.level}   XP ${g.xp} / ${next}`);
+    }
+
+    // =====================================================================
+    // Skill select (level-up)
+    // =====================================================================
+
+    // Like the boss bar, this listener sits on the Game scene's emitter, which
+    // outlives this scene across restarts, so cleanupSkillUI removes it.
+    bindSkillEvents() {
+        const events = this.gameScene && this.gameScene.events;
+        if (!events) return;
+        events.on('skill-select', this.showSkillSelect, this);
+    }
+
+    showSkillSelect({ level, offers }) {
+        if (!this.skillUIReady) return;
+        this.hideSkillSelect();
+        this.skillOffers = offers;
+        this.skillArmedAt = performance.now() + CONFIG.SKILL_ARM_MS;
+
+        const cx = CONFIG.ARENA_WIDTH / 2;
+        const c = this.add.container(0, 0).setDepth(300);
+        this.skillContainer = c;
+
+        const dim = this.add.rectangle(
+            cx, CONFIG.ARENA_HEIGHT / 2, CONFIG.ARENA_WIDTH, CONFIG.ARENA_HEIGHT, 0x05070b, 0.72
+        );
+        const title = this.add
+            .text(cx, 168, `LEVEL ${level}`, { ...MONO, fontSize: '40px', fontStyle: 'bold', color: '#ffdd66' })
+            .setOrigin(0.5);
+        const sub = this.add
+            .text(cx, 212, 'Chronos adapts. Choose one.', { ...MONO, fontSize: '16px', color: '#aab0bf' })
+            .setOrigin(0.5);
+        const nums = offers.map((_, i) => String(i + 1));
+        const keys = nums.length > 1 ? `${nums.slice(0, -1).join(', ')} or ${nums[nums.length - 1]}` : nums[0];
+        const hint = this.add
+            .text(cx, 448, `Press ${keys} or click a card`, { ...MONO, fontSize: '14px', color: '#8899aa' })
+            .setOrigin(0.5);
+        c.add([dim, title, sub, hint]);
+
+        const cardW = 300;
+        const cardH = 150;
+        const gap = 28;
+        const totalW = offers.length * cardW + (offers.length - 1) * gap;
+        const top = 260;
+        offers.forEach((skill, i) => {
+            const x = cx - totalW / 2 + i * (cardW + gap);
+            const color = cssColor(skill.color);
+            const bg = this.add
+                .rectangle(x, top, cardW, cardH, 0x0a0c11, 0.96)
+                .setOrigin(0)
+                .setStrokeStyle(2, 0x2a3242)
+                .setInteractive({ useHandCursor: true });
+            const accent = this.add.rectangle(x, top, cardW, 4, skill.color).setOrigin(0);
+            const key = this.add.text(x + 20, top + 22, `[${i + 1}]`, { ...MONO, fontSize: '14px', color: '#8899aa' });
+            const name = this.add.text(x + 20, top + 56, skill.name, {
+                ...MONO, fontSize: '20px', fontStyle: 'bold', color,
+            });
+            const desc = this.add.text(x + 20, top + 100, skill.description, {
+                ...MONO,
+                fontSize: '16px',
+                color: '#e0e6f0',
+                lineSpacing: 4,
+                wordWrap: { width: cardW - 40, useAdvancedWrap: true },
+            });
+
+            bg.on('pointerover', () => bg.setStrokeStyle(2, skill.color));
+            bg.on('pointerout', () => bg.setStrokeStyle(2, 0x2a3242));
+            bg.on('pointerdown', (pointer) => {
+                if (pointer.rightButtonDown()) return;
+                this.pickSkill(i);
+            });
+            c.add([bg, accent, key, name, desc]);
+        });
+
+        // Fades in over the arm delay, so the cards visibly wake up before they take input.
+        c.setAlpha(0);
+        this.tweens.add({ targets: c, alpha: 1, duration: CONFIG.SKILL_ARM_MS });
+
+        this.skillVisible = true;
+        this.bindSkillInput();
+    }
+
+    pickSkill(index) {
+        if (!this.skillVisible || !this.skillOffers) return;
+        if (performance.now() < this.skillArmedAt) return;
+        const skill = this.skillOffers[index];
+        if (!skill) return;
+        this.hideSkillSelect();
+        this.gameScene.events.emit('skill-chosen', skill.id);
+    }
+
+    onSkillKey(event) {
+        if (!event || event.repeat) return;
+        const K = Phaser.Input.Keyboard.KeyCodes;
+        const index = {
+            [K.ONE]: 0, [K.NUMPAD_ONE]: 0,
+            [K.TWO]: 1, [K.NUMPAD_TWO]: 1,
+            [K.THREE]: 2, [K.NUMPAD_THREE]: 2,
+        }[event.keyCode];
+        if (index !== undefined) this.pickSkill(index);
+    }
+
+    bindSkillInput() {
+        if (this.skillBound) return;
+        this.skillBound = true;
+        this.input.keyboard.on('keydown', this.onSkillKey, this);
+    }
+
+    unbindSkillInput() {
+        if (!this.skillBound) return;
+        this.skillBound = false;
+        this.input.keyboard.off('keydown', this.onSkillKey, this);
+    }
+
+    hideSkillSelect() {
+        this.unbindSkillInput();
+        this.skillVisible = false;
+        this.skillOffers = null;
+        if (this.skillContainer) {
+            this.skillContainer.destroy();
+            this.skillContainer = null;
+        }
+    }
+
+    cleanupSkillUI() {
+        this.hideSkillSelect();
+        this.skillUIReady = false;
+        const events = this.gameScene && this.gameScene.events;
+        if (events) events.off('skill-select', this.showSkillSelect, this);
     }
 
     // =====================================================================
@@ -574,6 +731,7 @@ export class UIScene extends Phaser.Scene {
 
     renderEndCard(title, titleColor, stats, { subtitle, prompt }) {
         this.hideDialogue();
+        this.hideSkillSelect();
         this.hideBossBar();
         const cx = CONFIG.ARENA_WIDTH / 2;
         const cy = CONFIG.ARENA_HEIGHT / 2;

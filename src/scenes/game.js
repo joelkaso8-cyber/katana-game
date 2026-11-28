@@ -6,6 +6,7 @@ import { TimeController } from '../timeController.js';
 import { VFXManager } from '../vfx.js';
 import { audio } from '../audio.js';
 import { DialogueRunner, INTRO_DIALOGUE, WAVE_COMMS, OUTRO_TWIST } from '../dialogue.js';
+import { rollSkillOffers } from '../skills.js';
 import {
     preloadSprites, createAnimations, addBackdrop, skinPlatform, CharacterSkin,
 } from '../sprites.js';
@@ -48,6 +49,7 @@ export class GameScene extends Phaser.Scene {
 
     create() {
         if (this.physics.world.isPaused) this.physics.world.resume();
+        this.time.paused = false; // the clock keeps its paused flag across restarts
         audio.stopSlowmoHum();
         this.skins = [];
         createAnimations(this); // skips keys that already exist, so R-restarts are safe
@@ -69,6 +71,13 @@ export class GameScene extends Phaser.Scene {
         this.currentWave = 0;
         this.waveState = 'spawning';
         this.wasSlowmoActive = false;
+
+        // XP and level-ups. Skills live on the (new) Player, so they start off every run.
+        this.xp = 0;
+        this.level = 1;
+        this.pendingLevelUps = 0;
+        this.skillSelectActive = false;
+        this.skillOffers = null;
 
         this.dialogueTone = 'cold';
         this.dialogueActive = false;
@@ -185,8 +194,14 @@ export class GameScene extends Phaser.Scene {
         this.events.on('postupdate', this.syncSkins, this);
 
         this.input.keyboard.on('keydown-R', this.handleRestart, this);
+        this.events.on('skill-chosen', this.chooseSkill, this);
         this.events.once('shutdown', () => {
             this.input.keyboard.off('keydown-R', this.handleRestart, this);
+            this.events.off('skill-chosen', this.chooseSkill, this);
+            this.skillSelectActive = false;
+            this.skillOffers = null;
+            this.pendingLevelUps = 0;
+            this.time.paused = false;
             this.events.off('postupdate', this.syncSkins, this);
             this.vfx.reset();
             this.dialogueRunner.destroy();
@@ -251,13 +266,19 @@ export class GameScene extends Phaser.Scene {
 
     // ----- Loop -----
 
+    // Dialogue and the skill screen freeze the run the same way.
+    isRunPaused() {
+        return this.dialogueActive || this.skillSelectActive;
+    }
+
     update(time, delta) {
+        const paused = this.isRunPaused();
         this.timeController.update(
-            this.dialogueActive ? false : this.player.keys.E.isDown,
+            paused ? false : this.player.keys.E.isDown,
             delta,
-            this.dialogueActive || this.gameOver || this.victory
+            paused || this.gameOver || this.victory
         );
-        if (this.dialogueActive) return;
+        if (paused) return;
         if (this.gameOver || this.victory) return;
 
         this.runTime += delta;
@@ -453,6 +474,88 @@ export class GameScene extends Phaser.Scene {
             this.events.emit('boss-defeated');
             this.triggerVictory();
         }
+
+        if (this.player.skills.vampiricEdge && this.player.hp > 0) {
+            const heal = this.player.maxHp * CONFIG.VAMPIRIC_EDGE_HEAL_PCT;
+            this.player.hp = Math.min(this.player.maxHp, this.player.hp + heal);
+        }
+        this.gainXp(CONFIG.XP_REWARDS[enemy.type] ?? 0);
+    }
+
+    // ----- XP and skills -----
+
+    xpForNextLevel() {
+        return CONFIG.XP_PER_LEVEL * this.level;
+    }
+
+    gainXp(amount) {
+        this.xp += amount;
+        // No level-ups once the run is decided (the boss kill gives XP but ends the run).
+        if (!this.gameOver && !this.victory) {
+            while (this.xp >= this.xpForNextLevel()) {
+                this.level++;
+                this.pendingLevelUps++;
+            }
+        }
+        this.events.emit('xp-changed', { xp: this.xp, level: this.level, next: this.xpForNextLevel() });
+        if (this.pendingLevelUps > 0 && !this.skillSelectActive) this.levelUp();
+    }
+
+    /**
+     * Pauses the run like dialogue does (physics, runTime, slow-mo energy, and the
+     * scene clock so spawns and wave comms wait) and asks the UI for a pick.
+     * Without a ready UI scene it picks the first offer at once and never pauses.
+     */
+    levelUp() {
+        while (this.pendingLevelUps > 0) {
+            this.pendingLevelUps--;
+            const offers = rollSkillOffers(this.player.skills, CONFIG.SKILL_CHOICES);
+            if (offers.length === 0) {
+                this.pendingLevelUps = 0; // every skill taken: nothing to offer
+                return;
+            }
+
+            const ui = this.scene.get('UI');
+            const uiReady = ui && ui.skillUIReady && this.scene.isActive('UI');
+            if (!uiReady) {
+                this.applySkill(offers[0].id);
+                continue;
+            }
+
+            this.skillSelectActive = true;
+            this.skillOffers = offers;
+            if (!this.physics.world.isPaused) this.physics.world.pause();
+            this.time.paused = true;
+            audio.playLevelUp();
+            this.events.emit('skill-select', { level: this.level, offers });
+            return;
+        }
+    }
+
+    chooseSkill(id) {
+        if (!this.skillSelectActive || !this.skillOffers) return;
+        if (!this.skillOffers.some((o) => o.id === id)) return;
+        this.applySkill(id);
+
+        this.skillSelectActive = false;
+        this.skillOffers = null;
+        this.time.paused = false;
+        // The pick key/click must not also jump, dash or slash on the first frame back.
+        const p = this.player;
+        p.prevJ = p.prevLeftClick = p.prevSpace = p.prevW = p.prevShift = p.prevRightClick = true;
+        if (!this.gameOver && !this.victory && this.physics.world.isPaused) {
+            this.physics.world.resume();
+        }
+        if (this.pendingLevelUps > 0) this.levelUp();
+    }
+
+    applySkill(id) {
+        if (!(id in this.player.skills)) return;
+        this.player.skills[id] = true;
+        if (id === 'chronosOverflow') {
+            this.timeController.drainMultiplier = CONFIG.CHRONOS_OVERFLOW_DRAIN_MULT;
+        }
+        this.events.emit('skill-applied', id);
     }
 
     spawnBoss() {

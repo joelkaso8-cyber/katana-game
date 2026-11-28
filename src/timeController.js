@@ -7,6 +7,7 @@ export class TimeController {
         this.slowmoEnergy = 100;
         this.hitstopEndRealTime = 0;
         this.currentBoost = 1;
+        this.drainMultiplier = 1; // Chronos Overflow lowers it
     }
 
     triggerHitstop(ms) {
@@ -27,14 +28,14 @@ export class TimeController {
     update(isHeld, deltaMs, freezeWorld = false) {
         if (freezeWorld) return;
         if (this.slowmoActive && isHeld && this.slowmoEnergy > 0) {
-            this.slowmoEnergy -= (CONFIG.SLOWMO_DRAIN * deltaMs) / 1000;
+            this.slowmoEnergy -= (CONFIG.SLOWMO_DRAIN * this.drainMultiplier * deltaMs) / 1000;
             if (this.slowmoEnergy <= 0) {
                 this.slowmoEnergy = 0;
                 this.slowmoActive = false;
             }
         } else if (!this.slowmoActive && isHeld && this.slowmoEnergy >= CONFIG.SLOWMO_MIN_ACTIVATE) {
             this.slowmoActive = true;
-            this.slowmoEnergy -= (CONFIG.SLOWMO_DRAIN * deltaMs) / 1000;
+            this.slowmoEnergy -= (CONFIG.SLOWMO_DRAIN * this.drainMultiplier * deltaMs) / 1000;
         } else if (!isHeld) {
             this.slowmoActive = false;
             this.slowmoEnergy = Math.min(

@@ -1,6 +1,7 @@
 import { CONFIG } from './config.js';
 import { audio } from './audio.js';
 import { makePlayerGhost } from './sprites.js';
+import { createSkillState } from './skills.js';
 
 export class Player {
     constructor(scene, x, y, timeController, vfx) {
@@ -54,6 +55,9 @@ export class Player {
         this.lastMouseX = -1;
         this.lastMouseY = -1;
 
+        // In-run skills picked on level-up; all off at the start of every run.
+        this.skills = createSkillState();
+
         this.keys = scene.input.keyboard.addKeys(
             'A,D,LEFT,RIGHT,SPACE,W,S,DOWN,SHIFT,E,J'
         );
@@ -63,11 +67,20 @@ export class Player {
         return performance.now() < this.invincibleUntil;
     }
 
+    slashRange() {
+        return CONFIG.SLASH_RANGE * (this.skills.sharpenedSteel ? CONFIG.SHARPENED_STEEL_RANGE_MULT : 1);
+    }
+
+    dashCooldown() {
+        return CONFIG.DASH_COOLDOWN * (this.skills.dashMaster ? CONFIG.DASH_MASTER_COOLDOWN_MULT : 1);
+    }
+
     getSlashRect() {
-        const offX = this.facing * (CONFIG.PLAYER_WIDTH / 2 + CONFIG.SLASH_RANGE / 2);
+        const range = this.slashRange();
+        const offX = this.facing * (CONFIG.PLAYER_WIDTH / 2 + range / 2);
         const cx = this.sprite.x + offX;
         const cy = this.sprite.y;
-        const w = CONFIG.SLASH_RANGE;
+        const w = range;
         const h = CONFIG.PLAYER_HEIGHT + 12;
         return { x: cx - w / 2, y: cy - h / 2, w, h };
     }
@@ -255,7 +268,7 @@ export class Player {
 
     startDash(onGround) {
         this.dashActiveTimer = CONFIG.DASH_DURATION;
-        this.dashCooldownTimer = CONFIG.DASH_COOLDOWN;
+        this.dashCooldownTimer = this.dashCooldown();
         this.dashDirection = this.facing;
         this.invincibleUntil = performance.now() + CONFIG.IFRAMES_DURATION;
         this.lastAfterimageAt = 0;

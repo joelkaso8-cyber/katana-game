@@ -20,7 +20,7 @@ export const INTRO_DIALOGUE = {
         { speaker: 'ZERO',  text: "Loud and clear, doctor." },
         {
             speaker: 'VANCE',
-            text: "Three floors. Twelve guards. One vault. Before we begin — confirm your condition.",
+            text: "Five floors. Ten guards. And a Vault Guardian. Before we begin — confirm your condition.",
             choices: [
                 { key: '1', label: '"Just give me the target."',        tone: 'cold'     },
                 { key: '2', label: '"The Chronos withdrawal is worse."', tone: 'unstable' },

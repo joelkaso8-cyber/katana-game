@@ -168,6 +168,19 @@ export const CONFIG = {
     WAVE_SPAWN_TELEGRAPH_MS: 450,
     WAVE_INTERMISSION_MS: 1200,
 
+    // XP and level-ups. Kills give XP; level L ends at XP_PER_LEVEL * L total XP
+    // (50, 100, 150...), so a full run earns two skills before the boss.
+    XP_REWARDS: { rusher: 10, gunner: 15, drone: 15, turret: 30, boss: 100 },
+    XP_PER_LEVEL: 50,
+    SKILL_CHOICES: 3,
+    SKILL_ARM_MS: 350,           // cards ignore input this long, so a held slash click can't pick one
+
+    // Skill effects
+    CHRONOS_OVERFLOW_DRAIN_MULT: 0.5,
+    SHARPENED_STEEL_RANGE_MULT: 1.2,
+    VAMPIRIC_EDGE_HEAL_PCT: 0.1,
+    DASH_MASTER_COOLDOWN_MULT: 0.5,
+
     // VFX
     VFX_SLASH_LIFETIME: 140,
     VFX_SPARK_LIFETIME: 250,

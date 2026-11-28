@@ -112,6 +112,12 @@ export class AudioManager {
         });
     }
 
+    playLevelUp() {
+        [392, 523, 659].forEach((f, i) => {
+            setTimeout(() => this.tone({ freq: f, dur: 0.16, type: 'square', vol: 0.18 }), i * 70);
+        });
+    }
+
     startSlowmoHum() {
         if (!this.unlocked || this.slowmoOsc) return;
         const now = this.ctx.currentTime;
