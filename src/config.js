@@ -100,6 +100,45 @@ export const CONFIG = {
     BULLET_DEFLECT_COLOR: 0x66ffaa,
     BULLET_DAMAGE: 15,
 
+    // Drone (flyer): hovers above the top platforms, sways around the player's X
+    // on a sine wave, and now and then flashes orange and dives at the player.
+    // It flies through platforms (no colliders) and never sinks below DRONE_FLOOR_Y.
+    DRONE_TINT: 0x55f2ff,
+    DRONE_WIDTH: 30,
+    DRONE_HEIGHT: 40,
+    DRONE_HP: 2,
+    DRONE_SPEED: 300,            // max horizontal tracking speed
+    DRONE_HOVER_Y: 215,          // hover altitude (reachable with a jump from the top platforms)
+    DRONE_SWAY_X: 150,           // sine-wave amplitude around the player's X
+    DRONE_SWAY_RATE: 1.7,        // radians per second
+    DRONE_MIN_X: 70,
+    DRONE_MAX_X: 1210,
+    DRONE_FLOOR_Y: 640,          // lowest centre Y: bottom stays above the ground top (680)
+    DRONE_DIVE_COOLDOWN_MIN: 2200,
+    DRONE_DIVE_COOLDOWN_MAX: 3800,
+    DRONE_TELEGRAPH_MS: 380,
+    DRONE_DIVE_SPEED: 560,
+    DRONE_DIVE_MAX_MS: 1100,
+    DRONE_RISE_SPEED: 260,
+    DRONE_DAMAGE: 15,
+
+    // Turret (tank): slow, armoured, grounded. Every TURRET_FIRE_INTERVAL_MS it
+    // winds up (orange) and fires a 2x, half-speed bullet that can be deflected.
+    TURRET_TINT: 0xa8323a,
+    TURRET_WIDTH: 48,
+    TURRET_HEIGHT: 72,
+    TURRET_SPRITE_SCALE: 3,
+    TURRET_HP: 6,
+    TURRET_SPEED: 32,
+    TURRET_KEEP_DIST: 220,       // stops creeping forward inside this range
+    TURRET_KNOCKBACK: 50,        // armour: barely moves when cut
+    TURRET_FIRE_INTERVAL_MS: 3000,
+    TURRET_CHARGE_MS: 500,
+    TURRET_SHOT_SIZE_MULT: 2,
+    TURRET_SHOT_SPEED_MULT: 0.5,
+    TURRET_SHOT_COLOR: 0xc0202a,
+    TURRET_SHOT_DAMAGE: 25,
+
     // Boss (final wave): hovers along the top-platform level, fires aimed shots.
     // Its shots are parryable and deflect straight back at it.
     BOSS_NAME: 'VAULT GUARDIAN',
@@ -120,9 +159,11 @@ export const CONFIG = {
 
     // Waves
     WAVES: [
-        { rushers: 2, gunners: 0 },
-        { rushers: 2, gunners: 1 },
-        { rushers: 0, gunners: 0, boss: true },
+        { rushers: 2, gunners: 0, drones: 0, turrets: 0 },
+        { rushers: 2, gunners: 1, drones: 0, turrets: 0 },
+        { rushers: 1, gunners: 0, drones: 2, turrets: 0 },
+        { rushers: 0, gunners: 1, drones: 0, turrets: 1 },
+        { rushers: 0, gunners: 0, drones: 0, turrets: 0, boss: true },
     ],
     WAVE_SPAWN_TELEGRAPH_MS: 450,
     WAVE_INTERMISSION_MS: 1200,

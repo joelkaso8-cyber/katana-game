@@ -64,7 +64,7 @@ export class UIScene extends Phaser.Scene {
         });
 
         this.waveText = this.add
-            .text(CONFIG.ARENA_WIDTH / 2, 24, 'WAVE 1 / 3', {
+            .text(CONFIG.ARENA_WIDTH / 2, 24, `WAVE 1 / ${CONFIG.WAVES.length}`, {
                 ...MONO,
                 fontSize: '16px',
                 color: '#aab0bf',

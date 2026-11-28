@@ -47,6 +47,21 @@ export const WAVE_COMMS = {
     3: {
         id: 'comms-3', pauseRun: true, skippable: true,
         lines: [
+            { speaker: 'VANCE', text: "Movement in the ceiling vents. Security drones, Zero. Light frames, fast, and they dive." },
+            { speaker: 'VANCE', text: "Watch for the orange flash before they drop. Cut them on the way down." },
+        ],
+    },
+    4: {
+        id: 'comms-4', pauseRun: true, skippable: true,
+        lines: [
+            { speaker: 'GUARD', text: "Bring the heavy unit up! Floor four, now, before he—" },
+            { speaker: 'VANCE', text: "Armoured turret on your floor. Slow, but it fires rounds the size of your head." },
+            { speaker: 'VANCE', text: "Too big to ignore, too slow to miss. Send one back into it." },
+        ],
+    },
+    5: {
+        id: 'comms-5', pauseRun: true, skippable: true,
+        lines: [
             { speaker: 'GUARD', text: "He's slowing down. I swear to God, everything is—crawling—" },
             { speaker: 'GUARD', text: "The vault. He's heading for the vault. Someone tell the doctor—" },
         ],

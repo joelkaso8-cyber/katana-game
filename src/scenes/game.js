@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { CONFIG, Storage } from '../config.js';
 import { Player } from '../player.js';
-import { RusherEnemy, GunnerEnemy, BossEnemy } from '../enemy.js';
+import { RusherEnemy, GunnerEnemy, BossEnemy, DroneEnemy, TurretEnemy } from '../enemy.js';
 import { TimeController } from '../timeController.js';
 import { VFXManager } from '../vfx.js';
 import { audio } from '../audio.js';
@@ -9,6 +9,28 @@ import { DialogueRunner, INTRO_DIALOGUE, WAVE_COMMS, OUTRO_TWIST } from '../dial
 import {
     preloadSprites, createAnimations, addBackdrop, skinPlatform, CharacterSkin,
 } from '../sprites.js';
+
+// Spawn data per wave key: marker colour/size, skin tint/scale and constructor.
+const ENEMY_TYPES = {
+    rusher: {
+        color: CONFIG.RUSHER_COLOR, markerW: 28, markerH: 44, tint: null, scale: undefined,
+        create: (scene, x, y) => new RusherEnemy(scene, x, y),
+    },
+    gunner: {
+        color: CONFIG.GUNNER_COLOR, markerW: 28, markerH: 44, tint: 0xc9a0ff, scale: undefined,
+        create: (scene, x, y, onShot) => new GunnerEnemy(scene, x, y, onShot),
+    },
+    drone: {
+        color: CONFIG.DRONE_TINT, markerW: CONFIG.DRONE_WIDTH, markerH: CONFIG.DRONE_HEIGHT,
+        tint: CONFIG.DRONE_TINT, scale: undefined,
+        create: (scene, x, y) => new DroneEnemy(scene, x, y),
+    },
+    turret: {
+        color: CONFIG.TURRET_TINT, markerW: CONFIG.TURRET_WIDTH, markerH: CONFIG.TURRET_HEIGHT,
+        tint: CONFIG.TURRET_TINT, scale: CONFIG.TURRET_SPRITE_SCALE,
+        create: (scene, x, y, onShot) => new TurretEnemy(scene, x, y, onShot),
+    },
+};
 
 function rectsOverlap(a, b) {
     return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
@@ -310,8 +332,8 @@ export class GameScene extends Phaser.Scene {
             };
             if (rectsOverlap(sr, er)) {
                 this.player.slashHits.add(e);
-                // Cutting a rusher during its wind-up or lunge interrupts it: a melee parry.
-                const parried = e.state === 'telegraph' || e.state === 'lunge';
+                // Cutting a rusher or drone mid wind-up or attack interrupts it: a melee parry.
+                const parried = e.state === 'telegraph' || e.state === 'lunge' || e.state === 'dive';
                 const res = e.takeHit(this.player.sprite.x, this.player.facing);
                 if (res === 'hit' || res === 'kill') {
                     hitSomething = true;
@@ -395,7 +417,7 @@ export class GameScene extends Phaser.Scene {
                 h: CONFIG.PLAYER_HEIGHT,
             };
             if (rectsOverlap(br, pr)) {
-                this.player.takeDamage(CONFIG.BULLET_DAMAGE, b.sprite.x);
+                this.player.takeDamage(b.damage, b.sprite.x);
                 return true;
             }
         }
@@ -468,16 +490,20 @@ export class GameScene extends Phaser.Scene {
             return;
         }
         const queue = [];
-        for (let i = 0; i < wave.rushers; i++) queue.push('rusher');
-        for (let i = 0; i < wave.gunners; i++) queue.push('gunner');
+        for (let i = 0; i < (wave.rushers ?? 0); i++) queue.push('rusher');
+        for (let i = 0; i < (wave.gunners ?? 0); i++) queue.push('gunner');
+        for (let i = 0; i < (wave.drones ?? 0); i++) queue.push('drone');
+        for (let i = 0; i < (wave.turrets ?? 0); i++) queue.push('turret');
         Phaser.Utils.Array.Shuffle(queue);
 
         let pending = queue.length;
         queue.forEach((type, i) => {
-            const pos = this.spawnPoints[i % this.spawnPoints.length];
-            const color = type === 'rusher' ? CONFIG.RUSHER_COLOR : CONFIG.GUNNER_COLOR;
+            const pos = this.spawnPosFor(type, i);
+            const def = ENEMY_TYPES[type];
 
-            const marker = this.add.rectangle(pos.x, pos.y, 28, 44, color, 0.35).setDepth(9);
+            const marker = this.add
+                .rectangle(pos.x, pos.y, def.markerW, def.markerH, def.color, 0.35)
+                .setDepth(9);
             this.tweens.add({
                 targets: marker,
                 alpha: 0.08,
@@ -491,16 +517,18 @@ export class GameScene extends Phaser.Scene {
                 marker.destroy();
                 if (this.gameOver || this.victory) return;
 
-                const enemy =
-                    type === 'rusher'
-                        ? new RusherEnemy(this, pos.x, pos.y)
-                        : new GunnerEnemy(this, pos.x, pos.y, (b) => this.bullets.push(b));
+                const onShot = (b) => this.bullets.push(b);
+                const enemy = def.create(this, pos.x, pos.y, onShot);
 
-                this.physics.add.collider(enemy.sprite, this.solidPlatforms);
-                this.physics.add.collider(enemy.sprite, this.oneWayPlatforms);
-                // One trooper sprite for both types; gunners get a violet tint to tell them apart.
+                // Drones fly through platforms; everything else stands on them.
+                if (!enemy.hovers) {
+                    this.physics.add.collider(enemy.sprite, this.solidPlatforms);
+                    this.physics.add.collider(enemy.sprite, this.oneWayPlatforms);
+                }
+                // One trooper sprite for every type; tints and scale tell them apart.
                 enemy.skin = new CharacterSkin(this, enemy, 'enemy', {
-                    baseTint: type === 'gunner' ? 0xc9a0ff : null,
+                    baseTint: def.tint,
+                    scale: def.scale,
                 });
                 this.skins.push(enemy.skin);
                 this.enemies.push(enemy);
@@ -509,6 +537,17 @@ export class GameScene extends Phaser.Scene {
                 if (pending === 0) this.waveState = 'active';
             });
         });
+    }
+
+    // Drones appear at their hover altitude, turrets only on the ground floor.
+    spawnPosFor(type, i) {
+        const pos = this.spawnPoints[i % this.spawnPoints.length];
+        if (type === 'drone') return { x: pos.x, y: CONFIG.DRONE_HOVER_Y };
+        if (type === 'turret') {
+            const ground = this.spawnPoints[i % 2]; // the first two points are on the floor
+            return { x: ground.x, y: CONFIG.ARENA_HEIGHT - 40 - CONFIG.TURRET_HEIGHT / 2 };
+        }
+        return pos;
     }
 
     updateWaves() {

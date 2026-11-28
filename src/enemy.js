@@ -1,3 +1,4 @@
+import Phaser from 'phaser';
 import { CONFIG } from './config.js';
 import { Bullet } from './bullet.js';
 
@@ -410,6 +411,295 @@ export class BossEnemy {
         this.sprite.setFillStyle(0xffffff);
         this.hp = Math.max(0, this.hp - 1);
         this.scene.events.emit('boss-hp', this.hp, this.maxHp);
+
+        if (this.hp <= 0) {
+            this.dead = true;
+            return 'kill';
+        }
+        return 'hit';
+    }
+
+    cleanup() {
+        if (this.sprite && this.sprite.active) this.sprite.destroy();
+    }
+}
+
+// Converts a frame delta to world time: slowed in slow-mo, frozen in hit-stop.
+function worldDeltaOf(scene, delta) {
+    const world = scene.physics.world;
+    return world.isPaused ? 0 : delta / world.timeScale;
+}
+
+function playerRect(player) {
+    return {
+        x: player.sprite.x - CONFIG.PLAYER_WIDTH / 2,
+        y: player.sprite.y - CONFIG.PLAYER_HEIGHT / 2,
+        w: CONFIG.PLAYER_WIDTH,
+        h: CONFIG.PLAYER_HEIGHT,
+    };
+}
+
+function randomDiveCooldown() {
+    const min = CONFIG.DRONE_DIVE_COOLDOWN_MIN;
+    return min + Math.random() * (CONFIG.DRONE_DIVE_COOLDOWN_MAX - min);
+}
+
+/**
+ * Flying drone. No gravity and no platform colliders, so it can never get stuck.
+ *   hover     -> sways on a sine wave around the player's X at DRONE_HOVER_Y
+ *   telegraph -> stops and flashes orange (DRONE_TELEGRAPH_MS)
+ *   dive      -> flies straight at where the player was, deals contact damage
+ *   recover   -> climbs back to DRONE_HOVER_Y, then hovers again
+ * Its centre is clamped to DRONE_FLOOR_Y, so a dive never goes through the floor.
+ */
+export class DroneEnemy {
+    constructor(scene, x, y) {
+        this.scene = scene;
+        this.type = 'drone';
+        this.color = CONFIG.DRONE_TINT;
+        this.width = CONFIG.DRONE_WIDTH;
+        this.height = CONFIG.DRONE_HEIGHT;
+        this.hp = CONFIG.DRONE_HP;
+        this.dead = false;
+        this.hovers = true;
+
+        this.state = 'hover';
+        this.stateTimer = 0;
+        this.diveTimer = randomDiveCooldown();
+        this.swayTime = Math.random() * Math.PI * 2; // drones in one wave sway out of step
+        this.facing = 1;
+        this.diveDist = 0;
+        this.diveStart = null;
+        this.flashUntil = 0;
+        this.invincibleUntil = 0;
+
+        this.sprite = scene.add.rectangle(x, y, this.width, this.height, this.color);
+        this.sprite.setDepth(10);
+        scene.physics.add.existing(this.sprite);
+        this.sprite.body.setAllowGravity(false);
+        this.sprite.body.setCollideWorldBounds(true);
+        this.sprite.body.setMaxVelocity(2000, 2000);
+    }
+
+    update(_time, delta, player) {
+        if (this.dead) return;
+        const body = this.sprite.body;
+        const dt = worldDeltaOf(this.scene, delta);
+        const now = performance.now();
+
+        if (now < this.flashUntil) this.sprite.setFillStyle(0xffffff);
+        else if (this.state === 'telegraph') this.sprite.setFillStyle(0xffaa22);
+        else this.sprite.setFillStyle(this.color);
+
+        // Floor guard: whatever happened (knockback, a long frame), stay above the ground.
+        if (this.sprite.y > CONFIG.DRONE_FLOOR_Y) {
+            body.reset(this.sprite.x, CONFIG.DRONE_FLOOR_Y);
+            if (this.state === 'dive') this.startRecover();
+        }
+
+        this.stateTimer -= dt;
+
+        switch (this.state) {
+            case 'hover': {
+                this.swayTime += (dt / 1000) * CONFIG.DRONE_SWAY_RATE;
+                const targetX = Phaser.Math.Clamp(
+                    player.sprite.x + Math.sin(this.swayTime) * CONFIG.DRONE_SWAY_X,
+                    CONFIG.DRONE_MIN_X,
+                    CONFIG.DRONE_MAX_X
+                );
+                const vx = Phaser.Math.Clamp(
+                    (targetX - this.sprite.x) * 3,
+                    -CONFIG.DRONE_SPEED,
+                    CONFIG.DRONE_SPEED
+                );
+                const targetY = CONFIG.DRONE_HOVER_Y + Math.sin(this.swayTime * 2) * 6;
+                body.setVelocity(vx, (targetY - this.sprite.y) * 6);
+                this.facing = Math.sign(player.sprite.x - this.sprite.x) || this.facing;
+
+                this.diveTimer -= dt;
+                if (this.diveTimer <= 0 && player.sprite.y > this.sprite.y) {
+                    this.state = 'telegraph';
+                    this.stateTimer = CONFIG.DRONE_TELEGRAPH_MS;
+                    body.setVelocity(0, 0);
+                }
+                break;
+            }
+            case 'telegraph': {
+                body.setVelocity(0, 0);
+                if (this.stateTimer <= 0) this.startDive(player);
+                break;
+            }
+            case 'dive': {
+                if (rectsOverlap(this.getRect(), playerRect(player))) {
+                    player.takeDamage(CONFIG.DRONE_DAMAGE, this.sprite.x);
+                }
+                const travelled = Math.hypot(
+                    this.sprite.x - this.diveStart.x,
+                    this.sprite.y - this.diveStart.y
+                );
+                const hitFloor = this.sprite.y >= CONFIG.DRONE_FLOOR_Y - 2;
+                if (travelled >= this.diveDist || hitFloor || this.stateTimer <= 0) {
+                    this.startRecover();
+                }
+                break;
+            }
+            case 'recover': {
+                // Climb straight up at a steady speed and bleed off sideways motion.
+                body.setVelocity(body.velocity.x * 0.9, -CONFIG.DRONE_RISE_SPEED);
+                if (this.sprite.y <= CONFIG.DRONE_HOVER_Y + 8) {
+                    this.state = 'hover';
+                    this.diveTimer = randomDiveCooldown();
+                }
+                break;
+            }
+        }
+    }
+
+    startDive(player) {
+        const tx = Phaser.Math.Clamp(player.sprite.x, CONFIG.DRONE_MIN_X, CONFIG.DRONE_MAX_X);
+        const ty = Math.min(player.sprite.y, CONFIG.DRONE_FLOOR_Y);
+        const dx = tx - this.sprite.x;
+        const dy = ty - this.sprite.y;
+        const len = Math.hypot(dx, dy) || 1;
+        this.state = 'dive';
+        this.stateTimer = CONFIG.DRONE_DIVE_MAX_MS;
+        this.diveStart = { x: this.sprite.x, y: this.sprite.y };
+        this.diveDist = len;
+        this.facing = Math.sign(dx) || this.facing;
+        this.sprite.body.setVelocity(
+            (dx / len) * CONFIG.DRONE_DIVE_SPEED,
+            (dy / len) * CONFIG.DRONE_DIVE_SPEED
+        );
+    }
+
+    startRecover() {
+        this.state = 'recover';
+        this.stateTimer = 0;
+    }
+
+    getRect() {
+        return {
+            x: this.sprite.x - this.width / 2,
+            y: this.sprite.y - this.height / 2,
+            w: this.width,
+            h: this.height,
+        };
+    }
+
+    takeHit(_fromX, direction) {
+        if (this.dead) return null;
+        const now = performance.now();
+        if (now < this.invincibleUntil) return null;
+
+        this.invincibleUntil = now + 100;
+        this.flashUntil = now + 80;
+        this.sprite.setFillStyle(0xffffff);
+        this.hp--;
+
+        // A cut mid-attack knocks it off course and sends it back up.
+        if (this.state === 'telegraph' || this.state === 'dive') this.startRecover();
+        this.sprite.body.setVelocityX(direction * CONFIG.SLASH_KNOCKBACK);
+
+        if (this.hp <= 0) {
+            this.dead = true;
+            return 'kill';
+        }
+        return 'hit';
+    }
+
+    cleanup() {
+        if (this.sprite && this.sprite.active) this.sprite.destroy();
+    }
+}
+
+/**
+ * Armoured ground turret. Creeps toward the player at TURRET_SPEED (holding at
+ * TURRET_KEEP_DIST) and every TURRET_FIRE_INTERVAL_MS winds up for
+ * TURRET_CHARGE_MS (orange) and fires a 2x, half-speed bullet at the player.
+ * The shot is a normal Bullet, so the player's slash deflects it like any other.
+ * Cuts don't interrupt the wind-up and barely push it back.
+ */
+export class TurretEnemy {
+    constructor(scene, x, y, onBulletFired) {
+        this.scene = scene;
+        this.onBulletFired = onBulletFired;
+        this.type = 'turret';
+        this.color = CONFIG.TURRET_TINT;
+        this.width = CONFIG.TURRET_WIDTH;
+        this.height = CONFIG.TURRET_HEIGHT;
+        this.hp = CONFIG.TURRET_HP;
+        this.dead = false;
+
+        this.state = 'advance'; // 'advance' | 'charge'
+        this.fireTimer = CONFIG.TURRET_FIRE_INTERVAL_MS;
+        this.facing = 1;
+        this.flashUntil = 0;
+        this.invincibleUntil = 0;
+
+        this.sprite = scene.add.rectangle(x, y, this.width, this.height, this.color);
+        this.sprite.setDepth(10);
+        scene.physics.add.existing(this.sprite);
+        this.sprite.body.setCollideWorldBounds(true);
+        this.sprite.body.setMaxVelocity(2000, 2000);
+        this.sprite.body.setDragX(900);
+    }
+
+    update(_time, delta, player) {
+        if (this.dead) return;
+        const body = this.sprite.body;
+        const dt = worldDeltaOf(this.scene, delta);
+        const now = performance.now();
+
+        if (now < this.flashUntil) this.sprite.setFillStyle(0xffffff);
+        else if (this.state === 'charge') this.sprite.setFillStyle(0xffaa22);
+        else this.sprite.setFillStyle(this.color);
+
+        const dx = player.sprite.x - this.sprite.x;
+        this.facing = Math.sign(dx) || this.facing;
+
+        this.fireTimer -= dt;
+        this.state = this.fireTimer <= CONFIG.TURRET_CHARGE_MS ? 'charge' : 'advance';
+
+        // Creep forward between shots; plant its feet while charging.
+        if (this.state === 'advance' && Math.abs(dx) > CONFIG.TURRET_KEEP_DIST) {
+            body.setVelocityX(this.facing * CONFIG.TURRET_SPEED);
+        } else if (Math.abs(body.velocity.x) <= CONFIG.TURRET_SPEED) {
+            body.setVelocityX(0); // leave knockback to the drag
+        }
+
+        if (this.fireTimer <= 0) {
+            this.fire(player);
+            this.fireTimer += CONFIG.TURRET_FIRE_INTERVAL_MS;
+            this.state = 'advance';
+        }
+    }
+
+    fire(player) {
+        // Fires from chest height so on flat ground the shot arrives at slash height.
+        const ox = this.sprite.x + this.facing * (this.width / 2 + 6);
+        const oy = this.sprite.y - this.height * 0.1;
+        const dx = player.sprite.x - ox;
+        const dy = player.sprite.y - oy;
+        const len = Math.hypot(dx, dy) || 1;
+        const speed = CONFIG.BULLET_SPEED * CONFIG.TURRET_SHOT_SPEED_MULT;
+        const shot = new Bullet(this.scene, ox, oy, (dx / len) * speed, (dy / len) * speed, {
+            size: CONFIG.BULLET_SIZE * CONFIG.TURRET_SHOT_SIZE_MULT,
+            color: CONFIG.TURRET_SHOT_COLOR,
+            damage: CONFIG.TURRET_SHOT_DAMAGE,
+        });
+        this.onBulletFired?.(shot);
+    }
+
+    takeHit(_fromX, direction) {
+        if (this.dead) return null;
+        const now = performance.now();
+        if (now < this.invincibleUntil) return null;
+
+        this.invincibleUntil = now + 100;
+        this.flashUntil = now + 80;
+        this.sprite.setFillStyle(0xffffff);
+        this.sprite.body.setVelocityX(direction * CONFIG.TURRET_KNOCKBACK);
+        this.hp--;
 
         if (this.hp <= 0) {
             this.dead = true;

@@ -1,13 +1,14 @@
 import { CONFIG } from './config.js';
 
 export class Bullet {
-    // opts: { size, color, fromBoss } — defaults are the gunner bullet.
+    // opts: { size, color, fromBoss, damage } — defaults are the gunner bullet.
     constructor(scene, x, y, vx, vy, opts = {}) {
         this.scene = scene;
         this.spawnedAt = performance.now();
         this.deflected = false;
         this.size = opts.size ?? CONFIG.BULLET_SIZE;
         this.fromBoss = !!opts.fromBoss;
+        this.damage = opts.damage ?? CONFIG.BULLET_DAMAGE;
 
         this.sprite = scene.add.circle(
             x, y,

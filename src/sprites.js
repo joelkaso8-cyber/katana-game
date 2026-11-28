@@ -203,10 +203,10 @@ export class CharacterSkin {
 
     pickEnemyAnim() {
         const e = this.owner;
-        if (e.state === 'telegraph' || e.state === 'lunge' || e.state === 'aim' || e.state === 'charge') {
+        if (e.state === 'telegraph' || e.state === 'lunge' || e.state === 'dive' || e.state === 'aim' || e.state === 'charge') {
             return 'enemy-attack';
         }
-        if (e.hovers) return 'enemy-idle'; // the boss glides, it doesn't walk
+        if (e.hovers) return 'enemy-idle'; // the boss and drones glide, they don't walk
         if (Math.abs(this.hitbox.body.velocity.x) > 10) return 'enemy-walk';
         return 'enemy-idle';
     }
