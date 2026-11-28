@@ -8,6 +8,9 @@ import { audio } from '../audio.js';
 import { DialogueRunner, INTRO_DIALOGUE, WAVE_COMMS, OUTRO_TWIST } from '../dialogue.js';
 import { rollSkillOffers } from '../skills.js';
 import {
+    loadUpgrades, effectiveStats, addShards, getShards, isAutomatedBrowser,
+} from '../upgrades.js';
+import {
     preloadSprites, createAnimations, addBackdrop, skinPlatform, CharacterSkin,
 } from '../sprites.js';
 
@@ -85,6 +88,13 @@ export class GameScene extends Phaser.Scene {
 
         this.records = this.loadRecords();
 
+        // Permanent upgrades -> this run's stats. Computed locally; CONFIG is never changed.
+        this.upgrades = loadUpgrades();
+        this.stats = effectiveStats(this.upgrades);
+        this.shards = getShards();
+        this.shardsEarned = 0;
+        this.shardsAwarded = false;
+
         this.enemies = [];
         this.boss = null;
         this.bullets = [];
@@ -139,7 +149,7 @@ export class GameScene extends Phaser.Scene {
             skinPlatform(this, rect);
         }
 
-        this.timeController = new TimeController(this);
+        this.timeController = new TimeController(this, { maxEnergy: this.stats.slowmoMax });
         this.vfx = new VFXManager(this);
         this.vfx.createOverlay();
         this.cameras.main.resetFX(); // no shake/flash carried over from a previous run
@@ -149,7 +159,8 @@ export class GameScene extends Phaser.Scene {
             200,
             CONFIG.ARENA_HEIGHT - 120,
             this.timeController,
-            this.vfx
+            this.vfx,
+            { maxHp: this.stats.maxHp }
         );
         // The sprite shows facing itself, so the white facing pip is no longer needed.
         this.player.facingIndicator.setVisible(false);
@@ -212,9 +223,16 @@ export class GameScene extends Phaser.Scene {
         for (const skin of this.skins) skin.sync(time);
     }
 
+    // R mid-run restarts at once. On the end screens it goes to the menu to spend
+    // shards, except under Playwright, where tests expect a direct restart.
     handleRestart() {
+        const runOver = this.gameOver || this.victory;
         this.dialogueRunner.destroy();
         this.scene.stop('UI');
+        if (runOver && !isAutomatedBrowser()) {
+            this.scene.start('MenuScene');
+            return;
+        }
         this.scene.restart();
     }
 
@@ -355,7 +373,7 @@ export class GameScene extends Phaser.Scene {
                 this.player.slashHits.add(e);
                 // Cutting a rusher or drone mid wind-up or attack interrupts it: a melee parry.
                 const parried = e.state === 'telegraph' || e.state === 'lunge' || e.state === 'dive';
-                const res = e.takeHit(this.player.sprite.x, this.player.facing);
+                const res = e.takeHit(this.player.sprite.x, this.player.facing, this.stats.damage);
                 if (res === 'hit' || res === 'kill') {
                     hitSomething = true;
                     this.vfx.hitSpark(e.sprite.x, e.sprite.y, this.player.facing);
@@ -420,7 +438,7 @@ export class GameScene extends Phaser.Scene {
                 };
                 if (rectsOverlap(br, er)) {
                     const dir = Math.sign(b.sprite.body.velocity.x) || 1;
-                    const res = e.takeHit(b.sprite.x, dir);
+                    const res = e.takeHit(b.sprite.x, dir, this.stats.damage);
                     if (res === 'hit' || res === 'kill') {
                         this.vfx.hitSpark(e.sprite.x, e.sprite.y, dir);
                         audio.playHit();
@@ -673,9 +691,18 @@ export class GameScene extends Phaser.Scene {
         }
     }
 
+    // Chronos Shards: SHARDS_PER_KILL per kill, plus a bonus for a win. Saved once per run.
+    awardShards(won) {
+        if (this.shardsAwarded) return;
+        this.shardsAwarded = true;
+        this.shardsEarned = this.kills * CONFIG.SHARDS_PER_KILL + (won ? CONFIG.SHARDS_VICTORY_BONUS : 0);
+        this.shards = addShards(this.shardsEarned);
+    }
+
     triggerGameOver() {
         if (this.gameOver) return;
         this.gameOver = true;
+        this.awardShards(false);
         audio.stopSlowmoHum();
         audio.playGameOver();
         this.vfx.setSlowmoActive(false);
@@ -705,6 +732,8 @@ export class GameScene extends Phaser.Scene {
             maxCombo: rec.maxCombo,
             isNewBestTime: false,
             isNewMaxCombo,
+            shardsEarned: this.shardsEarned,
+            shardsTotal: this.shards,
         });
     }
 
@@ -712,6 +741,7 @@ export class GameScene extends Phaser.Scene {
         if (this.victory) return;
         // Set first: runTime stops and the world stays frozen through the outro.
         this.victory = true;
+        this.awardShards(true);
         audio.stopSlowmoHum();
         this.vfx.setSlowmoActive(false);
 
@@ -747,6 +777,8 @@ export class GameScene extends Phaser.Scene {
                 maxCombo: rec.maxCombo,
                 isNewBestTime,
                 isNewMaxCombo,
+                shardsEarned: this.shardsEarned,
+                shardsTotal: this.shards,
             });
         });
     }

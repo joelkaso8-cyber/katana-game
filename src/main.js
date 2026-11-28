@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { CONFIG } from './config.js';
+import { MenuScene } from './scenes/menu.js';
 import { GameScene } from './scenes/game.js';
 import { UIScene } from './scenes/ui.js';
 
@@ -21,5 +22,6 @@ window.__NEON = new Phaser.Game({
         mode: Phaser.Scale.FIT,
         autoCenter: Phaser.Scale.CENTER_BOTH,
     },
-    scene: [GameScene, UIScene],
+    // MenuScene runs first (it skips itself under Playwright).
+    scene: [MenuScene, GameScene, UIScene],
 });

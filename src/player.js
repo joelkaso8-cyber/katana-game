@@ -4,7 +4,7 @@ import { makePlayerGhost } from './sprites.js';
 import { createSkillState } from './skills.js';
 
 export class Player {
-    constructor(scene, x, y, timeController, vfx) {
+    constructor(scene, x, y, timeController, vfx, { maxHp = CONFIG.PLAYER_MAX_HP } = {}) {
         this.scene = scene;
         this.timeController = timeController;
         this.vfx = vfx;
@@ -23,8 +23,8 @@ export class Player {
         this.facingIndicator = scene.add.rectangle(x, y, 6, 20, 0xffffff).setDepth(11);
 
         this.facing = 1;
-        this.hp = CONFIG.PLAYER_MAX_HP;
-        this.maxHp = CONFIG.PLAYER_MAX_HP;
+        this.hp = maxHp;
+        this.maxHp = maxHp;
         this.prevBoost = 1;
         this.justDamaged = false;
         this.wasOnGround = false;

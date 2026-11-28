@@ -1,10 +1,11 @@
 import { CONFIG } from './config.js';
 
 export class TimeController {
-    constructor(scene) {
+    constructor(scene, { maxEnergy = 100 } = {}) {
         this.scene = scene;
         this.slowmoActive = false;
-        this.slowmoEnergy = 100;
+        this.maxEnergy = maxEnergy; // raised by the Slow-mo Capacity upgrade
+        this.slowmoEnergy = maxEnergy;
         this.hitstopEndRealTime = 0;
         this.currentBoost = 1;
         this.drainMultiplier = 1; // Chronos Overflow lowers it
@@ -39,7 +40,7 @@ export class TimeController {
         } else if (!isHeld) {
             this.slowmoActive = false;
             this.slowmoEnergy = Math.min(
-                100,
+                this.maxEnergy,
                 this.slowmoEnergy + (CONFIG.SLOWMO_RECHARGE * deltaMs) / 1000
             );
         }

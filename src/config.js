@@ -204,7 +204,19 @@ export const CONFIG = {
         BEST_TIME: 'neon_katana_best_time',
         MAX_COMBO: 'neon_katana_max_combo',
         INTRO_SEEN: 'neon_katana_intro_seen',
+        SHARDS: 'neon_katana_shards',
+        UPG_MAX_HP: 'neon_katana_upg_max_hp',
+        UPG_DAMAGE: 'neon_katana_upg_damage',
+        UPG_SLOWMO: 'neon_katana_upg_slowmo',
     },
+
+    // Meta-progression: Chronos Shards earned per run, spent in the menu (upgrades.js).
+    SHARDS_PER_KILL: 1,
+    SHARDS_VICTORY_BONUS: 20,
+    UPGRADE_MAX_LEVEL: 5,
+    UPGRADE_HP_PER_LEVEL: 10,
+    UPGRADE_DAMAGE_PER_LEVEL: 1,
+    UPGRADE_SLOWMO_PER_LEVEL: 0.2,
 };
 
 export const Storage = {

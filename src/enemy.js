@@ -131,7 +131,7 @@ export class RusherEnemy {
         }
     }
 
-    takeHit(_fromX, direction) {
+    takeHit(_fromX, direction, damage = 1) {
         if (this.dead) return null;
         const now = performance.now();
         if (now < this.invincibleUntil) return null;
@@ -140,7 +140,7 @@ export class RusherEnemy {
         this.flashUntil = now + 80;
         this.sprite.setFillStyle(0xffffff);
         this.sprite.body.setVelocityX(direction * CONFIG.SLASH_KNOCKBACK);
-        this.hp--;
+        this.hp -= damage;
 
         if (this.state === 'telegraph' || this.state === 'lunge') {
             this.state = 'recover';
@@ -287,7 +287,7 @@ export class GunnerEnemy {
         this.onBulletFired?.(bullet);
     }
 
-    takeHit(_fromX, direction) {
+    takeHit(_fromX, direction, damage = 1) {
         if (this.dead) return null;
         const now = performance.now();
         if (now < this.invincibleUntil) return null;
@@ -296,7 +296,7 @@ export class GunnerEnemy {
         this.flashUntil = now + 80;
         this.sprite.setFillStyle(0xffffff);
         this.sprite.body.setVelocityX(direction * CONFIG.SLASH_KNOCKBACK);
-        this.hp--;
+        this.hp -= damage;
         this.destroyLaser();
 
         if (this.hp <= 0) {
@@ -401,7 +401,7 @@ export class BossEnemy {
         this.onShotFired?.(shot);
     }
 
-    takeHit(_fromX, _direction) {
+    takeHit(_fromX, _direction, damage = 1) {
         if (this.dead) return null;
         const now = performance.now();
         if (now < this.invincibleUntil) return null;
@@ -409,7 +409,7 @@ export class BossEnemy {
         this.invincibleUntil = now + 100;
         this.flashUntil = now + 80;
         this.sprite.setFillStyle(0xffffff);
-        this.hp = Math.max(0, this.hp - 1);
+        this.hp = Math.max(0, this.hp - damage);
         this.scene.events.emit('boss-hp', this.hp, this.maxHp);
 
         if (this.hp <= 0) {
@@ -586,7 +586,7 @@ export class DroneEnemy {
         };
     }
 
-    takeHit(_fromX, direction) {
+    takeHit(_fromX, direction, damage = 1) {
         if (this.dead) return null;
         const now = performance.now();
         if (now < this.invincibleUntil) return null;
@@ -594,7 +594,7 @@ export class DroneEnemy {
         this.invincibleUntil = now + 100;
         this.flashUntil = now + 80;
         this.sprite.setFillStyle(0xffffff);
-        this.hp--;
+        this.hp -= damage;
 
         // A cut mid-attack knocks it off course and sends it back up.
         if (this.state === 'telegraph' || this.state === 'dive') this.startRecover();
@@ -690,7 +690,7 @@ export class TurretEnemy {
         this.onBulletFired?.(shot);
     }
 
-    takeHit(_fromX, direction) {
+    takeHit(_fromX, direction, damage = 1) {
         if (this.dead) return null;
         const now = performance.now();
         if (now < this.invincibleUntil) return null;
@@ -699,7 +699,7 @@ export class TurretEnemy {
         this.flashUntil = now + 80;
         this.sprite.setFillStyle(0xffffff);
         this.sprite.body.setVelocityX(direction * CONFIG.TURRET_KNOCKBACK);
-        this.hp--;
+        this.hp -= damage;
 
         if (this.hp <= 0) {
             this.dead = true;

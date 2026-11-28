@@ -169,7 +169,7 @@ export class UIScene extends Phaser.Scene {
         this.dashFill.scaleX = dashPct;
         this.dashFill.setFillStyle(dashPct >= 1 ? 0x66e0ff : 0x4a5262);
 
-        const focusPct = this.timeController.slowmoEnergy / 100;
+        const focusPct = this.timeController.slowmoEnergy / (this.timeController.maxEnergy || 100);
         this.focusFill.scaleX = focusPct;
         this.focusFill.setFillStyle(
             this.timeController.slowmoActive ? 0xaaffcc : 0x66ff88
@@ -718,14 +718,14 @@ export class UIScene extends Phaser.Scene {
     showGameOver(stats) {
         this.renderEndCard('PREDICTION FAILED', '#ff4466', stats, {
             subtitle: '"No... that won\'t work."',
-            prompt: 'Press R to Rewind',
+            prompt: 'Press R to Rewind  ·  spend Shards',
         });
     }
 
     showVictory(stats) {
         this.renderEndCard('STAGE CLEAR', '#66ffaa', stats, {
             subtitle: 'Vance will run it again tomorrow.',
-            prompt: 'Press R to Restart',
+            prompt: 'Press R to Restart  ·  spend Shards',
         });
     }
 
@@ -797,8 +797,20 @@ export class UIScene extends Phaser.Scene {
             .setOrigin(0.5)
             .setDepth(201);
 
+        if (typeof stats.shardsEarned === 'number') {
+            this.add
+                .text(cx, cy + 104, `+${stats.shardsEarned} CHRONOS SHARDS   ·   total ${stats.shardsTotal}`, {
+                    ...MONO,
+                    fontSize: '16px',
+                    color: '#66e0ff',
+                    fontStyle: 'bold',
+                })
+                .setOrigin(0.5)
+                .setDepth(201);
+        }
+
         this.add
-            .text(cx, cy + 120, prompt, {
+            .text(cx, cy + 150, prompt, {
                 ...MONO,
                 fontSize: '20px',
                 color: '#ffffff',
