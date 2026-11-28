@@ -10,7 +10,9 @@ import { CONFIG } from './config.js';
 
 const MONO = { fontFamily: CONFIG.UI_FONT };
 const HIT_SCALE = 1.15; // a little forgiving around each circle
-const DEPTH = 900;      // over the arena and HUD, under the radar (950) and toasts (1000)
+const DEPTH = 900;
+export const TOUCH_IDLE_MS = 4000; // no touch this long: the buttons fade
+export const TOUCH_IDLE_ALPHA = 0.35;      // over the arena and HUD, under the radar (950) and toasts (1000)
 
 // Game-space layout (1280 x 720): movement on the left, actions on the right.
 export const TOUCH_BUTTONS = [
@@ -105,6 +107,8 @@ export class TouchControls {
         });
         // Taps shorter than a frame: pointerdown positions are latched until the next update.
         this.taps = [];
+        this.lastTouchAt = performance.now();
+        this.faded = false;
         ui.input.on('pointerdown', this.onPointerDown, this);
         this.visible = true;
         this.setVisible(false);
@@ -128,6 +132,7 @@ export class TouchControls {
 
     onPointerDown(ptr) {
         if (ptr) this.taps.push({ x: ptr.x, y: ptr.y });
+        this.lastTouchAt = performance.now(); // any touch wakes the faded buttons
     }
 
     /** True while the run is live (not dialogue, cards, game over or victory). */
@@ -155,6 +160,17 @@ export class TouchControls {
             }
         }
         this.taps.length = 0;
+        if (next.left || next.right || next.down || next.jump || next.slash || next.dash || next.slowmo) {
+            this.lastTouchAt = performance.now();
+        }
+        const faded = live && performance.now() - this.lastTouchAt > TOUCH_IDLE_MS;
+        if (faded !== this.faded) {
+            this.faded = faded;
+            for (const b of this.buttons) {
+                b.ring.setAlpha(faded ? TOUCH_IDLE_ALPHA : 1);
+                b.label.setAlpha((faded ? TOUCH_IDLE_ALPHA : 1) * (b.pressed ? 1 : 0.8));
+            }
+        }
         for (const b of this.buttons) {
             const on = next[b.id];
             if (on === b.pressed) continue;

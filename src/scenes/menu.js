@@ -153,6 +153,11 @@ export class MenuScene extends Phaser.Scene {
         this.guide = null;
         this.coopPanel = null;
         this.coopP2 = null;   // controller index that joined as Player 2
+        // Controller focus (input foundation): a ring the D-pad moves; A presses.
+        this.focusCtx = null;
+        this.focusIndex = 0;
+        this.mainFocus = null;
+        this.focusMoves = 0;
         // Modal state machine (Phase M): one source of truth for every menu panel.
         this.activeModal = null;          // null | 'guide' | 'armory' | 'heat' | 'records'
         this.modalTransitioning = false;  // true while a panel fades in
@@ -210,7 +215,7 @@ export class MenuScene extends Phaser.Scene {
         this.coopBtn.on('pointerdown', (p) => { if (!p.rightButtonDown() && !this.pointerLocked()) this.openCoop(); });
         // Controller hint, shown while a pad is connected.
         this.padHint = this.add
-            .text(CX, CONFIG.ARENA_HEIGHT - 50, 'CONTROLLER:  A start  ·  Y co-op  ·  B close a panel', {
+            .text(CX, CONFIG.ARENA_HEIGHT - 50, 'CONTROLLER:  D-pad choose  ·  A select  ·  START play  ·  Y co-op  ·  B close', {
                 ...MONO, fontSize: '13px', fontStyle: 'bold', color: '#ffb050',
             })
             .setOrigin(0.5)
@@ -288,6 +293,10 @@ export class MenuScene extends Phaser.Scene {
                 .setVisible(false);
             if (touchDeviceDetected() && !isAutomatedBrowser()) this.input.once('pointerup', requestLandscapeFullscreen);
         }
+
+        // Controller focus ring (above every panel).
+        this.focusRing = this.add.rectangle(0, 0, 10, 10).setStrokeStyle(3, 0xffffff, 0.95).setDepth(160).setVisible(false);
+        this.focusRing.setFillStyle();
 
         this.input.keyboard.on('keydown', this.onKey, this);
         this.input.on('pointerdown', this.unlockAudio, this);
@@ -441,8 +450,12 @@ export class MenuScene extends Phaser.Scene {
      * and Start (or A again once joined) begins the co-op run.
      */
     handlePads() {
-        if (!pads.count() || this.starting) return;
+        if (!pads.count() || this.starting) {
+            if (this.focusRing) this.focusRing.setVisible(false);
+            return;
+        }
         if (this.activeModal === 'coop') {
+            this.focusRing.setVisible(false);
             const joinPad = pads.anyPressed('a');
             if (this.coopP2 === null) {
                 if (joinPad >= 0) {
@@ -458,12 +471,80 @@ export class MenuScene extends Phaser.Scene {
             if (pads.anyPressed('start') >= 0 || joinPad >= 0) this.startCoop();
             return;
         }
-        if (this.activeModal) {
-            if (pads.anyPressed('b') >= 0) this.closeModal();
+        if (this.activeModal && pads.anyPressed('b') >= 0) {
+            this.closeModal();
             return;
         }
-        if (pads.anyPressed('y') >= 0) this.openCoop();
-        else if (pads.anyPressed('a') >= 0 || pads.anyPressed('start') >= 0) this.startMission();
+        if (!this.activeModal) {
+            if (pads.anyPressed('y') >= 0) {
+                this.openCoop();
+                return;
+            }
+            if (pads.anyPressed('start') >= 0) {
+                this.startMission();
+                return;
+            }
+        }
+        this.navigateFocus();
+    }
+
+    /** What the controller can focus on this screen, in D-pad order. */
+    focusItems() {
+        switch (this.activeModal) {
+            case null: return [
+                ...this.rows.map((r, i) => ({ obj: r.btn, act: () => this.buy(i) })),
+                { obj: this.startBtn, act: () => this.startMission() },
+                { obj: this.coopBtn, act: () => this.openCoop() },
+                { obj: this.heatBtn, act: () => this.openHeat() },
+                { obj: this.armoryBtn, act: () => this.openArmory() },
+                { obj: this.recordsBtn, act: () => this.openRecords() },
+                { obj: this.guideBtn, act: () => this.openGuide() },
+            ];
+            case 'heat': return this.heatPanel ? this.heatPanel.rows.map((r) => ({ obj: r.bg, act: () => this.selectHeat(r.level) })) : [];
+            case 'armory': return this.armory ? this.armory.cards.map((c, i) => ({ obj: c.bg, act: () => this.selectWeapon(i) })) : [];
+            case 'records': return this.records ? this.records.tabs.map((t, i) => ({ obj: t.bg, act: () => this.showRecordsTab(i) })) : [];
+            case 'guide': return this.guide ? [{ obj: this.guide.closeBtn, act: () => this.closeGuide() }] : [];
+            default: return [];
+        }
+    }
+
+    /** Where focus starts on each screen: START, the chosen Heat, the equipped weapon, the open tab. */
+    defaultFocus(ctx) {
+        if (ctx === 'main') return this.mainFocus ?? this.rows.length; // START MISSION
+        if (ctx === 'heat') return getHeatState().selected;
+        if (ctx === 'armory') return Math.max(0, CONFIG.WEAPON_ORDER.indexOf(getEquippedWeapon()));
+        if (ctx === 'records') return this.records ? this.records.tab : 0;
+        return 0;
+    }
+
+    /**
+     * D-pad / stick moves the ring (one step per press, repeating while held: see
+     * gamepad.js NAV_REPEAT_*), A presses the focused item. A respects the same
+     * 150 ms close lock as clicks, so the press that closed a panel can't reopen one.
+     */
+    navigateFocus() {
+        const ctx = this.activeModal || 'main';
+        const items = this.focusItems().filter((it) => it.obj && it.obj.active);
+        if (!items.length) {
+            this.focusRing.setVisible(false);
+            return;
+        }
+        if (ctx !== this.focusCtx) {
+            this.focusCtx = ctx;
+            this.focusIndex = this.defaultFocus(ctx);
+        }
+        let step = 0;
+        if (pads.navPressed('up') || pads.navPressed('left')) step -= 1;
+        if (pads.navPressed('down') || pads.navPressed('right')) step += 1;
+        this.focusIndex = Phaser.Math.Clamp(this.focusIndex, 0, items.length - 1);
+        if (step) {
+            this.focusIndex = (this.focusIndex + step + items.length) % items.length;
+            this.focusMoves++;
+        }
+        if (ctx === 'main') this.mainFocus = this.focusIndex;
+        const b = items[this.focusIndex].obj.getBounds();
+        this.focusRing.setPosition(b.centerX, b.centerY).setSize(b.width + 10, b.height + 10).setVisible(true);
+        if (pads.anyPressed('a') >= 0 && !this.pointerLocked() && !this.modalTransitioning) items[this.focusIndex].act();
     }
 
     unlockAudio() {

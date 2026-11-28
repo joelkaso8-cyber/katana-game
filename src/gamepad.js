@@ -15,6 +15,10 @@ export const BTN = {
 
 const STICK_DEAD = 0.35;   // movement threshold on the left stick
 const STICK_DOWN = 0.6;    // stick-down for drop-through / menu down needs a firmer push
+// Menus: a held direction moves once, then repeats after NAV_REPEAT_DELAY, then every NAV_REPEAT_RATE.
+export const NAV_REPEAT_DELAY = 350;
+export const NAV_REPEAT_RATE = 80;
+const NAV = ['up', 'down', 'left', 'right'];
 const VIRTUAL = ['a', 'b', 'x', 'y', 'lb', 'rb', 'lt', 'rt', 'back', 'start', 'up', 'down', 'left', 'right'];
 
 function emptyVirtual() {
@@ -71,12 +75,32 @@ class PadHub {
     }
 
     /** Takes a new snapshot. A pad seen for the first time starts with nothing "held before". */
-    poll() {
+    poll(time = performance.now()) {
         const seen = new Set();
         for (const gp of readRaw()) {
             seen.add(gp.index);
             const old = this.pads.get(gp.index);
-            this.pads.set(gp.index, { id: gp.id || `pad ${gp.index}`, prev: old ? old.now : emptyVirtual(), now: toVirtual(gp) });
+            const entry = {
+                id: gp.id || `pad ${gp.index}`, raw: gp,
+                prev: old ? old.now : emptyVirtual(), now: toVirtual(gp),
+                navAt: old ? old.navAt : {}, rep: {},
+            };
+            // Menu repeat for the four directions (stick folded in).
+            for (const k of NAV) {
+                if (!entry.now[k]) {
+                    entry.navAt[k] = 0;
+                    entry.rep[k] = false;
+                } else if (!entry.prev[k]) {
+                    entry.rep[k] = true;
+                    entry.navAt[k] = time + NAV_REPEAT_DELAY;
+                } else if (time >= entry.navAt[k]) {
+                    entry.rep[k] = true;
+                    entry.navAt[k] = time + NAV_REPEAT_RATE;
+                } else {
+                    entry.rep[k] = false;
+                }
+            }
+            this.pads.set(gp.index, entry);
         }
         for (const index of [...this.pads.keys()]) if (!seen.has(index)) this.pads.delete(index);
     }
@@ -103,6 +127,28 @@ class PadHub {
     pressed(index, key) {
         const p = this.pads.get(index);
         return !!(p && p.now[key] && !p.prev[key]);
+    }
+
+    /** Menu step for a direction on any pad: the press, then the held repeats. */
+    navPressed(key) {
+        for (const p of this.pads.values()) if (p.rep && p.rep[key]) return true;
+        return false;
+    }
+
+    /**
+     * Rumble on these pads (feature-detected; silently nothing without the API).
+     * Callers gate it on the sound setting.
+     */
+    rumble(indices, duration = 140, strong = 0.7, weak = 0.35) {
+        for (const index of indices) {
+            const gp = this.pads.get(index)?.raw;
+            const act = gp && gp.vibrationActuator;
+            if (!act || typeof act.playEffect !== 'function') continue;
+            try {
+                const r = act.playEffect('dual-rumble', { duration, strongMagnitude: strong, weakMagnitude: weak });
+                if (r && typeof r.catch === 'function') r.catch(() => {});
+            } catch (_) { /* unsupported pad */ }
+        }
     }
 
     /** Index of the first pad (in `among`, default all) that pressed `key` this step, or -1. */

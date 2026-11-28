@@ -16,7 +16,7 @@ import {
 } from '../save.js';
 import { heatModifiers } from '../heat.js';
 import { touchControlsEnabled } from '../touch.js';
-import { padsForPlayer } from '../gamepad.js';
+import { pads, padsForPlayer } from '../gamepad.js';
 import { Arena } from '../arena.js';
 import { Props } from '../props.js';
 import {
@@ -295,6 +295,17 @@ export class GameScene extends Phaser.Scene {
         }
     }
 
+    /** Damage feedback: rumble on that hero's controllers, a buzz on a phone. Off when muted. */
+    hapticHit(pl) {
+        if (audio.muted) return;
+        pads.rumble(pl.padIndices(), 140, 0.7, 0.35);
+        if (pl.touchMode) {
+            try {
+                if (navigator.vibrate) navigator.vibrate(45);
+            } catch (_) { /* no vibration */ }
+        }
+    }
+
     // ----- Co-op helpers (Phase O); with one player they reduce to the solo behaviour -----
 
     /** Players still standing (solo: [player] unless the run is lost). */
@@ -533,6 +544,7 @@ export class GameScene extends Phaser.Scene {
             this.comboTimer = 0;
             this.cameras.main.shake(CONFIG.SHAKE_DURATION, CONFIG.SHAKE_INTENSITY);
             audio.playHurt();
+            this.hapticHit(pl);
             this.vfx.hitSpark(
                 pl.sprite.x,
                 pl.sprite.y,
