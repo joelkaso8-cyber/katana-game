@@ -1,6 +1,6 @@
 # Neon Katana
 
-A fast 2D action arena game built with Phaser 3.90 and Vite. Fight through 15 waves across a scrolling 2400 px arena with a katana, slow-mo and parries: three stages, three bosses, loot, roguelite perks and a style rank.
+A fast 2D action arena game built with Phaser 3.90 and Vite. Fight through 30 waves across a scrolling 2400 px arena with a katana, slow-mo and parries: six stages, six boss fights ending with Dr. Vance, loot, roguelite perks, a style rank, four achievements and a True Ending.
 
 ## Run it
 
@@ -14,6 +14,7 @@ npm run dev        # http://localhost:3000
 ```
 index.html              Entry page, loads src/style.css and src/main.js
 vite.config.js          Dev server on port 3000 (strict), build to dist/ (es2020)
+pre-phase-j-check.sh    Gate script before Phase J (see Verify)
 playwright.config.js    Test runner: starts `npm run dev`, Chromium project
 public/                 player.png, enemy.png, platform.png (served at the site root)
   sheets/               32x32 animation strips (player/enemy idle, run, jump, attack, death...) and 2 backdrop layers
@@ -26,19 +27,20 @@ src/
   perks.js              Run-only perk cards offered after each cleared wave
   skills.js             Level-up skills
   upgrades.js           Permanent upgrades and Armory weapons bought with Chronos Shards in the menu
+  save.js               Save schema v2: v1 -> v2 migration, achievements, True Ending flag, lifetime stats
   timeController.js     Slow-mo, energy, player boost blending, hit-stop
   player.js             Movement, jump, wall-jump, dash, slash, damage
-  enemy.js              Rusher, Gunner, Drone, Turret, the hovering bosses, the Chronos Phantom, and applyElite()
+  enemy.js              Rusher, Gunner, Drone, Turret, the hovering bosses, the Chronos Phantom, Dr. Vance (VanceBoss), applyElite()
   bullet.js             Gunner bullets and parry deflection
   audio.js              SoundFX: Web Audio effects (synthesised, no files), M-key mute saved in localStorage
   vfx.js                Slash arcs, sparks, bursts, dust, slow-mo overlay
   sprites.js            Animated pixel-art skins over the physics hitboxes (2x scale, nearest filtering), backdrop
-  story.js              Speakers and all dialogue scripts (intro, radio comms, outro)
+  story.js              Speakers and all dialogue scripts (intro, radio comms, Vance defeat, outro, True Ending)
   dialogue.js           DialogueRunner: plays scripts, pauses the world, handles choices
   scenes/
     menu.js             Main menu, shard shop and Armory (skipped under Playwright)
     game.js             Waves, camera, hit detection, combo rank, loot, perks, records, win/lose
-    ui.js               HUD (pinned), rank meter, cards, stage banner, dialogue box and end cards
+    ui.js               HUD (pinned), rank meter, cards, stage banner, dialogue box, achievement toasts and end cards
 tests/
   smoke.spec.js         Boot, canvas size, empty records on first run
   records.spec.js       Saved, corrupted and blocked localStorage
@@ -46,6 +48,10 @@ tests/
   gameplay.spec.js      Slow-mo drain, game-over freeze, wave 1 count, victory chime, outro freeze
   phase-f.spec.js       SoundFX in headless Chromium, mute persistence, edge radar, bounties
   phase-g.spec.js       Armory unlock/equip persistence, Claymore damage, Phantom spawn, teleport bounds, AI cycle
+  phase-hotfix-armory.spec.js  Armory outside-click and held clicks never slash; attack lockout
+  phase-h.spec.js       30-wave config, escalation, elite chance, milestone bosses, late stages in game
+  phase-i.spec.js       Dr. Vance: spawn, move cycle, enrage, parry stagger, arena bounds, wave 30 defeat event
+  phase-j.spec.js       Save v1 -> v2 migration and idempotency, each achievement, toast, True Ending
 ```
 
 ## Controls
@@ -66,12 +72,15 @@ tests/
 - **Time control (`timeController.js`).** Holding E slows the world to 0.35x while the player still moves at 0.85x. The player's speed boost blends in over 60 ms instead of snapping, and the blend pauses during hit-stop. Slow-mo drains focus energy and recharges when released. Hit-stop briefly pauses physics on every hit, timed in real time so it always ends.
 - **Enemies (`enemy.js`).** Rushers patrol, chase, flash orange with a `!` before lunging, then recover. Gunners keep their distance, show a red aim laser, then fire. Both flash white and get knocked back when hit.
 - **Bullets and parries (`bullet.js`).** Slashing a bullet deflects it toward the nearest enemy at higher speed, where it deals damage.
-- **Waves and stages.** 15 waves in three stages: Neon Slums (1-5), Cyber Foundry (6-10, amber tint) and Orbital Spire (11-15, violet tint). Each stage swaps the platform layout. Wave 1 spawns on the first screen; later waves spawn anywhere in x 100-2300.
+- **Waves and stages.** 30 waves in six stages: Neon Slums (1-5), Cyber Foundry (6-10, amber), Orbital Spire (11-15, violet), Data Vault (16-20, teal), Chronos Core (21-25, magenta) and Control Room (26-30, cyan). Each stage swaps the platform layout (stages 4-6 reuse the first three). Wave 1 spawns on the first screen; later waves spawn anywhere in x 100-2300. Waves 16-29 grow from 8 to 18 enemies, and their Elite chance rises from 22% to 35% (`eliteChanceFor`, capped at 50%).
 - **Edge radar.** While a wave is being fought, every enemy outside the camera gets a red triangle and every unopened chest a gold diamond on the nearest screen edge, at the target's height. Markers are destroyed when the wave ends, on game over and on restart.
 - **Bounties (wave 2+).** Each wave from 2 on picks one side goal: UNTOUCHED (no damage), DEFLECTOR (2 parries), CHRONO MASTER (3 kills in slow-mo) or COMBO KING (reach rank B). It shows top-centre; completing it pays +25 shards into the run total and shows BOUNTY COMPLETE! for 1.2 s. Progress resets every wave. HP reaching 0 loses.
-- **Bosses (waves 5, 10, 15).** Slum Enforcer (20 HP) and Vault Guardian (40 HP) hover at top-ledge height near the player and fire aimed shots that parry straight back at them. Only the Vault Guardian ends the run.
+- **Bosses (waves 5, 10, 15, 20, 25, 30).** Slum Enforcer (20 HP), Vault Guardian (40 HP) and Warden Prime (wave 25, 60 HP, faster trigger) hover at top-ledge height near the player and fire aimed shots that parry straight back at them. The Chronos Phantom returns on wave 20 with 70 HP. Only Dr. Vance on wave 30 ends the run.
+- **Dr. Vance (wave 30).** A grounded cyan boss, 1.2x the size, 80 HP. He stalks, flashes orange, then alternates a lunge (contact damage; cut him mid-lunge to parry it and stagger him) and a 5-shot parryable volley. At half HP he enrages once: a 0.9 s invulnerable roar, red tint and boss bar, 30% faster, shorter wind-ups, a 7-shot volley, and a teleport behind you added to the cycle. He stays inside x 100-2300 and never sinks below the floor. His defeat emits `boss:defeated` (`{ boss: 'vance', wave: 30, heat: 0 }`) on the Game scene and on `window`.
+- **Achievements (save schema v2).** TRUE ENDING (beat Dr. Vance on wave 30), PARRY MASTER (25 parries across all runs; melee interrupts and deflected shots both count), CHRONOS GOD (beat Dr. Vance without taking damage in that fight; becomes Heat 3+ once a Heat system exists) and SHARD HOARDER (a peak of 500 shards, banked plus picked up this run). Each unlock shows a toast top-right once: `ACHIEVEMENT UNLOCKED: TITLE`, 200 ms slide in, 2.6 s hold, 200 ms slide out, queued 1.6 s apart.
+- **Save schema v2 (`save.js`).** On boot, `migrateSave()` leaves every v1 `neon_katana_*` key untouched and adds `neon_katana_schema_version = 2` plus one JSON record, `neon_katana_save_v2` (`trueEndingUnlocked`, `achievements`, `lifetime.totalParries`, `lifetime.peakShards`). It is idempotent and repairs a damaged record without dropping valid fields.
 - **Chronos Phantom (wave 10).** A grounded violet boss, 1.3x the size, with 35 × (wave / 10) HP. It stalks, flashes orange, then cycles three moves: a fast dash with cyan afterimages (contact damage), a 3-shot spread (parryable boss shots) and a teleport 180 px behind you (x kept in 100-2300, feet snapped to the surface under your feet). Its timers follow world time, so slow-mo slows it and hit-stop freezes it.
-- **Armory (menu, A key).** KATANA (free, balanced), HEAVY CLAYMORE (150 shards: 1.5x damage, 1.4x reach, 1.3x cooldown, 1.4x knockback) and TWIN DAGGERS (150 shards: 0.65x damage, 0.85x reach, 0.5x cooldown, 2x combo gain, +15% run speed). Weapon damage applies to cuts (slash and Arcane Slash), not to deflected bullets or barrels. Unlocks and the equipped weapon are saved; a fresh save uses the KATANA.
+- **Armory (menu, A key).** A click outside the panel closes it and stops there; for 150 ms after closing, menu clicks and slash input are ignored, and a mouse button held into a run must be released before it can slash. KATANA (free, balanced), HEAVY CLAYMORE (150 shards: 1.5x damage, 1.4x reach, 1.3x cooldown, 1.4x knockback) and TWIN DAGGERS (150 shards: 0.65x damage, 0.85x reach, 0.5x cooldown, 2x combo gain, +15% run speed). Weapon damage applies to cuts (slash and Arcane Slash), not to deflected bullets or barrels. Unlocks and the equipped weapon are saved; a fresh save uses the KATANA.
 - **Arena.** The world is 2400 px wide; the camera follows the player and the HUD stays pinned.
 - **Loot and hazards (every wave, cleared at wave start).** 6-10 bobbing Chronos Shards (+1, +2 from wave 6), a 60% chance of 1-2 treasure chests (always on boss waves: 5-15 shards plus +20 HP or 10 s of OVERDRIVE +50% damage) and 2-3 explosive barrels. Cut a barrel or hit it with a deflected bullet: it blasts enemies in a 150 px radius, throws you back if you're within 110 px, and sets off nearby barrels.
 - **Perk cards.** After each cleared wave, pick 1 of 3 run-only boons with 1/2/3 or a click: Arcane Slash, Vampiric Parry, Chronos Siphon, Overclocked Servos, Heavy Blade, Shard Magnet. Under Playwright (`navigator.webdriver`) the cards are skipped.
@@ -84,19 +93,21 @@ tests/
 
 ```bash
 npm run build      # production build to dist/
-npm test           # 28 Playwright tests (starts the dev server itself; stop any old dev server first)
+npm test           # 48 Playwright tests (starts the dev server itself; stop any old dev server first)
 npm run preview    # serve the built dist/ folder
 ```
 
 First time on a new machine: `npx playwright install chromium`.
 
+`./pre-phase-j-check.sh` was the gate before Phase J: environment, clean tree, `neon_katana_*` storage keys, 30 waves, `VanceBoss`, the `boss:defeated` hook, save schema still v1, no "Phase J" commit in git history, then build and tests. Flags: `--fix`, `--quick`, `--json`, `--summary` (`--json` wins over `--summary`). Exit 0 OK, 1 STOP, 2 STOP for environment failures only. Now that Phase J is in, it reports STOP by design.
+
 ## Narrative: CHRONOS PROTOCOL — The Forty-Second Loop
 
-Subject Zero, an assassin dosed on the time-slowing drug Chronos, is sent by handler Dr. Vance to clear three floors of a facility and bring back what's in the vault, unopened.
+Subject Zero, an assassin dosed on the time-slowing drug Chronos, is sent by handler Dr. Vance to clear thirty floors of a facility and bring back what's in the vault, unopened. The vault on floor 15 is empty; the climb continues through the Data Vault, the Chronos Core and Vance's Control Room, where Vance doses himself and fights Zero on floor 30.
 
 - **Intro.** Vance briefs Zero and asks about their condition. The answer sets the tone for the whole run: **[1]** "Just give me the target." (cold) or **[2]** "The Chronos withdrawal is worse." (unstable). Vance's reply, and the ending, change with it.
 - **Radio comms.** Before waves 2 and 3, intercepted guard radio shows the facility falling apart as Zero deflects bullets and bends time.
-- **The twist.** The vault is a child's bedroom with a crayon drawing that says "for Dad." Vance is Zero's father. Zero has cleared this facility forty-two times: every year, on the anniversary, Vance doses himself with Chronos and replays the tape until Zero reaches the vault and says "Dad". Then he rewinds. **R doesn't just restart the run, it's Vance rewinding the tape.** Death reads "PREDICTION FAILED"; a clear reads "Vance will run it again tomorrow."
+- **The twist.** The vault is a child's bedroom with a crayon drawing that says "for Dad." Vance is Zero's father. Zero has cleared this facility forty-two times: every year, on the anniversary, Vance doses himself with Chronos and replays the tape until Zero reaches the vault and says "Dad". Then he rewinds. **R doesn't just restart the run, it's Vance rewinding the tape.** Death reads "PREDICTION FAILED". Beating Vance plays his defeat lines, the twist, then the **True Ending**: Zero asks him to stop the tape, and the card reads "TRUE ENDING · The tape stops. Forty-two was the last."
 
 **Pause guarantees.** While dialogue is on screen, physics is paused, `runTime` does not advance, slow-mo energy does not drain or recharge, and enemies and bullets freeze. The final timer covers only the fight, so best times stay fair. The outro plays before the Stage Clear card and the record save.
 
