@@ -649,6 +649,252 @@ export class PhantomEnemy extends BossEnemy {
     }
 }
 
+const VANCE_ACTIONS = ['lunge', 'volley', 'teleport'];
+
+/**
+ * Dr. Vance (wave 30, the final boss). Extends BossEnemy like the Phantom, so it
+ * shares the boss health events, hit handling and kill path, but it is grounded
+ * (gravity + platform colliders). Loop: stalk -> telegraph (orange) -> action ->
+ * recover -> stalk. Phase 1 cycles lunge -> volley. At VANCE_ENRAGE_PCT HP he
+ * enrages once (invulnerable roar, red tint, faster timers), then cycles
+ * lunge -> volley -> teleport:
+ *   lunge    fast horizontal dash with contact damage; a cut mid-lunge parries it
+ *            (the lunge stops and he staggers).
+ *   volley   a fan of parryable boss shots (fromBoss: true), wider when enraged.
+ *   teleport blinks behind the player, feet snapped to a surface.
+ * x always stays in [VANCE_MARGIN, WORLD_WIDTH - VANCE_MARGIN] and his feet never
+ * sink below GROUND_TOP. Timers use world time (slow-mo slows, hit-stop freezes).
+ */
+export class VanceBoss extends BossEnemy {
+    constructor(scene, x, y, onShotFired, opts = {}) {
+        super(scene, x, y, onShotFired, {
+            ...opts,
+            name: opts.name ?? CONFIG.VANCE_NAME,
+            tint: opts.tint ?? CONFIG.VANCE_TINT,
+            hp: opts.hp ?? CONFIG.VANCE_HP,
+        });
+        this.kind = 'vance';
+        this.hovers = false;
+
+        this.width = Math.round(CONFIG.BOSS_WIDTH * CONFIG.VANCE_SCALE);
+        this.height = Math.round(CONFIG.BOSS_HEIGHT * CONFIG.VANCE_SCALE);
+        const s = this.sprite;
+        s.setSize(this.width, this.height);
+        s.body.setSize(this.width, this.height, true);
+        s.body.setAllowGravity(true);
+        s.body.setMaxVelocity(2000, 2000);
+
+        this.enraged = false;
+        this.state = 'stalk';
+        this.stateTimer = CONFIG.VANCE_STALK_MS;
+        this.actionIndex = 0;
+        this.actionLog = [];
+        this.lungeDir = 1;
+        this.ghostTimer = 0;
+        this.ghosts = [];
+        this.clampToArena();
+    }
+
+    /** Phase 1: lunge, volley. Enraged: lunge, volley, teleport. */
+    actions() {
+        return this.enraged ? VANCE_ACTIONS : VANCE_ACTIONS.slice(0, 2);
+    }
+
+    timeMult() {
+        return this.enraged ? CONFIG.VANCE_ENRAGE_TIME_MULT : 1;
+    }
+
+    moveMult() {
+        return this.enraged ? CONFIG.VANCE_ENRAGE_SPEED_MULT : 1;
+    }
+
+    update(_time, delta, player) {
+        if (this.dead) return;
+        const body = this.sprite.body;
+        const dt = this.worldDelta(delta);
+        const now = performance.now();
+
+        if (now < this.flashUntil) this.sprite.setFillStyle(0xffffff);
+        else if (this.state === 'telegraph' || this.state === 'enrage') this.sprite.setFillStyle(0xffaa22);
+        else this.sprite.setFillStyle(this.color);
+
+        const dx = player.sprite.x - this.sprite.x;
+        this.stateTimer -= dt;
+
+        switch (this.state) {
+            case 'stalk': {
+                this.facing = Math.sign(dx) || this.facing;
+                body.setVelocityX(Math.abs(dx) > 110 ? this.facing * CONFIG.VANCE_STALK_SPEED * this.moveMult() : 0);
+                if (this.stateTimer <= 0) {
+                    this.state = 'telegraph';
+                    this.stateTimer = CONFIG.VANCE_TELEGRAPH_MS * this.timeMult();
+                }
+                break;
+            }
+            case 'telegraph': {
+                body.setVelocityX(0);
+                this.facing = Math.sign(dx) || this.facing;
+                if (this.stateTimer <= 0) this.performAction(player);
+                break;
+            }
+            case 'lunge': {
+                body.setVelocityX(this.lungeDir * CONFIG.VANCE_LUNGE_SPEED * this.moveMult());
+                this.ghostTimer -= dt;
+                if (this.ghostTimer <= 0) {
+                    this.spawnGhost();
+                    this.ghostTimer = CONFIG.PHANTOM_GHOST_INTERVAL_MS;
+                }
+                if (rectsOverlap(this.getRect(), playerRect(player))) {
+                    player.takeDamage(CONFIG.VANCE_LUNGE_DAMAGE, this.sprite.x);
+                }
+                const m = CONFIG.VANCE_MARGIN;
+                const atEdge = (this.lungeDir < 0 && this.sprite.x <= m)
+                    || (this.lungeDir > 0 && this.sprite.x >= CONFIG.WORLD_WIDTH - m);
+                const hitWall = (this.lungeDir < 0 && body.blocked.left) || (this.lungeDir > 0 && body.blocked.right);
+                if (this.stateTimer <= 0 || atEdge || hitWall) this.startRecover();
+                break;
+            }
+            case 'enrage': {
+                body.setVelocityX(0);
+                if (this.stateTimer <= 0) this.startRecover();
+                break;
+            }
+            case 'recover':
+            case 'stagger': {
+                body.setVelocityX(0);
+                if (this.stateTimer <= 0) {
+                    this.state = 'stalk';
+                    this.stateTimer = CONFIG.VANCE_STALK_MS * this.timeMult();
+                }
+                break;
+            }
+        }
+        this.clampToArena();
+    }
+
+    performAction(player) {
+        const list = this.actions();
+        const action = list[this.actionIndex % list.length];
+        this.actionIndex++;
+        this.actionLog.push(action);
+        if (action === 'lunge') {
+            this.state = 'lunge';
+            this.stateTimer = CONFIG.VANCE_LUNGE_MS;
+            this.lungeDir = Math.sign(player.sprite.x - this.sprite.x) || this.facing;
+            this.facing = this.lungeDir;
+            this.ghostTimer = 0;
+            return;
+        }
+        if (action === 'volley') this.fireVolley(player);
+        else this.teleportBehind(player);
+        this.startRecover();
+    }
+
+    startRecover(ms = CONFIG.VANCE_RECOVER_MS * this.timeMult(), state = 'recover') {
+        this.state = state;
+        this.stateTimer = ms;
+        this.sprite.body.setVelocityX(0);
+    }
+
+    /** Once, at VANCE_ENRAGE_PCT HP: a short invulnerable roar, then phase 2. */
+    startEnrage() {
+        if (this.enraged) return;
+        this.enraged = true;
+        this.actionIndex = 0; // phase 2 starts its cycle from the lunge
+        this.actionLog.push('enrage');
+        this.color = CONFIG.VANCE_ENRAGE_TINT;
+        if (this.skin) this.skin.baseTint = CONFIG.VANCE_ENRAGE_TINT;
+        this.startRecover(CONFIG.VANCE_ENRAGE_MS, 'enrage');
+        const scene = this.scene;
+        if (scene.vfx) scene.vfx.shockwave(this.sprite.x, this.sprite.y);
+        if (scene.cameras && scene.cameras.main) scene.cameras.main.shake(220, 0.006);
+        audio.playTeleport();
+        scene.events.emit('boss-enrage', { name: this.name, color: CONFIG.VANCE_ENRAGE_TINT });
+    }
+
+    takeHit(fromX, direction, damage = 1) {
+        if (this.dead || this.state === 'enrage') return null;
+        const wasLunging = this.state === 'lunge';
+        const res = super.takeHit(fromX, direction, damage);
+        if (res !== 'hit') return res;
+        if (wasLunging) this.startRecover(CONFIG.VANCE_STAGGER_MS, 'stagger'); // parried
+        if (!this.enraged && this.hp <= this.maxHp * CONFIG.VANCE_ENRAGE_PCT) this.startEnrage();
+        return res;
+    }
+
+    getRect() {
+        return {
+            x: this.sprite.x - this.width / 2,
+            y: this.sprite.y - this.height / 2,
+            w: this.width,
+            h: this.height,
+        };
+    }
+
+    /** A fan of parryable shots centred on the player; parries send them back at him. */
+    fireVolley(player) {
+        const n = this.enraged ? CONFIG.VANCE_VOLLEY_SHOTS_ENRAGED : CONFIG.VANCE_VOLLEY_SHOTS;
+        const ox = this.sprite.x;
+        const oy = this.sprite.y - this.height * 0.15;
+        const base = Math.atan2(player.sprite.y - oy, player.sprite.x - ox);
+        for (let i = 0; i < n; i++) {
+            const a = base + (i - (n - 1) / 2) * CONFIG.VANCE_VOLLEY_SPREAD;
+            const shot = new Bullet(
+                this.scene,
+                ox + Math.cos(a) * 44,
+                oy + Math.sin(a) * 44,
+                Math.cos(a) * CONFIG.VANCE_SHOT_SPEED,
+                Math.sin(a) * CONFIG.VANCE_SHOT_SPEED,
+                { size: CONFIG.BOSS_SHOT_SIZE, color: CONFIG.VANCE_SHOT_COLOR, fromBoss: true }
+            );
+            this.onShotFired?.(shot);
+        }
+    }
+
+    /**
+     * Blinks VANCE_TELEPORT_OFFSET behind the player, x clamped to the arena margin,
+     * feet on the highest surface at or below the player's feet. Returns { x, y }.
+     */
+    teleportBehind(player) {
+        const behind = player.facing < 0 ? 1 : -1;
+        const m = CONFIG.VANCE_MARGIN;
+        const x = Math.max(m, Math.min(player.sprite.x + behind * CONFIG.VANCE_TELEPORT_OFFSET, CONFIG.WORLD_WIDTH - m));
+        const feetY = player.sprite.y + CONFIG.PLAYER_HEIGHT / 2;
+        const arena = this.scene.arena;
+        const top = arena ? arena.surfaceTopAt(x, feetY) : CONFIG.GROUND_TOP;
+        const y = top - this.height / 2 - 1;
+        const vfx = this.scene.vfx;
+        if (vfx) vfx.shardBurst(this.sprite.x, this.sprite.y, this.color, 12);
+        this.sprite.body.reset(x, y);
+        if (vfx) vfx.shardBurst(x, y, CONFIG.PHANTOM_GHOST_TINT, 12);
+        this.facing = Math.sign(player.sprite.x - x) || -behind;
+        audio.playTeleport();
+        return { x, y };
+    }
+
+    /** Keeps him inside the arena margin and never below the floor. */
+    clampToArena() {
+        const s = this.sprite;
+        const m = CONFIG.VANCE_MARGIN;
+        const maxX = CONFIG.WORLD_WIDTH - m;
+        const groundY = CONFIG.GROUND_TOP - this.height / 2;
+        if (s.x < m || s.x > maxX || s.y > groundY + 0.5) {
+            s.body.reset(Math.max(m, Math.min(s.x, maxX)), Math.min(s.y, groundY));
+        }
+    }
+
+    cleanup() {
+        for (const g of this.ghosts) {
+            this.scene.tweens.killTweensOf(g);
+            if (g.active) g.destroy();
+        }
+        this.ghosts = [];
+        BossEnemy.prototype.cleanup.call(this);
+    }
+}
+// Same cyan afterimage trail as the Phantom's dash.
+VanceBoss.prototype.spawnGhost = PhantomEnemy.prototype.spawnGhost;
+
 // Converts a frame delta to world time: slowed in slow-mo, frozen in hit-stop.
 function worldDeltaOf(scene, delta) {
     const world = scene.physics.world;

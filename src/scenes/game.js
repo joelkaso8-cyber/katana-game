@@ -2,12 +2,12 @@ import Phaser from 'phaser';
 import { CONFIG, Storage, eliteChanceFor } from '../config.js';
 import { Player } from '../player.js';
 import {
-    RusherEnemy, GunnerEnemy, BossEnemy, PhantomEnemy, DroneEnemy, TurretEnemy, applyElite,
+    RusherEnemy, GunnerEnemy, BossEnemy, PhantomEnemy, VanceBoss, DroneEnemy, TurretEnemy, applyElite,
 } from '../enemy.js';
 import { TimeController } from '../timeController.js';
 import { VFXManager } from '../vfx.js';
 import { audio } from '../audio.js';
-import { DialogueRunner, INTRO_DIALOGUE, WAVE_COMMS, OUTRO_TWIST } from '../dialogue.js';
+import { DialogueRunner, INTRO_DIALOGUE, WAVE_COMMS, OUTRO_TWIST, VANCE_DEFEAT } from '../dialogue.js';
 import { rollSkillOffers } from '../skills.js';
 import { createPerkState, rollPerkOffers } from '../perks.js';
 import { Arena } from '../arena.js';
@@ -79,6 +79,8 @@ export class GameScene extends Phaser.Scene {
 
         this.gameOver = false;
         this.victory = false;
+        this.vanceDefeated = false;  // set by onVanceDefeated (wave 30 final boss)
+        this.lastBossDefeat = null;
         this.runTime = 0;
         this.kills = 0;
         this.combo = 0;
@@ -215,6 +217,10 @@ export class GameScene extends Phaser.Scene {
     }
 
     syncSkins(time) {
+        // Arena clamps run after the physics step, so a fast lunge can't overshoot for a frame.
+        for (const e of this.enemies) {
+            if (!e.dead && e.clampToArena && e.sprite.active) e.clampToArena();
+        }
         for (const skin of this.skins) skin.sync(time);
         for (const e of this.enemies) {
             if (e.aura && e.sprite.active) e.aura.setPosition(e.sprite.x, e.sprite.y);
@@ -282,8 +288,29 @@ export class GameScene extends Phaser.Scene {
         return this.playScript(comms);
     }
 
+    // After Dr. Vance falls, his defeat lines play before the vault twist.
     playOutro() {
-        return this.playScript(OUTRO_TWIST);
+        if (!this.vanceDefeated) return this.playScript(OUTRO_TWIST);
+        const runId = this.runId;
+        return this.playScript(VANCE_DEFEAT).then(() => (runId === this.runId ? this.playScript(OUTRO_TWIST) : null));
+    }
+
+    /**
+     * Dr. Vance is down. Fires once per run: emits 'boss:defeated' on this scene's
+     * emitter and on window (Phase J listens), and marks the True Ending through
+     * Storage.setTrueEnding when that helper exists (Phase J adds it). No storage
+     * key is written here.
+     */
+    onVanceDefeated() {
+        if (this.vanceDefeated) return;
+        this.vanceDefeated = true;
+        const detail = { boss: 'vance', wave: this.currentWave + 1, heat: Storage.save?.selectedHeat ?? 0 };
+        this.lastBossDefeat = detail;
+        this.events.emit('boss:defeated', detail);
+        if (typeof window !== 'undefined' && typeof window.CustomEvent === 'function') {
+            window.dispatchEvent(new CustomEvent('boss:defeated', { detail }));
+        }
+        if (detail.wave === CONFIG.WAVES.length) Storage.setTrueEnding?.(true);
     }
 
     // ----- Loop -----
@@ -527,6 +554,7 @@ export class GameScene extends Phaser.Scene {
         if (enemy.type === 'boss') {
             this.events.emit('boss-defeated');
             if (enemy === this.boss) this.boss = null;
+            if (enemy.kind === 'vance') this.onVanceDefeated();
             if (this.currentWave >= CONFIG.WAVES.length - 1) this.triggerVictory();
         }
 
@@ -936,11 +964,14 @@ export class GameScene extends Phaser.Scene {
             CONFIG.BOSS_MAX_X
         );
         const phantom = opts.kind === 'phantom';
-        const w = phantom ? Math.round(CONFIG.BOSS_WIDTH * CONFIG.PHANTOM_SCALE) : CONFIG.BOSS_WIDTH;
-        const h = phantom ? Math.round(CONFIG.BOSS_HEIGHT * CONFIG.PHANTOM_SCALE) : CONFIG.BOSS_HEIGHT;
-        // The Phantom stands on the floor; the other bosses hover at top-ledge height.
-        const y = phantom ? CONFIG.GROUND_TOP - h / 2 - 1 : CONFIG.BOSS_HOVER_Y;
-        const tint = opts.tint ?? (phantom ? CONFIG.PHANTOM_TINT : CONFIG.BOSS_TINT);
+        const vance = opts.kind === 'vance';
+        const grounded = phantom || vance;
+        const scale = phantom ? CONFIG.PHANTOM_SCALE : vance ? CONFIG.VANCE_SCALE : 1;
+        const w = Math.round(CONFIG.BOSS_WIDTH * scale);
+        const h = Math.round(CONFIG.BOSS_HEIGHT * scale);
+        // The Phantom and Dr. Vance stand on the floor; the other bosses hover at top-ledge height.
+        const y = grounded ? CONFIG.GROUND_TOP - h / 2 - 1 : CONFIG.BOSS_HOVER_Y;
+        const tint = opts.tint ?? (phantom ? CONFIG.PHANTOM_TINT : vance ? CONFIG.VANCE_TINT : CONFIG.BOSS_TINT);
 
         const marker = this.add
             .rectangle(x, y, w, h, tint, 0.35)
@@ -957,20 +988,24 @@ export class GameScene extends Phaser.Scene {
             if (phantom) {
                 const hp = CONFIG.PHANTOM_BASE_HP * ((waveIndex + 1) / 10);
                 boss = new PhantomEnemy(this, x, y, onShot, { ...opts, hp });
-                this.physics.add.collider(boss.sprite, this.solidPlatforms);
-                this.physics.add.collider(boss.sprite, this.oneWayPlatforms);
+            } else if (vance) {
+                boss = new VanceBoss(this, x, y, onShot, opts);
             } else {
                 boss = new BossEnemy(this, x, y, onShot, opts);
             }
+            if (grounded) {
+                this.physics.add.collider(boss.sprite, this.solidPlatforms);
+                this.physics.add.collider(boss.sprite, this.oneWayPlatforms);
+            }
             boss.skin = new CharacterSkin(this, boss, 'enemy', {
                 baseTint: tint,
-                scale: CONFIG.BOSS_SPRITE_SCALE * (phantom ? CONFIG.PHANTOM_SCALE : 1),
+                scale: CONFIG.BOSS_SPRITE_SCALE * scale,
             });
             this.skins.push(boss.skin);
             this.enemies.push(boss);
             this.boss = boss;
             this.events.emit('boss-spawn', {
-                name: boss.name, hp: boss.hp, maxHp: boss.maxHp, color: phantom ? tint : null,
+                name: boss.name, hp: boss.hp, maxHp: boss.maxHp, color: grounded ? tint : null,
             });
             this.waveState = 'active';
         });

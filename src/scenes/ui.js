@@ -486,7 +486,15 @@ export class UIScene extends Phaser.Scene {
             events.on('boss-spawn', this.onBossSpawn, this);
             events.on('boss-hp', this.onBossHp, this);
             events.on('boss-defeated', this.hideBossBar, this);
+            events.on('boss-enrage', this.onBossEnrage, this);
         }
+    }
+
+    // Dr. Vance below half HP: the bar and name take his enrage colour.
+    onBossEnrage({ color }) {
+        if (!this.bossBarFill || !this.bossBarFill.active) return;
+        this.bossBarFill.setFillStyle(color);
+        this.bossName.setColor(cssColor(color));
     }
 
     onBossSpawn({ name, hp, maxHp, color = null }) {
@@ -515,6 +523,7 @@ export class UIScene extends Phaser.Scene {
         events.off('boss-spawn', this.onBossSpawn, this);
         events.off('boss-hp', this.onBossHp, this);
         events.off('boss-defeated', this.hideBossBar, this);
+        events.off('boss-enrage', this.onBossEnrage, this);
     }
 
     // Level L runs from XP_PER_LEVEL * (L - 1) to XP_PER_LEVEL * L total XP.

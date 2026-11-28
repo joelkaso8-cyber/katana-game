@@ -210,6 +210,35 @@ export const CONFIG = {
     PHANTOM_TELEPORT_OFFSET: 180,
     PHANTOM_TELEPORT_MARGIN: 100, // teleport x stays in [margin, WORLD_WIDTH - margin]
 
+    // Dr. Vance (wave 30, the final boss): grounded like the Phantom, 1.2x the hover
+    // bosses. Phase 1 cycles lunge -> volley; at VANCE_ENRAGE_PCT HP he enrages once
+    // (an invulnerable roar, red tint, faster timers) and then cycles lunge -> volley
+    // -> teleport. Cutting him mid-lunge parries it and staggers him.
+    VANCE_NAME: 'DR. VANCE',
+    VANCE_HP: 80,
+    VANCE_SCALE: 1.2,
+    VANCE_TINT: 0x66e0ff,          // his dialogue colour; also the boss bar
+    VANCE_ENRAGE_TINT: 0xff4d6d,
+    VANCE_MARGIN: 100,             // x stays in [margin, WORLD_WIDTH - margin]
+    VANCE_STALK_SPEED: 170,
+    VANCE_STALK_MS: 1000,
+    VANCE_TELEGRAPH_MS: 480,
+    VANCE_RECOVER_MS: 650,
+    VANCE_STAGGER_MS: 1000,        // after a parried lunge
+    VANCE_LUNGE_SPEED: 760,
+    VANCE_LUNGE_MS: 360,
+    VANCE_LUNGE_DAMAGE: 25,
+    VANCE_VOLLEY_SHOTS: 5,
+    VANCE_VOLLEY_SHOTS_ENRAGED: 7,
+    VANCE_VOLLEY_SPREAD: 0.16,     // radians between neighbouring shots
+    VANCE_SHOT_SPEED: 330,
+    VANCE_SHOT_COLOR: 0x66e0ff,
+    VANCE_TELEPORT_OFFSET: 200,
+    VANCE_ENRAGE_PCT: 0.5,
+    VANCE_ENRAGE_MS: 900,
+    VANCE_ENRAGE_SPEED_MULT: 1.3,
+    VANCE_ENRAGE_TIME_MULT: 0.7,   // telegraph, recover and stalk timers once enraged
+
     // Waves: 30 floors in six stages of five, a boss closing each stage.
     // Only the last boss (Dr. Vance, wave 30) ends the run. `boss` entries override
     // the BOSS_* defaults; `elite` overrides ELITE_CHANCE for that wave (see eliteChanceFor).

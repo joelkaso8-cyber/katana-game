@@ -158,6 +158,24 @@ export const WAVE_COMMS = {
             { speaker: 'GUARD', text: "He's dosing himself. The whole vial. He's coming down to meet him." },
         ],
     },
+    // ----- Phase I: Dr. Vance, the final floor -----
+    30: {
+        id: 'comms-30', pauseRun: true, skippable: true,
+        lines: [
+            { speaker: 'VANCE', text: "Forty-one times you stopped at the vault, Zero. Forty-one times I rewound you there." },
+            { speaker: 'VANCE', text: "You were never meant to see this floor. If you want the last door, you go through me." },
+            { speaker: 'ZERO',  text: "Then come down, doctor. Let's see what the Chronos does for you." },
+        ],
+    },
+};
+
+// Plays the moment Dr. Vance falls on wave 30, right before the vault twist.
+export const VANCE_DEFEAT = {
+    id: 'vance-defeat', pauseRun: true, skippable: false,
+    lines: [
+        { speaker: 'VANCE', text: "Enough... enough. The Chronos is wearing off. I can't hold the tape anymore." },
+        { speaker: 'ZERO',  text: "Then let it run, doctor. Show me the last room." },
+    ],
 };
 
 export const OUTRO_TWIST = {
