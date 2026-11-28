@@ -234,6 +234,12 @@ export class UIScene extends Phaser.Scene {
         this.skillContainer = null;
         this.bindSkillEvents();
 
+        // Phaser steps scenes top-down, so this UI scene updates BEFORE the Game scene
+        // each frame. Parts of the HUD that mirror game state (touch buttons, P2 bars)
+        // refresh on the game's 'poststep' instead, after every scene has updated, so
+        // they always match the frame that was just simulated.
+        this.game.events.on('poststep', this.syncWithGame, this);
+        this.events.once('shutdown', () => this.game.events.off('poststep', this.syncWithGame, this));
         this.events.once('shutdown', this.cleanupDialogueInput, this);
         this.events.once('shutdown', this.unbindBossEvents, this);
         this.events.once('shutdown', this.unbindBountyEvents, this);
@@ -246,9 +252,7 @@ export class UIScene extends Phaser.Scene {
 
     update() {
         if (!this.player) return;
-        if (this.touchControls) this.touchControls.update();
         this.handlePads();
-        if (this.player2) this.updatePlayer2HUD();
 
         const hpPct = this.player.hp / this.player.maxHp;
         this.hpFill.scaleX = hpPct;
@@ -592,6 +596,12 @@ export class UIScene extends Phaser.Scene {
         this.cardBgs.forEach(({ bg, color }, i) => {
             if (bg.active) bg.setStrokeStyle(i === this.cardFocus ? 3 : 2, i === this.cardFocus ? color : 0x2a3242);
         });
+    }
+
+    syncWithGame() {
+        if (!this.sys.isActive() || !this.player) return;
+        if (this.touchControls) this.touchControls.update();
+        if (this.player2) this.updatePlayer2HUD();
     }
 
     /** Co-op HUD for Player 2 (amber bars; DOWN until the next wave). */

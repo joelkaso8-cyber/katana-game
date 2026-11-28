@@ -49,6 +49,17 @@ export const CONFIG = {
     COYOTE_TIME: 100,
     JUMP_BUFFER: 110,
 
+    // Double jump and aerial slash (Phase R). MAX_JUMPS counts the ground jump; walking
+    // off a ledge (coyote time over) or a wall-jump leaves MAX_JUMPS - 1 air jumps.
+    MAX_JUMPS: 2,
+    DOUBLE_JUMP_VELOCITY: -580,
+    AERIAL_SLASH_RANGE_MULT: 1.25,   // slash width while airborne
+    AERIAL_SLASH_DAMAGE_MULT: 1.2,   // blade damage while airborne (there is no crit system)
+    LAND_SHOCK_RADIUS: 90,           // landing after an aerial slash pushes enemies away
+    LAND_SHOCK_KNOCKBACK: 180,
+    LAND_SHOCK_LIFT: -120,
+    LAND_SHOCK_COOLDOWN_MS: 600,
+
     // Wall Movement
     WALL_SLIDE_SPEED: 90,
     WALL_JUMP_X: 380,

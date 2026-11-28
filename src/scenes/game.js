@@ -254,6 +254,8 @@ export class GameScene extends Phaser.Scene {
         this.events.on('perk-chosen', this.choosePerk, this);
         this.events.on('player-slash', this.onPlayerSlash, this);
         this.events.on('player-damaged', this.onPlayerDamaged, this);
+        this.events.on('player-landed', this.onPlayerLanded, this);
+        this.lastLandShock = null;
         this.events.once('shutdown', () => {
             this.input.keyboard.off('keydown-R', this.handleRestart, this);
             this.input.keyboard.off('keydown-M', this.toggleMute, this);
@@ -262,6 +264,7 @@ export class GameScene extends Phaser.Scene {
             this.events.off('perk-chosen', this.choosePerk, this);
             this.events.off('player-slash', this.onPlayerSlash, this);
             this.events.off('player-damaged', this.onPlayerDamaged, this);
+            this.events.off('player-landed', this.onPlayerLanded, this);
             this.perkSelectActive = false;
             this.perkOffers = null;
             this.perkResolve = null; // a restart never resolves the old run's card promise
@@ -293,6 +296,43 @@ export class GameScene extends Phaser.Scene {
             });
             if (this.camFocus) this.camFocus.setPosition(this.focusX(), this.player.sprite.y);
         }
+    }
+
+    // ----- Phase R: landing shockwave and ground hazards -----
+
+    /** A hero landed. After an aerial slash (and off cooldown) the landing pushes enemies away. */
+    onPlayerLanded(pl, info) {
+        if (!info || !info.aerialSlash || pl.downed) return;
+        const now = performance.now();
+        if (now < pl.landShockReadyAt) return;
+        pl.landShockReadyAt = now + CONFIG.LAND_SHOCK_COOLDOWN_MS;
+        this.landShockwave(pl);
+    }
+
+    landShockwave(pl) {
+        const x = pl.sprite.x;
+        const y = pl.sprite.y + CONFIG.PLAYER_HEIGHT / 2;
+        const R = CONFIG.LAND_SHOCK_RADIUS;
+        this.vfx.landShock(x, y, R, pl.slot === 2 ? CONFIG.COOP_P2_TINT : CONFIG.PLAYER_COLOR);
+        let hits = 0;
+        for (const e of this.enemies) {
+            if (e.dead || e.hovers || !e.sprite.body) continue;
+            if (Math.abs(e.sprite.x - x) > R + e.width / 2 || Math.abs(e.sprite.y - pl.sprite.y) > R) continue;
+            const dir = Math.sign(e.sprite.x - x) || 1;
+            e.sprite.body.setVelocity(dir * CONFIG.LAND_SHOCK_KNOCKBACK, CONFIG.LAND_SHOCK_LIFT);
+            hits++;
+        }
+        this.lastLandShock = { x, y, hits, at: performance.now() };
+        this.events.emit('land-shockwave', this.lastLandShock);
+    }
+
+    /**
+     * A ground hazard (shockwave ring, plasma vent; hitsAirborne: false) touching a hero.
+     * Airborne heroes are skipped. Returns the damage dealt (0 when it missed).
+     */
+    hitWithGroundHazard(pl, damage, fromX) {
+        if (!pl || pl.downed || pl.isAirborne()) return 0;
+        return pl.takeDamage(damage, fromX) ? damage : 0;
     }
 
     /** Damage feedback: rumble on that hero's controllers, a buzz on a phone. Off when muted. */
@@ -599,7 +639,8 @@ export class GameScene extends Phaser.Scene {
                 pl.slashHits.add(e);
                 // Cutting a rusher or drone mid wind-up or attack interrupts it: a melee parry.
                 const parried = e.state === 'telegraph' || e.state === 'lunge' || e.state === 'dive';
-                const res = e.takeHit(pl.sprite.x, pl.facing, this.bladeDamage());
+                const aerial = pl.slashAerial ? CONFIG.AERIAL_SLASH_DAMAGE_MULT : 1;
+                const res = e.takeHit(pl.sprite.x, pl.facing, this.bladeDamage() * aerial);
                 if (res === 'hit' || res === 'kill') {
                     hitSomething = true;
                     this.heavyKnockback(e);

@@ -51,6 +51,13 @@ export class Player {
         this.dashActiveTimer = 0;
         this.dashDirection = 1;
         this.airDashesLeft = CONFIG.AIR_DASH_MAX;
+        // Phase R: jumps left before landing (ground jump + air jumps), and what the
+        // current airtime did (for the landing shockwave and character passives).
+        this.jumpsLeft = CONFIG.MAX_JUMPS;
+        this.doubleJumped = false;
+        this.aerialSlashPending = false;
+        this.slashAerial = false;
+        this.landShockReadyAt = 0;
         this.invincibleUntil = 0;
         this.lastAfterimageAt = 0;
         this.afterimages = [];
@@ -150,7 +157,25 @@ export class Player {
 
     slashRange() {
         return CONFIG.SLASH_RANGE * this.reachMult
-            * (this.skills.sharpenedSteel ? CONFIG.SHARPENED_STEEL_RANGE_MULT : 1);
+            * (this.skills.sharpenedSteel ? CONFIG.SHARPENED_STEEL_RANGE_MULT : 1)
+            * (this.slashAerial ? CONFIG.AERIAL_SLASH_RANGE_MULT : 1);
+    }
+
+    /** Not standing on the floor or a ledge. */
+    isAirborne() {
+        const body = this.sprite.body;
+        return !(body.blocked.down || body.touching.down);
+    }
+
+    /**
+     * Touched down: report what this airtime did ('player-landed'), then reset it.
+     * The GameScene turns an aerial slash into a landing shockwave.
+     */
+    onLand() {
+        const info = { doubleJumped: this.doubleJumped, aerialSlash: this.aerialSlashPending };
+        this.doubleJumped = false;
+        this.aerialSlashPending = false;
+        this.scene.events.emit('player-landed', this, info);
     }
 
     dashCooldown() {
@@ -196,6 +221,7 @@ export class Player {
 
         if (onGround && !this.wasOnGround) {
             this.vfx.dustPuff(this.sprite.x, this.sprite.y + CONFIG.PLAYER_HEIGHT / 2);
+            this.onLand();
         }
         this.wasOnGround = onGround;
 
@@ -233,8 +259,15 @@ export class Player {
         if (onGround) {
             this.coyoteTimer = CONFIG.COYOTE_TIME;
             this.airDashesLeft = CONFIG.AIR_DASH_MAX;
+            // The frame after a jump the body still reads as touching the floor; only
+            // refill the jumps once it is really down (not moving up).
+            if (body.velocity.y >= 0) this.jumpsLeft = CONFIG.MAX_JUMPS;
         } else if (this.coyoteTimer > 0) {
             this.coyoteTimer -= delta;
+        }
+        // Walked off a ledge: the ground jump is gone, the air jump stays.
+        if (!onGround && this.coyoteTimer <= 0 && this.jumpsLeft > CONFIG.MAX_JUMPS - 1) {
+            this.jumpsLeft = CONFIG.MAX_JUMPS - 1;
         }
 
         const spaceDown = (kb && this.keys.SPACE.isDown) || t.jump || g.jump;
@@ -248,6 +281,7 @@ export class Player {
         if (this.jumpBufferTimer > 0 && this.dashActiveTimer <= 0) {
             if (this.coyoteTimer > 0) {
                 body.setVelocityY(CONFIG.JUMP_VELOCITY * boost);
+                this.jumpsLeft = CONFIG.MAX_JUMPS - 1;
                 this.coyoteTimer = 0;
                 this.jumpBufferTimer = 0;
                 this.jumpHeld = true;
@@ -259,10 +293,22 @@ export class Player {
                 body.setVelocityY(CONFIG.WALL_JUMP_Y * boost);
                 this.facing = -wallDir;
                 this.airDashesLeft = CONFIG.AIR_DASH_MAX;
+                this.jumpsLeft = CONFIG.MAX_JUMPS - 1; // a wall-jump gives the air jump back
                 this.jumpBufferTimer = 0;
                 this.jumpHeld = true;
                 this.vfx.dustPuff(this.sprite.x + wallDir * 14, this.sprite.y);
                 audio.playJump();
+            } else if (!onGround && this.jumpsLeft > 0) {
+                // Double jump (Phase R). An air dash never spends it.
+                body.setVelocityY(CONFIG.DOUBLE_JUMP_VELOCITY * boost);
+                this.jumpsLeft -= 1;
+                this.doubleJumped = true;
+                this.jumpBufferTimer = 0;
+                this.jumpHeld = true;
+                this.vfx.jumpRing(this.sprite.x, this.sprite.y + CONFIG.PLAYER_HEIGHT / 2);
+                this.spawnAfterimage();
+                audio.playJump();
+                this.scene.events.emit('player-double-jump', this);
             }
         }
 
@@ -414,6 +460,10 @@ export class Player {
     }
 
     startSlash() {
+        // Aerial slash (Phase R): wider and harder while airborne; landing afterwards
+        // sends out a shockwave (GameScene.onPlayerLanded).
+        this.slashAerial = this.isAirborne();
+        if (this.slashAerial) this.aerialSlashPending = true;
         this.slashState = 'windup';
         this.slashTimer = CONFIG.SLASH_WINDUP;
         this.slashHits = new Set();
@@ -441,6 +491,7 @@ export class Player {
             this.scene.events.emit('player-slash', r, this.facing);
         } else if (this.slashState === 'active' && this.slashTimer <= 0) {
             this.slashState = 'idle';
+            this.slashAerial = false;
         }
     }
 }

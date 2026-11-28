@@ -353,6 +353,24 @@ export class VFXManager {
         }
     }
 
+    /** Neon ring under the feet for a double jump. */
+    jumpRing(x, y, color = 0x66e0ff) {
+        const ring = this.scene.add.ellipse(x, y, 26, 8).setStrokeStyle(2, color, 1).setDepth(9);
+        this.scene.tweens.add({
+            targets: ring, scaleX: 3, scaleY: 2.2, alpha: 0, duration: 260, ease: 'Quad.easeOut',
+            onComplete: () => ring.destroy(),
+        });
+    }
+
+    /** Small ground ring for the aerial-slash landing shockwave. */
+    landShock(x, y, radius, color = 0x66e0ff) {
+        const ring = this.scene.add.ellipse(x, y, 20, 8).setStrokeStyle(3, color, 1).setDepth(17);
+        this.scene.tweens.add({
+            targets: ring, scaleX: (radius * 2) / 20, scaleY: 3, alpha: 0, duration: 250, ease: 'Quad.easeOut',
+            onComplete: () => ring.destroy(),
+        });
+    }
+
     dustPuff(x, y) {
         for (let i = 0; i < 5; i++) {
             const dx = (Math.random() - 0.5) * 36;
