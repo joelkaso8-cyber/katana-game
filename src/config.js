@@ -455,6 +455,10 @@ export const CONFIG = {
         WEAPON_HEAVY_CLAYMORE: 'neon_katana_weapon_heavy_claymore', // 1 = unlocked
         WEAPON_TWIN_DAGGERS: 'neon_katana_weapon_twin_daggers',     // 1 = unlocked
         EQUIPPED_WEAPON: 'neon_katana_equipped_weapon',             // a WEAPONS id
+        // Save schema v2 (save.js): the version number and one JSON record with
+        // achievements, the True Ending flag and lifetime stats.
+        SCHEMA_VERSION: 'neon_katana_schema_version',
+        SAVE_V2: 'neon_katana_save_v2',
     },
 
     // Meta-progression: Chronos Shards earned per run, spent in the menu (upgrades.js).

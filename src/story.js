@@ -178,6 +178,17 @@ export const VANCE_DEFEAT = {
     ],
 };
 
+// Phase J: plays after the vault twist when Dr. Vance fell on wave 30.
+export const TRUE_ENDING = {
+    id: 'true-ending', pauseRun: true, skippable: false,
+    lines: [
+        { speaker: 'ZERO',  text: "Then stop the tape, Dad." },
+        { speaker: 'VANCE', text: "If I stop it, you're gone. For good this time." },
+        { speaker: 'ZERO',  text: "I've been gone a long time. You're the one still in here." },
+        { speaker: 'VANCE', text: "...Forty-two. That was the last one. Stopping the tape." },
+    ],
+};
+
 export const OUTRO_TWIST = {
     id: 'outro', pauseRun: true, skippable: false,
     lines: [

@@ -1,6 +1,6 @@
 import {
     SPEAKERS,
-    INTRO_DIALOGUE, WAVE_COMMS, OUTRO_TWIST, VANCE_DEFEAT,
+    INTRO_DIALOGUE, WAVE_COMMS, OUTRO_TWIST, VANCE_DEFEAT, TRUE_ENDING,
     resolveIntroFinal, resolveOutroFinal,
 } from './story.js';
 
@@ -107,4 +107,4 @@ export class DialogueRunner {
     }
 }
 
-export { INTRO_DIALOGUE, WAVE_COMMS, OUTRO_TWIST, VANCE_DEFEAT };
+export { INTRO_DIALOGUE, WAVE_COMMS, OUTRO_TWIST, VANCE_DEFEAT, TRUE_ENDING };

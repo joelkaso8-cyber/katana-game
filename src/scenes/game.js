@@ -7,9 +7,10 @@ import {
 import { TimeController } from '../timeController.js';
 import { VFXManager } from '../vfx.js';
 import { audio } from '../audio.js';
-import { DialogueRunner, INTRO_DIALOGUE, WAVE_COMMS, OUTRO_TWIST, VANCE_DEFEAT } from '../dialogue.js';
+import { DialogueRunner, INTRO_DIALOGUE, WAVE_COMMS, OUTRO_TWIST, VANCE_DEFEAT, TRUE_ENDING } from '../dialogue.js';
 import { rollSkillOffers } from '../skills.js';
 import { createPerkState, rollPerkOffers } from '../perks.js';
+import { ACHIEVEMENTS, recordParry, recordShards, unlockAchievement } from '../save.js';
 import { Arena } from '../arena.js';
 import { Props } from '../props.js';
 import {
@@ -81,6 +82,8 @@ export class GameScene extends Phaser.Scene {
         this.victory = false;
         this.vanceDefeated = false;  // set by onVanceDefeated (wave 30 final boss)
         this.lastBossDefeat = null;
+        this.vanceDamageTaken = false; // any hit taken while Dr. Vance is up (chronosGod)
+        this.trueEnding = false;       // Vance fell on wave 30: True Ending plays after the outro
         this.runTime = 0;
         this.kills = 0;
         this.combo = 0;
@@ -310,7 +313,14 @@ export class GameScene extends Phaser.Scene {
         if (typeof window !== 'undefined' && typeof window.CustomEvent === 'function') {
             window.dispatchEvent(new CustomEvent('boss:defeated', { detail }));
         }
-        if (detail.wave === CONFIG.WAVES.length) Storage.setTrueEnding?.(true);
+        if (detail.wave !== CONFIG.WAVES.length) return;
+        Storage.setTrueEnding?.(true);
+        this.trueEnding = true;
+        this.unlock('trueEnding');
+        // chronosGod: Heat >= 3 once a Heat system exists (Storage.save.selectedHeat);
+        // until then, no damage taken during the Dr. Vance fight.
+        const heatSystem = typeof Storage.save?.selectedHeat === 'number';
+        if (heatSystem ? detail.heat >= 3 : !this.vanceDamageTaken) this.unlock('chronosGod');
     }
 
     // ----- Loop -----
@@ -367,6 +377,7 @@ export class GameScene extends Phaser.Scene {
 
         if (this.player.justDamaged) {
             this.player.justDamaged = false;
+            if (this.boss && this.boss.kind === 'vance' && !this.boss.dead) this.vanceDamageTaken = true;
             this.bountyEvent('damage');
             this.combo = 0;
             this.comboTimer = 0;
@@ -427,6 +438,7 @@ export class GameScene extends Phaser.Scene {
                         this.vfx.parryImpact(e.sprite.x, e.sprite.y, this.player.facing);
                         this.bumpCombo();
                         this.bountyEvent('parry');
+                        this.onParry();
                     }
                     audio.playHit();
                     if (res === 'kill') this.registerKill(e);
@@ -462,6 +474,7 @@ export class GameScene extends Phaser.Scene {
                     audio.playParry();
                     this.timeController.triggerHitstop(CONFIG.DEFLECT_HITSTOP);
                     this.onProjectileParried();
+                    this.onParry();
                 }
             }
         }
@@ -656,6 +669,26 @@ export class GameScene extends Phaser.Scene {
 
     addRunShards(n) {
         this.runShards += n;
+        // shardHoarder tracks the peak balance: banked shards plus this run's haul.
+        this.announceAchievements(recordShards(this.shards + this.runShards));
+    }
+
+    // ----- Achievements (save.js) -----
+
+    /** Every successful parry (a melee interrupt or a deflected shot) counts toward parryMaster. */
+    onParry() {
+        this.announceAchievements(recordParry());
+    }
+
+    /** Ids from save.js come back only on a first unlock, so each toast fires once. */
+    announceAchievements(ids) {
+        for (const id of ids) {
+            if (ACHIEVEMENTS[id]) this.events.emit('achievement-unlocked', ACHIEVEMENTS[id]);
+        }
+    }
+
+    unlock(id) {
+        if (unlockAchievement(id)) this.announceAchievements([id]);
     }
 
     // Kill drops scale with Elite, combo rank and Shard Magnet. Fractions carry over.
@@ -1004,6 +1037,7 @@ export class GameScene extends Phaser.Scene {
             this.skins.push(boss.skin);
             this.enemies.push(boss);
             this.boss = boss;
+            if (vance) this.vanceDamageTaken = false; // the no-damage rule starts with the fight
             this.events.emit('boss-spawn', {
                 name: boss.name, hp: boss.hp, maxHp: boss.maxHp, color: grounded ? tint : null,
             });
@@ -1160,6 +1194,7 @@ export class GameScene extends Phaser.Scene {
         this.shardsAwarded = true;
         this.shardsEarned = this.runShards + (won ? CONFIG.SHARDS_VICTORY_BONUS : 0);
         this.shards = addShards(this.shardsEarned);
+        this.announceAchievements(recordShards(this.shards));
     }
 
     triggerGameOver() {
@@ -1215,36 +1250,41 @@ export class GameScene extends Phaser.Scene {
         // the entries itself (isExpired() is true once a sprite is destroyed).
         for (const b of this.bullets) b.destroy();
 
-        this.playOutro().then(() => {
-            audio.playVictory();
+        const runId = this.runId;
+        this.playOutro()
+            .then(() => (this.trueEnding && runId === this.runId ? this.playScript(TRUE_ENDING) : null))
+            .then(() => {
+                if (runId !== this.runId) return;
+                audio.playVictory();
 
-            const rec = this.records;
-            let isNewBestTime = false;
-            let isNewMaxCombo = false;
+                const rec = this.records;
+                let isNewBestTime = false;
+                let isNewMaxCombo = false;
 
-            if (rec.bestTime === null || this.runTime < rec.bestTime) {
-                isNewBestTime = true;
-                rec.bestTime = this.runTime;
-                Storage.setNumber(CONFIG.STORAGE_KEYS.BEST_TIME, this.runTime);
-            }
+                if (rec.bestTime === null || this.runTime < rec.bestTime) {
+                    isNewBestTime = true;
+                    rec.bestTime = this.runTime;
+                    Storage.setNumber(CONFIG.STORAGE_KEYS.BEST_TIME, this.runTime);
+                }
 
-            if (this.maxCombo > 0 && (rec.maxCombo === null || this.maxCombo > rec.maxCombo)) {
-                isNewMaxCombo = true;
-                rec.maxCombo = this.maxCombo;
-                Storage.setNumber(CONFIG.STORAGE_KEYS.MAX_COMBO, this.maxCombo);
-            }
+                if (this.maxCombo > 0 && (rec.maxCombo === null || this.maxCombo > rec.maxCombo)) {
+                    isNewMaxCombo = true;
+                    rec.maxCombo = this.maxCombo;
+                    Storage.setNumber(CONFIG.STORAGE_KEYS.MAX_COMBO, this.maxCombo);
+                }
 
-            this.scene.get('UI').showVictory({
-                time: this.runTime,
-                kills: this.kills,
-                runMaxCombo: this.maxCombo,
-                bestTime: rec.bestTime,
-                maxCombo: rec.maxCombo,
-                isNewBestTime,
-                isNewMaxCombo,
-                shardsEarned: this.shardsEarned,
-                shardsTotal: this.shards,
+                this.scene.get('UI').showVictory({
+                    time: this.runTime,
+                    kills: this.kills,
+                    runMaxCombo: this.maxCombo,
+                    bestTime: rec.bestTime,
+                    maxCombo: rec.maxCombo,
+                    isNewBestTime,
+                    isNewMaxCombo,
+                    shardsEarned: this.shardsEarned,
+                    shardsTotal: this.shards,
+                    trueEnding: this.trueEnding,
+                });
             });
-        });
     }
 }

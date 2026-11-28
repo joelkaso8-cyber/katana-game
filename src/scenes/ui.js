@@ -24,6 +24,8 @@ function formatTime(ms) {
     return `${String(mins).padStart(2, '0')}:${secs}`;
 }
 
+const TOAST_GAP_MS = 1600;
+
 function cssColor(n) {
     return `#${n.toString(16).padStart(6, '0')}`;
 }
@@ -191,6 +193,8 @@ export class UIScene extends Phaser.Scene {
         this.events.once('shutdown', this.unbindBossEvents, this);
         this.events.once('shutdown', this.unbindBountyEvents, this);
         this.events.once('shutdown', this.cleanupSkillUI, this);
+        this.buildAchievementToasts();
+        this.events.once('shutdown', this.unbindAchievementEvents, this);
         this.dialogueReady = true;
         this.skillUIReady = true;
     }
@@ -1006,6 +1010,77 @@ export class UIScene extends Phaser.Scene {
     }
 
     // =====================================================================
+    // Achievement toasts (Phase J): top-right, non-interactive, queued
+    // =====================================================================
+
+    buildAchievementToasts() {
+        this.toastQueue = [];
+        this.toastActive = null;
+        this.toastLog = [];          // titles shown this run (read by tests)
+        this.trueEndingShown = false;
+        const events = this.gameScene && this.gameScene.events;
+        if (events) events.on('achievement-unlocked', this.queueAchievementToast, this);
+    }
+
+    unbindAchievementEvents() {
+        const events = this.gameScene && this.gameScene.events;
+        if (events) events.off('achievement-unlocked', this.queueAchievementToast, this);
+        this.toastQueue = [];
+        this.toastActive = null;
+    }
+
+    queueAchievementToast(def) {
+        if (!def || !def.title) return;
+        this.toastQueue.push(def);
+        if (!this.toastActive) this.showNextToast();
+    }
+
+    /**
+     * 320x48 panel (#111a2e at 0.92) with a 4 px #22e0ff stripe on the left edge and
+     * "ACHIEVEMENT UNLOCKED: TITLE" in 14 px monospace. Slides in for 200 ms
+     * (Quad.easeOut), holds 2600 ms, slides out for 200 ms, then destroys itself.
+     * The next queued toast starts TOAST_GAP_MS after the slide-out ends.
+     */
+    showNextToast() {
+        const def = this.toastQueue.shift();
+        if (!def) {
+            this.toastActive = null;
+            return;
+        }
+        const W = 320;
+        const H = 48;
+        const restX = CONFIG.ARENA_WIDTH - 16 - W;
+        const outX = CONFIG.ARENA_WIDTH + 8;
+        const y = 176;               // under the timer, rank meter and shard counter
+        const bg = this.add.rectangle(0, 0, W, H, 0x111a2e, 0.92).setOrigin(0);
+        const stripe = this.add.rectangle(0, 0, 4, H, 0x22e0ff).setOrigin(0);
+        const text = this.add
+            .text(16, H / 2, `ACHIEVEMENT UNLOCKED: ${def.title}`, { ...MONO, fontSize: '14px', color: '#ffffff' })
+            .setOrigin(0, 0.5);
+        const toast = this.add.container(outX, y, [bg, stripe, text]).setScrollFactor(0).setDepth(1000);
+        this.toastActive = { def, toast };
+        this.toastLog.push(def.title);
+
+        this.tweens.chain({
+            targets: toast,
+            tweens: [
+                { x: restX, duration: 200, ease: 'Quad.easeOut' },
+                { x: outX, duration: 200, ease: 'Quad.easeIn', delay: 2600 },
+            ],
+            onComplete: () => {
+                toast.destroy();
+                if (!this.toastActive || this.toastActive.toast !== toast) return;
+                if (this.toastQueue.length === 0) {
+                    this.toastActive = null;
+                    return;
+                }
+                this.toastActive = { def: null, toast: null, waiting: true };
+                this.time.delayedCall(TOAST_GAP_MS, () => this.showNextToast());
+            },
+        });
+    }
+
+    // =====================================================================
     // End cards
     // =====================================================================
 
@@ -1017,6 +1092,14 @@ export class UIScene extends Phaser.Scene {
     }
 
     showVictory(stats) {
+        if (stats.trueEnding) {
+            this.renderEndCard('TRUE ENDING', '#66e0ff', stats, {
+                subtitle: 'The tape stops. Forty-two was the last.',
+                prompt: 'Press R to begin again  ·  spend Shards',
+            });
+            this.trueEndingShown = true;
+            return;
+        }
         this.renderEndCard('STAGE CLEAR', '#66ffaa', stats, {
             subtitle: 'Vance will run it again tomorrow.',
             prompt: 'Press R to Restart  ·  spend Shards',

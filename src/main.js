@@ -3,6 +3,10 @@ import { CONFIG } from './config.js';
 import { MenuScene } from './scenes/menu.js';
 import { GameScene } from './scenes/game.js';
 import { UIScene } from './scenes/ui.js';
+import { migrateSave } from './save.js';
+
+// Save schema v1 -> v2 before anything reads the save (idempotent, never throws).
+migrateSave();
 
 window.__NEON = new Phaser.Game({
     type: Phaser.AUTO,
