@@ -148,6 +148,13 @@ else
     fail "p1-phase-i-vance" "no VanceBoss class in src/enemy.js (Phase I missing)"
 fi
 
+# Phase J hooks into Dr. Vance's defeat through this event.
+if grep -q "boss:defeated" src/scenes/game.js 2>/dev/null && grep -q "kind === 'vance'" src/scenes/game.js 2>/dev/null; then
+    ok "p1-phase-i-hook" "'boss:defeated' is dispatched when Dr. Vance falls"
+else
+    fail "p1-phase-i-hook" "no 'boss:defeated' dispatch for Dr. Vance in src/scenes/game.js"
+fi
+
 # ----- P1c: save schema still v1 ----------------------------------------------
 if grep -rqE "schemaVersion[\"']?[[:space:]]*[:=][[:space:]]*2|SAVE_SCHEMA_VERSION[[:space:]]*[:=][[:space:]]*2" src/ 2>/dev/null; then
     fail "p1c-schema-v1" "save schema is already v2"
