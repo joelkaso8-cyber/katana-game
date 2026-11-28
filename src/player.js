@@ -50,7 +50,11 @@ export class Player {
         this.slashCooldownTimer = 0;
         this.slashHits = new Set();
         this.prevJ = false;
-        this.prevLeftClick = false;
+        // A button already held when the run starts (the click that started it from
+        // the menu) must be released before it can slash.
+        const ptr = scene.input.activePointer;
+        this.prevLeftClick = !!(ptr && ptr.leftButtonDown && ptr.leftButtonDown());
+        this.attackLockUntil = 0; // performance.now() deadline, see lockAttack()
 
         this.lastMouseX = -1;
         this.lastMouseY = -1;
@@ -83,6 +87,15 @@ export class Player {
         this.weaponCooldownMult = weapon.cooldown;
         this.weaponSpeedMult = weapon.moveSpeed;
         this.slashTint = weapon.tint;
+    }
+
+    /** Ignores slash input until `until` (a performance.now() time). */
+    lockAttack(until) {
+        this.attackLockUntil = Math.max(this.attackLockUntil, until);
+    }
+
+    attackLocked() {
+        return performance.now() < this.attackLockUntil;
     }
 
     isInvincible() {
@@ -278,6 +291,7 @@ export class Player {
 
         if (
             slashPressed &&
+            !this.attackLocked() &&
             this.slashCooldownTimer <= 0 &&
             this.slashState === 'idle' &&
             !this.timeController.isInHitstop()

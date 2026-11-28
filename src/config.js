@@ -374,6 +374,7 @@ export const CONFIG = {
 
     // UI
     UI_FONT: '"Courier New", monospace',
+    ARMORY_CLOSE_LOCK_MS: 150,   // menu clicks and slash input ignored this long after the Armory closes
 
     // Dialogue
     DIALOGUE: {

@@ -56,6 +56,7 @@ export class MenuScene extends Phaser.Scene {
     create() {
         this.starting = false;
         this.armory = null;
+        this.pointerLockUntil = 0;
         if (isAutomatedBrowser()) {
             this.startMission();
             return;
@@ -92,7 +93,7 @@ export class MenuScene extends Phaser.Scene {
             .setOrigin(0.5);
         this.startBtn.on('pointerover', () => this.startBtn.setFillStyle(0x1a2230));
         this.startBtn.on('pointerout', () => this.startBtn.setFillStyle(0x11151d));
-        this.startBtn.on('pointerdown', (p) => { if (!p.rightButtonDown()) this.startMission(); });
+        this.startBtn.on('pointerdown', (p) => { if (!p.rightButtonDown() && !this.pointerLocked()) this.startMission(); });
 
         // Armory button: opens the weapon panel.
         const armoryY = startY + 60;
@@ -105,7 +106,7 @@ export class MenuScene extends Phaser.Scene {
             .setOrigin(0.5);
         this.armoryBtn.on('pointerover', () => this.armoryBtn.setFillStyle(0x1a2230));
         this.armoryBtn.on('pointerout', () => this.armoryBtn.setFillStyle(0x11151d));
-        this.armoryBtn.on('pointerdown', (p) => { if (!p.rightButtonDown()) this.openArmory(); });
+        this.armoryBtn.on('pointerdown', (p) => { if (!p.rightButtonDown() && !this.pointerLocked()) this.openArmory(); });
 
         this.message = this.add
             .text(CX, armoryY + 42, '', { ...MONO, fontSize: '14px', color: '#ff6677' })
@@ -142,7 +143,7 @@ export class MenuScene extends Phaser.Scene {
         const label = this.add.text(bx, by, '', { ...MONO, fontSize: '15px', fontStyle: 'bold' }).setOrigin(0.5);
         btn.on('pointerover', () => btn.setStrokeStyle(1, 0xffdd66));
         btn.on('pointerout', () => btn.setStrokeStyle(1, 0x3b4456));
-        btn.on('pointerdown', (p) => { if (!p.rightButtonDown()) this.buy(i); });
+        btn.on('pointerdown', (p) => { if (!p.rightButtonDown() && !this.pointerLocked()) this.buy(i); });
 
         return { upgrade, detail, pips, btn, label };
     }
@@ -231,11 +232,15 @@ export class MenuScene extends Phaser.Scene {
         const c = this.add.container(0, 0).setDepth(100);
         const cy = CONFIG.ARENA_HEIGHT / 2;
 
-        // Full-screen dim: a click on it (outside the panel) closes the Armory.
+        // Full-screen dim: a click on it (outside the panel) closes the Armory. The
+        // click stops here, so it can't fall through to a button, the scene or a slash.
         const dim = this.add
             .rectangle(CX, cy, CONFIG.ARENA_WIDTH, CONFIG.ARENA_HEIGHT, 0x05070b, 0.8)
             .setInteractive();
-        dim.on('pointerdown', () => this.closeArmory());
+        dim.on('pointerdown', (_p, _x, _y, event) => {
+            if (event && event.stopPropagation) event.stopPropagation();
+            this.closeArmory();
+        });
         // The panel itself swallows clicks so they don't reach the dim.
         const panel = this.add
             .rectangle(CX, cy, ARMORY_W, ARMORY_H, 0x0a0c11, 0.97)
@@ -353,12 +358,21 @@ export class MenuScene extends Phaser.Scene {
         else if (event.keyCode === K.M) audio.toggleMute();
     }
 
+    /** True for ARMORY_CLOSE_LOCK_MS after the Armory closes: clicks on the menu are ignored. */
+    pointerLocked() {
+        return performance.now() < this.pointerLockUntil;
+    }
+
     closeArmory() {
         const a = this.armory;
         if (!a) return;
         this.armory = null;
         this.tweens.killTweensOf(a.container);
         a.container.destroy(); // also removes every card's pointer listeners
+        // Attack-input lockout: the closing click (or a held button) must not reach
+        // the next run as a sword slash. GameScene hands this deadline to the Player.
+        this.pointerLockUntil = performance.now() + CONFIG.ARMORY_CLOSE_LOCK_MS;
+        this.registry.set('attackLockUntil', this.pointerLockUntil);
     }
 
     // scene.start() shuts this scene down (cleanup below runs on 'shutdown').

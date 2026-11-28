@@ -149,6 +149,10 @@ export class GameScene extends Phaser.Scene {
         // The sprite shows facing itself, so the white facing pip is no longer needed.
         this.player.facingIndicator.setVisible(false);
         this.player.setWeapon(this.weapon);
+        // Armory closed moments ago (menu.js): keep its click from turning into a slash.
+        const lockUntil = this.registry.get('attackLockUntil');
+        if (typeof lockUntil === 'number' && lockUntil > performance.now()) this.player.lockAttack(lockUntil);
+        this.registry.remove('attackLockUntil');
         this.player.skin = new CharacterSkin(this, this.player, 'player');
         this.skins.push(this.player.skin);
         this.physics.add.collider(this.player.sprite, this.solidPlatforms);
