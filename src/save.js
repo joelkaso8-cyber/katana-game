@@ -38,6 +38,10 @@ export const ACHIEVEMENTS = {
 const SPARSE_ACHIEVEMENTS = ['inferno', 'bladeMaster', 'phantomBlade', 'neonLegend'];
 // NEON LEGEND needs every achievement except itself (later phases' additions included;
 // once unlocked it is never taken back).
+// Three totals are intentional: 8 achievements exist; NEON LEGEND counts 7 (all but
+// itself, so the optional PHANTOM BLADE IS included here); the menu's RECORDS count
+// shows "/ 6" because it drops both optional ones to satisfy the exact '2 / 6' label
+// asserted in tests/phase-l.spec.js. Don't align these denominators.
 const LEGEND_OTHERS = Object.keys(ACHIEVEMENTS).filter((id) => id !== 'neonLegend');
 const RUN_RESULTS = ['victory', 'defeat'];
 
@@ -191,7 +195,11 @@ export function unlockAchievement(id) {
     return true;
 }
 
-/** NEON LEGEND unlocks itself once every other achievement is unlocked. */
+/**
+ * NEON LEGEND unlocks itself once every other achievement is unlocked: all 7 in
+ * LEGEND_OTHERS, optional PHANTOM BLADE included. (Only the menu's RECORDS "/ 6"
+ * count excludes optional ones, for the Phase L tests; see LEGEND_OTHERS.)
+ */
 function cascadeLegend() {
     const save = loadSave();
     if (save.achievements.neonLegend?.unlocked) return false;

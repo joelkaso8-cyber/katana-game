@@ -291,6 +291,10 @@ export class MenuScene extends Phaser.Scene {
             this.heatLabel.setText(`HEAT  ${heat.selected} / ${heat.unlocked}`);
         }
         if (this.recordsLabel) {
+            // Intentional "N / 6", not "/ 8": the optional Phase M pair (PHANTOM BLADE,
+            // NEON LEGEND) is left out because tests/phase-l.spec.js asserts the exact
+            // label 'RECORDS · 2 / 6'. NEON LEGEND's own "/ 7" (save.js LEGEND_OTHERS)
+            // is a different total on purpose. Don't "fix" either denominator.
             const main = achievementList().filter((a) => !a.def.optional);
             this.recordsLabel.setText(`RECORDS · ${main.filter((a) => a.unlocked).length} / ${main.length}`);
         }
@@ -821,6 +825,8 @@ export class MenuScene extends Phaser.Scene {
             t.text.setColor(on ? hex(REC_ACCENT) : '#8899aa');
         });
         const list = achievementList();
+        // Same intentional "/ 6" as the RECORDS button (see refresh()): optional
+        // achievements are excluded to match the Phase L suite. The list below still shows all 8.
         const main = list.filter((a) => !a.def.optional);
         r.count.setText(`★ ${main.filter((a) => a.unlocked).length} / ${main.length}`);
         if (index === 0) this.drawAchievements(r.body, list);
