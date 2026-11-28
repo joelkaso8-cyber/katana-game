@@ -100,14 +100,18 @@ export class UIScene extends Phaser.Scene {
         this.lastRecordKey = null;
         this.refreshRecordHUD();
 
-        this.add
+        // Dark strip so the hint stays readable over the steel floor tiles.
+        const hintBg = this.add
+            .rectangle(CONFIG.ARENA_WIDTH / 2, CONFIG.ARENA_HEIGHT - 19, 10, 22, 0x0d0f14, 0.8);
+        const hint = this.add
             .text(
                 CONFIG.ARENA_WIDTH / 2,
                 CONFIG.ARENA_HEIGHT - 12,
                 'A/D Move  ·  SPACE Jump/Wall-Jump  ·  S Drop  ·  SHIFT/RMB Dash  ·  J/LMB Slash/Parry  ·  E Slow-Mo  ·  R Restart',
-                { ...MONO, fontSize: '12px', color: '#556070' }
+                { ...MONO, fontSize: '12px', color: '#7a8496' }
             )
             .setOrigin(0.5, 1);
+        hintBg.setSize(hint.width + 28, 22);
 
         // ----- Dialogue -----
         // The scene instance is reused on restart, so reset all dialogue state here.

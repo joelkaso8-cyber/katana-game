@@ -15,6 +15,7 @@ npm run dev        # http://localhost:3000
 index.html              Entry page, loads src/style.css and src/main.js
 vite.config.js          Dev server on port 3000 (strict), build to dist/ (es2020)
 playwright.config.js    Test runner: starts `npm run dev`, Chromium project
+public/                 player.png, enemy.png, platform.png (served at the site root)
 src/
   main.js               Phaser.Game config (1280x720, Arcade physics, FIT scaling)
   style.css             Page and canvas layout
@@ -25,6 +26,7 @@ src/
   bullet.js             Gunner bullets and parry deflection
   audio.js              Web Audio sound effects (synthesised, no files)
   vfx.js                Slash arcs, sparks, bursts, dust, slow-mo overlay
+  sprites.js            Pixel-art skins over the physics hitboxes (2x scale, nearest filtering)
   story.js              Speakers and all dialogue scripts (intro, radio comms, outro)
   dialogue.js           DialogueRunner: plays scripts, pauses the world, handles choices
   scenes/
@@ -80,3 +82,7 @@ Subject Zero, an assassin dosed on the time-slowing drug Chronos, is sent by han
 **Controls in dialogue.** SPACE, Enter or click finishes the line, then continues. 1 / 2 (or clicking a button) picks an answer.
 
 **TAB skip on replays.** The first intro can't be skipped. After that (`neon_katana_intro_seen` in localStorage), TAB skips the intro on every restart. The radio comms can always be skipped with TAB; the outro can't.
+
+## Credits
+
+Character and tile art from the "Neon Sovereign" free sidescroller kit, assets by SiriusForge. Licensed for use in games, including commercial ones; the raw image files may not be redistributed on their own.

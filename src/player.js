@@ -1,5 +1,6 @@
 import { CONFIG } from './config.js';
 import { audio } from './audio.js';
+import { makePlayerGhost } from './sprites.js';
 
 export class Player {
     constructor(scene, x, y, timeController, vfx) {
@@ -264,13 +265,16 @@ export class Player {
     }
 
     spawnAfterimage() {
-        const img = this.scene.add.rectangle(
-            this.sprite.x,
-            this.sprite.y,
-            CONFIG.PLAYER_WIDTH,
-            CONFIG.PLAYER_HEIGHT,
-            CONFIG.PLAYER_COLOR
-        );
+        // Sprite silhouette when the art is loaded, plain block otherwise.
+        const img = this.scene.textures.exists('player')
+            ? makePlayerGhost(this.scene, this.sprite, this.facing)
+            : this.scene.add.rectangle(
+                this.sprite.x,
+                this.sprite.y,
+                CONFIG.PLAYER_WIDTH,
+                CONFIG.PLAYER_HEIGHT,
+                CONFIG.PLAYER_COLOR
+            );
         img.setDepth(5);
         img.alpha = CONFIG.AFTERIMAGE_ALPHA;
         this.afterimages.push({

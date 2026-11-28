@@ -6,6 +6,7 @@ import { TimeController } from '../timeController.js';
 import { VFXManager } from '../vfx.js';
 import { audio } from '../audio.js';
 import { DialogueRunner, INTRO_DIALOGUE, WAVE_COMMS, OUTRO_TWIST } from '../dialogue.js';
+import { preloadSprites, skinPlatform, CharacterSkin } from '../sprites.js';
 
 function rectsOverlap(a, b) {
     return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
@@ -16,9 +17,15 @@ export class GameScene extends Phaser.Scene {
         super({ key: 'Game' });
     }
 
+    preload() {
+        // Already-loaded keys are skipped, so restarts don't reload anything.
+        preloadSprites(this);
+    }
+
     create() {
         if (this.physics.world.isPaused) this.physics.world.resume();
         audio.stopSlowmoHum();
+        this.skins = [];
 
         this.cameras.main.setBackgroundColor(CONFIG.BG_COLOR);
         this.physics.world.setBounds(0, 0, CONFIG.ARENA_WIDTH, CONFIG.ARENA_HEIGHT);
@@ -57,6 +64,7 @@ export class GameScene extends Phaser.Scene {
         );
         this.physics.add.existing(ground, true);
         this.solidPlatforms.add(ground);
+        skinPlatform(this, ground);
 
         const wallLeft = this.add.rectangle(
             12,
@@ -92,6 +100,7 @@ export class GameScene extends Phaser.Scene {
             this.physics.add.existing(rect, true);
             rect.body.checkCollision.down = false;
             this.oneWayPlatforms.add(rect);
+            skinPlatform(this, rect);
         }
 
         this.timeController = new TimeController(this);
@@ -105,6 +114,9 @@ export class GameScene extends Phaser.Scene {
             this.timeController,
             this.vfx
         );
+        // The sprite shows facing itself, so the white facing pip is no longer needed.
+        this.player.facingIndicator.setVisible(false);
+        this.skins.push(new CharacterSkin(this, this.player, 'player'));
         this.physics.add.collider(this.player.sprite, this.solidPlatforms);
         this.physics.add.collider(
             this.player.sprite,
@@ -140,11 +152,19 @@ export class GameScene extends Phaser.Scene {
             this.playIntro().then(() => this.spawnWave(0));
         });
 
+        // Skins follow hitboxes after Arcade's own post-update, so they never lag a frame.
+        this.events.on('postupdate', this.syncSkins, this);
+
         this.input.keyboard.on('keydown-R', this.handleRestart, this);
         this.events.once('shutdown', () => {
             this.input.keyboard.off('keydown-R', this.handleRestart, this);
+            this.events.off('postupdate', this.syncSkins, this);
             this.dialogueRunner.destroy();
         });
+    }
+
+    syncSkins(time) {
+        for (const skin of this.skins) skin.sync(time);
     }
 
     handleRestart() {
@@ -254,6 +274,10 @@ export class GameScene extends Phaser.Scene {
         this.enemies = this.enemies.filter((e) => {
             if (e.dead) {
                 e.cleanup();
+                if (e.skin) {
+                    e.skin.destroy();
+                    this.skins = this.skins.filter((s) => s !== e.skin);
+                }
                 return false;
             }
             return true;
@@ -417,6 +441,11 @@ export class GameScene extends Phaser.Scene {
 
                 this.physics.add.collider(enemy.sprite, this.solidPlatforms);
                 this.physics.add.collider(enemy.sprite, this.oneWayPlatforms);
+                // One trooper sprite for both types; gunners get a violet tint to tell them apart.
+                enemy.skin = new CharacterSkin(this, enemy, 'enemy', {
+                    baseTint: type === 'gunner' ? 0xc9a0ff : null,
+                });
+                this.skins.push(enemy.skin);
                 this.enemies.push(enemy);
 
                 pending--;
