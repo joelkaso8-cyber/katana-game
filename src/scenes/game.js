@@ -15,6 +15,7 @@ import {
     getFlags, setVanceHitless,
 } from '../save.js';
 import { heatModifiers } from '../heat.js';
+import { touchControlsEnabled } from '../touch.js';
 import { Arena } from '../arena.js';
 import { Props } from '../props.js';
 import {
@@ -163,6 +164,9 @@ export class GameScene extends Phaser.Scene {
             { maxHp: Math.round(this.stats.maxHp * this.heatMods.playerHpMult) }
         );
         this.player.damageTakenMult = this.heatMods.enemyDamageMult;
+        // Phones and tablets (or ?touch=1): the UI scene draws on-screen buttons.
+        this.touchMode = touchControlsEnabled();
+        this.player.touchMode = this.touchMode;
         // The sprite shows facing itself, so the white facing pip is no longer needed.
         this.player.facingIndicator.setVisible(false);
         this.player.setWeapon(this.weapon);
@@ -187,7 +191,7 @@ export class GameScene extends Phaser.Scene {
             null,
             (playerSprite, platform) => {
                 const downHeld =
-                    this.player.keys.S.isDown || this.player.keys.DOWN.isDown;
+                    this.player.keys.S.isDown || this.player.keys.DOWN.isDown || this.player.touch.down;
                 if (downHeld && playerSprite.body.bottom <= platform.body.top + 6) {
                     return false;
                 }
@@ -353,7 +357,7 @@ export class GameScene extends Phaser.Scene {
     update(time, delta) {
         const paused = this.isRunPaused();
         this.timeController.update(
-            paused ? false : this.player.keys.E.isDown,
+            paused ? false : this.player.keys.E.isDown || this.player.touch.slowmo,
             delta,
             paused || this.gameOver || this.victory
         );

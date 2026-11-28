@@ -2,6 +2,7 @@ import { CONFIG } from './config.js';
 import { audio } from './audio.js';
 import { makePlayerGhost } from './sprites.js';
 import { createSkillState } from './skills.js';
+import { emptyTouchState } from './touch.js';
 
 export class Player {
     constructor(scene, x, y, timeController, vfx, { maxHp = CONFIG.PLAYER_MAX_HP } = {}) {
@@ -76,6 +77,11 @@ export class Player {
         this.weaponSpeedMult = 1;
         this.slashTint = null;
 
+        // On-screen buttons (touch.js). In touch mode mouse-style pointer input is
+        // ignored, so a finger on a button never also slashes, dashes or turns the hero.
+        this.touch = emptyTouchState();
+        this.touchMode = false;
+
         this.keys = scene.input.keyboard.addKeys(
             'A,D,LEFT,RIGHT,SPACE,W,S,DOWN,SHIFT,E,J'
         );
@@ -142,8 +148,9 @@ export class Player {
         const body = this.sprite.body;
         const pointer = this.scene.input.activePointer;
 
-        const left  = this.keys.A.isDown || this.keys.LEFT.isDown;
-        const right = this.keys.D.isDown || this.keys.RIGHT.isDown;
+        const t = this.touch;
+        const left  = this.keys.A.isDown || this.keys.LEFT.isDown || t.left;
+        const right = this.keys.D.isDown || this.keys.RIGHT.isDown || t.right;
         const onGround = body.blocked.down || body.touching.down;
 
         if (onGround && !this.wasOnGround) {
@@ -173,7 +180,7 @@ export class Player {
 
             const mouseMoved =
                 pointer.x !== this.lastMouseX || pointer.y !== this.lastMouseY;
-            if (mouseMoved && !left && !right) {
+            if (mouseMoved && !left && !right && !this.touchMode) {
                 // The camera scrolls, so map the pointer through it every time.
                 const world = this.scene.cameras.main.getWorldPoint(pointer.x, pointer.y);
                 this.facing = world.x >= this.sprite.x ? 1 : -1;
@@ -189,7 +196,7 @@ export class Player {
             this.coyoteTimer -= delta;
         }
 
-        const spaceDown = this.keys.SPACE.isDown;
+        const spaceDown = this.keys.SPACE.isDown || t.jump;
         const wDown = this.keys.W.isDown;
         const jumpPressed = (spaceDown && !this.prevSpace) || (wDown && !this.prevW);
         if (jumpPressed) this.jumpBufferTimer = CONFIG.JUMP_BUFFER;
@@ -227,8 +234,8 @@ export class Player {
 
         if (this.dashCooldownTimer > 0) this.dashCooldownTimer -= delta;
 
-        const shiftDown = this.keys.SHIFT.isDown;
-        const rightClick = pointer.rightButtonDown();
+        const shiftDown = this.keys.SHIFT.isDown || t.dash;
+        const rightClick = !this.touchMode && pointer.rightButtonDown();
         const dashPressed =
             (shiftDown && !this.prevShift) || (rightClick && !this.prevRightClick);
         this.prevShift = shiftDown;
@@ -285,8 +292,8 @@ export class Player {
 
         if (this.slashCooldownTimer > 0) this.slashCooldownTimer -= delta;
 
-        const jDown = this.keys.J.isDown;
-        const leftClick = pointer.leftButtonDown();
+        const jDown = this.keys.J.isDown || t.slash;
+        const leftClick = !this.touchMode && pointer.leftButtonDown();
         const slashPressed = (jDown && !this.prevJ) || (leftClick && !this.prevLeftClick);
         this.prevJ = jDown;
         this.prevLeftClick = leftClick;

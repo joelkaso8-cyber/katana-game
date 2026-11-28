@@ -1,6 +1,6 @@
 # Neon Katana
 
-A fast 2D action arena game built with Phaser 3.90 and Vite. Fight through 30 waves across a scrolling 2400 px arena with a katana, slow-mo and parries: six stages, six boss fights ending with Dr. Vance, loot, roguelite perks, a style rank, Heat 0-5 difficulty, weapon Mastery, a Run Archive, eight achievements, an in-menu Guide and a True Ending.
+A fast 2D action arena game built with Phaser 3.90 and Vite. Fight through 30 waves across a scrolling 2400 px arena with a katana, slow-mo and parries: six stages, six boss fights ending with Dr. Vance, loot, roguelite perks, a style rank, Heat 0-5 difficulty, weapon Mastery, a Run Archive, eight achievements, an in-menu Guide, touch controls for phones and a True Ending.
 
 ## Run it
 
@@ -30,6 +30,7 @@ src/
   save.js               Save schema v2: v1 -> v2 migration, achievements, True Ending, Heat state, Run Archive, Mastery
   heat.js               Heat 0-5: clampHeat() and the stacked heatModifiers()
   debug.js              ?debug=1 only: window.__test__ hooks for tests (inert otherwise)
+  touch.js              On-screen touch buttons for phones (multi-touch), touch detection, fullscreen landscape
   timeController.js     Slow-mo, energy, player boost blending, hit-stop
   player.js             Movement, jump, wall-jump, dash, slash, damage
   enemy.js              Rusher, Gunner, Drone, Turret, the hovering bosses, the Chronos Phantom, Dr. Vance (VanceBoss), applyElite()
@@ -57,6 +58,7 @@ tests/
   phase-k.spec.js       Heat save fields, stacked modifiers, Heat unlock and shard bonus, Heat panel guard
   phase-l.spec.js       Run Archive, career, Mastery, INFERNO / BLADE MASTER, Records panel guard
   phase-m.spec.js       PHANTOM BLADE, the NEON LEGEND cascade, Guide panel and modal switching (uses ?debug=1)
+  phase-n.spec.js       Touch controls: desktop stays keyboard-only, two-finger move + jump, SLOW hold, SLASH / DASH taps, SKIP, CONTINUE
 ```
 
 ## Controls
@@ -107,11 +109,18 @@ tests/
 - **Test hooks.** `?debug=1` installs `window.__test__ = { setWave, damagePlayer, spawnVance, forceUnlock, resetSave }`; without the parameter nothing is installed.
 - **Polish.** Shard pickups no longer spawn within 120 px of the player (one under your feet was collected before it was ever seen).
 
+## Phase N: playing on a phone
+
+- **Touch controls (`touch.js`).** On a touch-first device (coarse pointer), or anywhere with `?touch=1` (`?touch=0` turns them off), the run shows on-screen buttons drawn with Phaser shapes: ◀ ▶ and ▼ (drop through) on the left, JUMP, SLASH, DASH and SLOW (hold for slow-mo) on the right. Up to four fingers at once (`input.activePointers: 4`), so you can run, jump and slash together; a finger can slide from one button to the next, and taps shorter than a frame are still caught. The buttons hide during dialogue, cards and end cards. In touch mode the Player ignores mouse-style pointer input, so pressing a button never also slashes or turns the hero. The desktop game is unchanged.
+- **Taps for the keyboard-only bits.** SKIP ▸▸ above the dialogue box (TAB on a keyboard) and TAP TO CONTINUE on the end card (R on a keyboard; it ignores taps for the first 0.5 s). Dialogue lines, choices, skill and perk cards and every menu panel already took taps.
+- **Phone menu.** A touch hint replaces the keyboard one, a "turn your phone sideways" banner shows while the screen is upright, and the first tap asks the browser for fullscreen + landscape (silently skipped where that isn't supported).
+- **Play over Wi-Fi.** `npm run dev -- --host`, then open `http://<PC's LAN IP>:3000/` on a phone on the same Wi-Fi (not mobile data). If it times out, set the Wi-Fi network to Private in Windows or allow Node.js through the firewall.
+
 ## Verify
 
 ```bash
 npm run build      # production build to dist/
-npm test           # 64 Playwright tests (starts the dev server itself; stop any old dev server first)
+npm test           # 67 Playwright tests (starts the dev server itself; stop any old dev server first)
 npm run preview    # serve the built dist/ folder
 ```
 

@@ -10,6 +10,7 @@ import {
     getHeatState, setSelectedHeat, achievementList, getArchive, getCareer, getMastery,
 } from '../save.js';
 import { heatModifiers } from '../heat.js';
+import { touchControlsEnabled, touchDeviceDetected, requestLandscapeFullscreen } from '../touch.js';
 
 const MONO = { fontFamily: CONFIG.UI_FONT };
 
@@ -235,11 +236,29 @@ export class MenuScene extends Phaser.Scene {
         this.message = this.add
             .text(CX, armoryY + 42, '', { ...MONO, fontSize: '14px', color: '#ff6677' })
             .setOrigin(0.5);
+        const touch = touchControlsEnabled();
         this.add
-            .text(CX, CONFIG.ARENA_HEIGHT - 28, '1 / 2 / 3 or BUY to upgrade  ·  H heat  ·  A armory  ·  T records  ·  I guide  ·  M sound  ·  SPACE start', {
+            .text(CX, CONFIG.ARENA_HEIGHT - 28, touch
+                ? 'Tap a button  ·  in a run: ◀ ▶ move, JUMP, SLASH, DASH, SLOW (hold)  ·  tap START MISSION'
+                : '1 / 2 / 3 or BUY to upgrade  ·  H heat  ·  A armory  ·  T records  ·  I guide  ·  M sound  ·  SPACE start', {
                 ...MONO, fontSize: '13px', color: '#7a8496',
             })
             .setOrigin(0.5);
+
+        // Phones: ask for landscape while held upright, and go fullscreen + landscape on
+        // the first tap (browsers only allow that from a tap's pointerup).
+        this.rotateHint = null;
+        if (touch) {
+            this.rotateHint = this.add
+                .text(CX, 48, '↻  Turn your phone sideways for the best view', {
+                    ...MONO, fontSize: '18px', fontStyle: 'bold', color: '#ffdd66',
+                    backgroundColor: '#0a0c11', padding: { x: 14, y: 8 },
+                })
+                .setOrigin(0.5)
+                .setDepth(150)
+                .setVisible(false);
+            if (touchDeviceDetected() && !isAutomatedBrowser()) this.input.once('pointerup', requestLandscapeFullscreen);
+        }
 
         this.input.keyboard.on('keydown', this.onKey, this);
         this.input.on('pointerdown', this.unlockAudio, this);
@@ -372,6 +391,12 @@ export class MenuScene extends Phaser.Scene {
             const muted = audio.toggleMute();
             this.message.setColor('#8899aa').setText(muted ? 'Sound off (M).' : 'Sound on (M).');
         } else if (event.keyCode === K.SPACE || event.keyCode === K.ENTER) this.startMission();
+    }
+
+    /** Touch only: show the "turn sideways" hint while the screen is taller than wide. */
+    update() {
+        if (!this.rotateHint) return;
+        this.rotateHint.setVisible(window.innerHeight > window.innerWidth);
     }
 
     unlockAudio() {

@@ -3,6 +3,7 @@ import { CONFIG } from '../config.js';
 import { audio } from '../audio.js';
 import { PERKS } from '../perks.js';
 import { achievementList } from '../save.js';
+import { TouchControls } from '../touch.js';
 
 // Achievement rows every end card shows (Phase M).
 const END_CARD_ACHIEVEMENTS = ['phantomBlade', 'neonLegend'];
@@ -29,6 +30,7 @@ function formatTime(ms) {
 }
 
 const TOAST_GAP_MS = 1600;
+const END_CARD_ARM_MS = 500; // touch CONTINUE ignores taps this long after the end card shows
 
 const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
 
@@ -174,6 +176,20 @@ export class UIScene extends Phaser.Scene {
             .setOrigin(0.5, 1);
         hintBg.setSize(hint.width + 28, 22);
 
+        // ----- Touch controls (phones / ?touch=1) -----
+        // The keyboard hint makes no sense there, and the buttons need the floor strip.
+        this.endCardShown = false;
+        this.touchControls = null;
+        if (this.gameScene && this.gameScene.touchMode) {
+            hint.setVisible(false);
+            hintBg.setVisible(false);
+            this.touchControls = new TouchControls(this, this.gameScene);
+            this.events.once('shutdown', () => {
+                if (this.touchControls) this.touchControls.destroy();
+                this.touchControls = null;
+            });
+        }
+
         // ----- Dialogue -----
         // The scene instance is reused on restart, so reset all dialogue state here.
         this.dialogueVisible = false;
@@ -216,6 +232,7 @@ export class UIScene extends Phaser.Scene {
 
     update() {
         if (!this.player) return;
+        if (this.touchControls) this.touchControls.update();
 
         const hpPct = this.player.hp / this.player.maxHp;
         this.hpFill.scaleX = hpPct;
@@ -1235,12 +1252,31 @@ export class UIScene extends Phaser.Scene {
         });
 
         this.add
-            .text(cx, cy + 222, prompt, {
+            .text(cx, cy + 222, this.touchControls ? 'TAP TO CONTINUE  ·  spend Shards' : prompt, {
                 ...MONO,
                 fontSize: '20px',
                 color: '#ffffff',
             })
             .setOrigin(0.5)
             .setDepth(201);
+        this.endCardShown = true;
+        if (this.touchControls) this.buildContinueButton(cx, cy + 222);
+    }
+
+    /**
+     * Touch only: the end card's CONTINUE button does what R does. It ignores taps for
+     * END_CARD_ARM_MS, so the tap that was mid-fight can't skip the card unseen.
+     */
+    buildContinueButton(x, y) {
+        const armedAt = performance.now() + END_CARD_ARM_MS;
+        this.continueBtn = this.add
+            .rectangle(x, y, 470, 52, 0xffffff, 0.06)
+            .setStrokeStyle(2, 0xffffff, 0.7)
+            .setDepth(202)
+            .setInteractive();
+        this.continueBtn.on('pointerdown', () => {
+            if (performance.now() < armedAt || !this.gameScene) return;
+            this.gameScene.handleRestart();
+        });
     }
 }

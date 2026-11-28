@@ -16,6 +16,8 @@ window.__NEON = new Phaser.Game({
     parent: 'game',
     backgroundColor: CONFIG.BG_COLOR,
     pixelArt: true,
+    // Touch controls need several fingers at once (move + jump + slash).
+    input: { activePointers: 4 },
     physics: {
         default: 'arcade',
         arcade: {
