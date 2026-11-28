@@ -20,7 +20,7 @@ export const INTRO_DIALOGUE = {
         { speaker: 'ZERO',  text: "Loud and clear, doctor." },
         {
             speaker: 'VANCE',
-            text: "Fifteen floors. Three districts, a warden for each. And the Vault Guardian at the top. Before we begin — confirm your condition.",
+            text: "Thirty floors. Six districts, a warden for each. The vault sits halfway up, behind its Guardian. Before we begin — confirm your condition.",
             choices: [
                 { key: '1', label: '"Just give me the target."',        tone: 'cold'     },
                 { key: '2', label: '"The Chronos withdrawal is worse."', tone: 'unstable' },
@@ -93,6 +93,69 @@ export const WAVE_COMMS = {
             { speaker: 'GUARD', text: "He's slowing down. I swear to God, everything is—crawling—" },
             { speaker: 'GUARD', text: "The vault. He's heading for the vault. Someone tell the doctor—" },
             { speaker: 'VANCE', text: "The Vault Guardian is the last thing between you and that door. Send its fire back." },
+        ],
+    },
+    // ----- Phase H: floors 16-29, the climb toward Dr. Vance -----
+    16: {
+        id: 'comms-16', pauseRun: true, skippable: true,
+        lines: [
+            { speaker: 'ZERO',  text: "The vault's open. It's empty, doctor. Just a lift, going up." },
+            { speaker: 'VANCE', text: "...Then go up. The Data Vault. Fifteen more floors. Don't ask me what's at the top." },
+        ],
+    },
+    18: {
+        id: 'comms-18', pauseRun: true, skippable: true,
+        lines: [
+            { speaker: 'GUARD', text: "He's in the archive! Those files are sealed, nobody reads those files—" },
+            { speaker: 'VANCE', text: "Ignore the files, Zero. Whatever is in them is old news." },
+        ],
+    },
+    20: {
+        id: 'comms-20', pauseRun: true, skippable: true,
+        lines: [
+            { speaker: 'VANCE', text: "The Phantom again. Stronger. It learned from the last time." },
+            { speaker: 'ZERO',  text: "It learned from me." },
+        ],
+    },
+    21: {
+        id: 'comms-21', pauseRun: true, skippable: true,
+        lines: [
+            { speaker: 'VANCE', text: "The Chronos Core. This is where the drug is cooked. Breathe through your teeth." },
+            { speaker: 'GUARD', text: "Core's running hot— the clocks in here are going backwards—" },
+        ],
+    },
+    23: {
+        id: 'comms-23', pauseRun: true, skippable: true,
+        lines: [
+            { speaker: 'ZERO',  text: "There are tapes on these walls. All dated. Forty-one of them." },
+            { speaker: 'VANCE', text: "Keep moving." },
+        ],
+    },
+    25: {
+        id: 'comms-25', pauseRun: true, skippable: true,
+        lines: [
+            { speaker: 'GUARD', text: "Warden Prime is online. It's the vault model, rebuilt— God help him." },
+            { speaker: 'VANCE', text: "Same machine, faster trigger. You know the rhythm. Send it back." },
+        ],
+    },
+    26: {
+        id: 'comms-26', pauseRun: true, skippable: true,
+        lines: [
+            { speaker: 'VANCE', text: "You're in my control room now. Every camera, every floor. I've watched you climb from here forty-one times." },
+            { speaker: 'ZERO',  text: "Then you know how this ends." },
+        ],
+    },
+    28: {
+        id: 'comms-28', pauseRun: true, skippable: true,
+        lines: [
+            { speaker: 'VANCE', text: "Stop. Please. If you reach the top, I can't rewind it." },
+        ],
+    },
+    29: {
+        id: 'comms-29', pauseRun: true, skippable: true,
+        lines: [
+            { speaker: 'GUARD', text: "Doctor, he's at the last door. Doctor? ...He's not answering." },
+            { speaker: 'GUARD', text: "He's dosing himself. The whole vial. He's coming down to meet him." },
         ],
     },
 };

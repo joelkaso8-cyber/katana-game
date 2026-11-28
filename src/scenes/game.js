@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { CONFIG, Storage } from '../config.js';
+import { CONFIG, Storage, eliteChanceFor } from '../config.js';
 import { Player } from '../player.js';
 import {
     RusherEnemy, GunnerEnemy, BossEnemy, PhantomEnemy, DroneEnemy, TurretEnemy, applyElite,
@@ -1025,7 +1025,7 @@ export class GameScene extends Phaser.Scene {
 
                 const onShot = (b) => this.bullets.push(b);
                 const enemy = def.create(this, pos.x, pos.y, onShot);
-                const elite = waveIndex >= CONFIG.ELITE_FROM_WAVE_INDEX && Math.random() < CONFIG.ELITE_CHANCE;
+                const elite = Math.random() < eliteChanceFor(waveIndex); // 0 before wave 4, rising from wave 16
                 if (elite) applyElite(enemy);
 
                 // Drones fly through platforms; everything else stands on them.

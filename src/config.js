@@ -1,3 +1,25 @@
+// One-way platform layouts (centre x, centre y, width). Rows sit 120 px apart (a
+// jump reaches 137 px); each ledge overlaps or sits a short hop from one below it,
+// and the outermost top ledges are reached by wall-jump. Stages 4-6 reuse them.
+const LAYOUT_SLUMS = [
+    { x: 320, y: 570, w: 220 }, { x: 960, y: 570, w: 220 }, { x: 640, y: 450, w: 240 },
+    { x: 240, y: 330, w: 180 }, { x: 1040, y: 330, w: 180 }, { x: 1240, y: 450, w: 200 },
+    { x: 1500, y: 570, w: 220 }, { x: 1760, y: 450, w: 240 }, { x: 1620, y: 330, w: 180 },
+    { x: 2080, y: 570, w: 220 }, { x: 2240, y: 330, w: 180 },
+];
+const LAYOUT_FOUNDRY = [
+    { x: 300, y: 570, w: 220 }, { x: 560, y: 450, w: 200 }, { x: 420, y: 330, w: 180 },
+    { x: 900, y: 570, w: 240 }, { x: 1180, y: 450, w: 220 }, { x: 1320, y: 330, w: 180 },
+    { x: 1500, y: 570, w: 220 }, { x: 1780, y: 450, w: 220 }, { x: 1920, y: 330, w: 200 },
+    { x: 2120, y: 570, w: 240 },
+];
+const LAYOUT_SPIRE = [
+    { x: 240, y: 570, w: 200 }, { x: 480, y: 450, w: 200 }, { x: 600, y: 330, w: 180 },
+    { x: 760, y: 570, w: 200 }, { x: 960, y: 450, w: 200 }, { x: 1200, y: 570, w: 240 },
+    { x: 1440, y: 450, w: 200 }, { x: 1320, y: 330, w: 200 }, { x: 1680, y: 570, w: 200 },
+    { x: 1920, y: 450, w: 200 }, { x: 2040, y: 330, w: 200 }, { x: 2160, y: 570, w: 200 },
+];
+
 export const CONFIG = {
     // Viewport (the canvas) and the scrolling world behind it. The camera follows
     // the player across WORLD_WIDTH; the height and ground level are unchanged.
@@ -188,24 +210,46 @@ export const CONFIG = {
     PHANTOM_TELEPORT_OFFSET: 180,
     PHANTOM_TELEPORT_MARGIN: 100, // teleport x stays in [margin, WORLD_WIDTH - margin]
 
-    // Waves: 15 floors in three stages of five, a boss closing each stage.
-    // Only the last boss ends the run. `boss` entries override the BOSS_* defaults.
+    // Waves: 30 floors in six stages of five, a boss closing each stage.
+    // Only the last boss (Dr. Vance, wave 30) ends the run. `boss` entries override
+    // the BOSS_* defaults; `elite` overrides ELITE_CHANCE for that wave (see eliteChanceFor).
     WAVES: [
+        // Stage 1 · Neon Slums
         { rushers: 2, gunners: 0, drones: 0, turrets: 0 },
         { rushers: 2, gunners: 1, drones: 0, turrets: 0 },
         { rushers: 1, gunners: 0, drones: 2, turrets: 0 },
         { rushers: 0, gunners: 1, drones: 0, turrets: 1 },
         { boss: { name: 'SLUM ENFORCER', hp: 20, fireMs: 2000, tint: 0xff8a5a } },
+        // Stage 2 · Cyber Foundry
         { rushers: 3, gunners: 1, drones: 1, turrets: 0 },
         { rushers: 2, gunners: 2, drones: 1, turrets: 0 },
         { rushers: 2, gunners: 0, drones: 2, turrets: 1 },
         { rushers: 2, gunners: 2, drones: 1, turrets: 1 },
         { boss: { kind: 'phantom', name: 'CHRONOS PHANTOM', tint: 0xa066ff } },
+        // Stage 3 · Orbital Spire
         { rushers: 3, gunners: 2, drones: 2, turrets: 0 },
         { rushers: 3, gunners: 2, drones: 1, turrets: 1 },
         { rushers: 2, gunners: 2, drones: 3, turrets: 1 },
         { rushers: 3, gunners: 3, drones: 2, turrets: 2 },
         { boss: { name: 'VAULT GUARDIAN', hp: 40, fireMs: 1400, tint: 0xff5a5a } },
+        // Stage 4 · Data Vault (waves 16-20)
+        { rushers: 3, gunners: 2, drones: 2, turrets: 1, elite: 0.22 },
+        { rushers: 4, gunners: 2, drones: 2, turrets: 1, elite: 0.22 },
+        { rushers: 3, gunners: 3, drones: 3, turrets: 1, elite: 0.24 },
+        { rushers: 4, gunners: 3, drones: 2, turrets: 2, elite: 0.24 },
+        { boss: { kind: 'phantom', name: 'CHRONOS PHANTOM', tint: 0xa066ff } }, // HP scales: 35 x 2
+        // Stage 5 · Chronos Core (waves 21-25)
+        { rushers: 4, gunners: 3, drones: 3, turrets: 1, elite: 0.26 },
+        { rushers: 4, gunners: 3, drones: 3, turrets: 2, elite: 0.27 },
+        { rushers: 5, gunners: 3, drones: 3, turrets: 2, elite: 0.28 },
+        { rushers: 5, gunners: 4, drones: 3, turrets: 2, elite: 0.29 },
+        { boss: { name: 'WARDEN PRIME', hp: 60, fireMs: 1100, tint: 0xff3a6a } },
+        // Stage 6 · Control Room (waves 26-30)
+        { rushers: 5, gunners: 4, drones: 4, turrets: 2, elite: 0.31 },
+        { rushers: 6, gunners: 4, drones: 4, turrets: 2, elite: 0.32 },
+        { rushers: 6, gunners: 4, drones: 4, turrets: 3, elite: 0.33 },
+        { rushers: 6, gunners: 5, drones: 4, turrets: 3, elite: 0.35 },
+        { boss: { kind: 'vance', name: 'DR. VANCE', hp: 80, tint: 0x66e0ff } },
     ],
     // Wave 1 spawns stay inside the first screen (the camera starts at x 0).
     WAVE1_SPAWNS: [
@@ -224,31 +268,13 @@ export const CONFIG = {
         { name: 'NEON SLUMS',    bg: 0x0d0f14, backdropTint: null,     platformTint: null,     fallback: 0x161b26 },
         { name: 'CYBER FOUNDRY', bg: 0x150c09, backdropTint: 0xffa070, platformTint: 0xffb488, fallback: 0x2a140c },
         { name: 'ORBITAL SPIRE', bg: 0x0a0a1a, backdropTint: 0x8f86ff, platformTint: 0xa9a4ff, fallback: 0x14123a },
+        { name: 'DATA VAULT',    bg: 0x07120f, backdropTint: 0x66ffcc, platformTint: 0x8fffdc, fallback: 0x0c2a22 },
+        { name: 'CHRONOS CORE',  bg: 0x140a14, backdropTint: 0xff66d2, platformTint: 0xff99e0, fallback: 0x2a0c26 },
+        { name: 'CONTROL ROOM',  bg: 0x0a1014, backdropTint: 0x66e0ff, platformTint: 0x99ecff, fallback: 0x0c2030 },
     ],
     WAVES_PER_THEME: 5,
-    // One-way platform layouts (centre x, centre y, width), one per theme. Rows sit
-    // 120 px apart (a jump reaches 137 px); each ledge overlaps or sits a short hop
-    // from one below it, and the outermost top ledges are reached by wall-jump.
-    PLATFORM_LAYOUTS: [
-        [
-            { x: 320, y: 570, w: 220 }, { x: 960, y: 570, w: 220 }, { x: 640, y: 450, w: 240 },
-            { x: 240, y: 330, w: 180 }, { x: 1040, y: 330, w: 180 }, { x: 1240, y: 450, w: 200 },
-            { x: 1500, y: 570, w: 220 }, { x: 1760, y: 450, w: 240 }, { x: 1620, y: 330, w: 180 },
-            { x: 2080, y: 570, w: 220 }, { x: 2240, y: 330, w: 180 },
-        ],
-        [
-            { x: 300, y: 570, w: 220 }, { x: 560, y: 450, w: 200 }, { x: 420, y: 330, w: 180 },
-            { x: 900, y: 570, w: 240 }, { x: 1180, y: 450, w: 220 }, { x: 1320, y: 330, w: 180 },
-            { x: 1500, y: 570, w: 220 }, { x: 1780, y: 450, w: 220 }, { x: 1920, y: 330, w: 200 },
-            { x: 2120, y: 570, w: 240 },
-        ],
-        [
-            { x: 240, y: 570, w: 200 }, { x: 480, y: 450, w: 200 }, { x: 600, y: 330, w: 180 },
-            { x: 760, y: 570, w: 200 }, { x: 960, y: 450, w: 200 }, { x: 1200, y: 570, w: 240 },
-            { x: 1440, y: 450, w: 200 }, { x: 1320, y: 330, w: 200 }, { x: 1680, y: 570, w: 200 },
-            { x: 1920, y: 450, w: 200 }, { x: 2040, y: 330, w: 200 }, { x: 2160, y: 570, w: 200 },
-        ],
-    ],
+    // One layout per theme (see the LAYOUT_* constants above CONFIG).
+    PLATFORM_LAYOUTS: [LAYOUT_SLUMS, LAYOUT_FOUNDRY, LAYOUT_SPIRE, LAYOUT_FOUNDRY, LAYOUT_SPIRE, LAYOUT_SLUMS],
     PLATFORM_HEIGHT: 18,
 
     // Loot and hazards, respawned at the start of every wave.
@@ -326,9 +352,11 @@ export const CONFIG = {
     RADAR_ENEMY_COLOR: 0xff3344,
     RADAR_CHEST_COLOR: 0xffd966,
 
-    // Elite enemies (wave 4+, never bosses)
+    // Elite enemies (wave 4+, never bosses). Waves 16+ raise the chance per wave
+    // through their own `elite` field (eliteChanceFor), capped at ELITE_CHANCE_MAX.
     ELITE_FROM_WAVE_INDEX: 3,
     ELITE_CHANCE: 0.18,
+    ELITE_CHANCE_MAX: 0.5,
     ELITE_SCALE: 1.25,
     ELITE_HP_MULT: 2,
     ELITE_SPEED_MULT: 1.25,
@@ -408,6 +436,14 @@ export const CONFIG = {
     UPGRADE_DAMAGE_PER_LEVEL: 1,
     UPGRADE_SLOWMO_PER_LEVEL: 0.2,
 };
+
+/** Chance that a normal enemy in wave `waveIndex` (0-based) spawns as an Elite. */
+export function eliteChanceFor(waveIndex) {
+    if (waveIndex < CONFIG.ELITE_FROM_WAVE_INDEX) return 0;
+    const wave = CONFIG.WAVES[waveIndex];
+    const chance = wave && typeof wave.elite === 'number' ? wave.elite : CONFIG.ELITE_CHANCE;
+    return Math.min(CONFIG.ELITE_CHANCE_MAX, Math.max(0, chance));
+}
 
 export const Storage = {
     getNumber(key) {
