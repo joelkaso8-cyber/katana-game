@@ -1,36 +1,170 @@
 import { CONFIG } from './config.js';
 
+// All effects are plain shapes animated by tweens: no particle textures, emitters
+// or post-FX pipelines, so they work the same in WebGL, Canvas and headless tests.
+// Tweens follow tweens.timeScale, which TimeController slows in slow-mo and stops
+// during hit-stop, so every burst also freezes on impact frames.
+
+const SLASH_COLORS = [0xffffff, 0x00ffff];
+const PARRY_COLORS = [0xffdd00, 0xff6600];
+const SLOWMO_TINT = 0x00ffff;
+const SLOWMO_TINT_ALPHA = 0.1;
+const SLOWMO_FADE_MS = 180;
+const OVERLAY_BLEED = 32; // extra size so camera shake never reveals an edge
+
+const pick = (list) => list[Math.floor(Math.random() * list.length)];
+const rand = (min, max) => min + Math.random() * (max - min);
+
 export class VFXManager {
     constructor(scene) {
         this.scene = scene;
-        this.vignette = null;
+        this.slowmoTint = null;
         this.scanlines = null;
     }
 
     createOverlay() {
-        this.vignette = this.scene.add.rectangle(
-            CONFIG.ARENA_WIDTH / 2,
-            CONFIG.ARENA_HEIGHT / 2,
-            CONFIG.ARENA_WIDTH,
-            CONFIG.ARENA_HEIGHT,
-            0x001c3d,
-            0.2
-        );
-        this.vignette.setDepth(90);
-        this.vignette.setVisible(false);
+        // Camera-fixed cyan wash for slow-mo. Starts invisible.
+        this.slowmoTint = this.scene.add
+            .rectangle(
+                CONFIG.ARENA_WIDTH / 2,
+                CONFIG.ARENA_HEIGHT / 2,
+                CONFIG.ARENA_WIDTH + OVERLAY_BLEED * 2,
+                CONFIG.ARENA_HEIGHT + OVERLAY_BLEED * 2,
+                SLOWMO_TINT,
+                1
+            )
+            .setScrollFactor(0)
+            .setDepth(90)
+            .setAlpha(0)
+            .setVisible(false);
 
-        this.scanlines = this.scene.add.graphics();
-        this.scanlines.setDepth(91);
-        for (let y = 0; y < CONFIG.ARENA_HEIGHT; y += 4) {
+        this.scanlines = this.scene.add.graphics().setScrollFactor(0).setDepth(91);
+        for (let y = -OVERLAY_BLEED; y < CONFIG.ARENA_HEIGHT + OVERLAY_BLEED; y += 4) {
             this.scanlines.lineStyle(1, 0x000000, 0.1);
-            this.scanlines.lineBetween(0, y, CONFIG.ARENA_WIDTH, y);
+            this.scanlines.lineBetween(-OVERLAY_BLEED, y, CONFIG.ARENA_WIDTH + OVERLAY_BLEED, y);
         }
-        this.scanlines.setVisible(false);
+        this.scanlines.setAlpha(0).setVisible(false);
     }
 
+    /**
+     * Called every gameplay frame. Fades the tint in on real time (so slow-mo
+     * can't slow its own fade) and drops it instantly when slow-mo ends.
+     */
     setSlowmoActive(active) {
-        if (this.vignette) this.vignette.setVisible(active);
-        if (this.scanlines) this.scanlines.setVisible(active);
+        if (!this.slowmoTint || !this.slowmoTint.active) return;
+        if (!active) {
+            this.slowmoTint.setAlpha(0).setVisible(false);
+            this.scanlines.setAlpha(0).setVisible(false);
+            return;
+        }
+        const realDelta = this.scene.game.loop.delta;
+        const alpha = Math.min(
+            SLOWMO_TINT_ALPHA,
+            this.slowmoTint.alpha + (SLOWMO_TINT_ALPHA * realDelta) / SLOWMO_FADE_MS
+        );
+        this.slowmoTint.setAlpha(alpha).setVisible(true);
+        this.scanlines.setAlpha(alpha / SLOWMO_TINT_ALPHA).setVisible(true);
+    }
+
+    /** Clears the slow-mo overlay and any running camera shake/flash. */
+    reset() {
+        this.setSlowmoActive(false);
+        const cam = this.scene.cameras && this.scene.cameras.main;
+        if (cam) cam.resetFX();
+    }
+
+    /**
+     * Katana cut at the live slash hitbox: a bright cut line across the blade's
+     * reach plus white/cyan shards thrown in the facing direction.
+     */
+    slashBurst(x, y, facing, width) {
+        const dir = facing < 0 ? -1 : 1;
+
+        const cut = this.scene.add
+            .rectangle(x, y, width + 32, 5, 0xffffff, 1)
+            .setDepth(17)
+            .setRotation(dir * -0.12);
+        this.scene.tweens.add({
+            targets: cut,
+            scaleX: 1.35,
+            scaleY: 0.2,
+            alpha: 0,
+            duration: 180,
+            ease: 'Quad.easeOut',
+            onComplete: () => cut.destroy(),
+        });
+
+        for (let i = 0; i < 16; i++) {
+            const angle = (dir > 0 ? 0 : Math.PI) + rand(-0.55, 0.55);
+            const len = rand(12, 24);
+            const startX = x - dir * width * 0.35 + rand(-6, 6);
+            const startY = y + rand(-10, 10);
+            const dist = rand(50, 110);
+            const shard = this.scene.add
+                .rectangle(startX, startY, len, 3, pick(SLASH_COLORS))
+                .setRotation(angle)
+                .setDepth(16);
+            this.scene.tweens.add({
+                targets: shard,
+                x: startX + Math.cos(angle) * dist,
+                y: startY + Math.sin(angle) * dist,
+                scaleX: 0.25,
+                alpha: 0,
+                duration: rand(200, 300),
+                ease: 'Cubic.easeOut',
+                onComplete: () => shard.destroy(),
+            });
+        }
+    }
+
+    /**
+     * Successful parry (bullet deflect or interrupting a melee wind-up): a burst
+     * of yellow/orange sparks, an expanding ring, a warm camera flash and a
+     * micro-shake.
+     */
+    parryImpact(x, y, direction) {
+        const dir = direction < 0 ? -1 : 1;
+
+        for (let i = 0; i < 16; i++) {
+            // Mostly thrown forward, some all around for energy.
+            const angle = i < 10
+                ? (dir > 0 ? 0 : Math.PI) + rand(-1.1, 1.1)
+                : rand(0, Math.PI * 2);
+            const dist = rand(35, 95);
+            const spark = this.scene.add
+                .rectangle(x, y, rand(6, 12), 2, pick(PARRY_COLORS))
+                .setRotation(angle)
+                .setDepth(17);
+            this.scene.tweens.add({
+                targets: spark,
+                x: x + Math.cos(angle) * dist,
+                y: y + Math.sin(angle) * dist,
+                scaleX: 0.2,
+                alpha: 0,
+                duration: rand(200, 320),
+                ease: 'Quad.easeOut',
+                onComplete: () => spark.destroy(),
+            });
+        }
+
+        const ring = this.scene.add
+            .circle(x, y, 8)
+            .setStrokeStyle(2, 0xffdd00, 1)
+            .setDepth(17);
+        this.scene.tweens.add({
+            targets: ring,
+            scale: 4,
+            alpha: 0,
+            duration: 220,
+            ease: 'Quad.easeOut',
+            onComplete: () => ring.destroy(),
+        });
+
+        const cam = this.scene.cameras && this.scene.cameras.main;
+        if (cam) {
+            cam.flash(120, 255, 220, 120);
+            cam.shake(100, 0.005);
+        }
     }
 
     slashArc(x, y, facing) {
@@ -80,24 +214,6 @@ export class VFXManager {
                 alpha: 0,
                 scaleX: 0.2,
                 scaleY: 0.2,
-                duration: CONFIG.VFX_SPARK_LIFETIME,
-                ease: 'Quad.easeOut',
-                onComplete: () => p.destroy(),
-            });
-        }
-    }
-
-    bulletSpark(x, y) {
-        for (let i = 0; i < 10; i++) {
-            const angle = (Math.PI * 2 * i) / 10 + Math.random() * 0.3;
-            const dist = 30 + Math.random() * 40;
-            const p = this.scene.add.rectangle(x, y, 4, 4, CONFIG.BULLET_DEFLECT_COLOR);
-            p.setDepth(16);
-            this.scene.tweens.add({
-                targets: p,
-                x: x + Math.cos(angle) * dist,
-                y: y + Math.sin(angle) * dist,
-                alpha: 0,
                 duration: CONFIG.VFX_SPARK_LIFETIME,
                 ease: 'Quad.easeOut',
                 onComplete: () => p.destroy(),

@@ -110,6 +110,7 @@ export class GameScene extends Phaser.Scene {
         this.timeController = new TimeController(this);
         this.vfx = new VFXManager(this);
         this.vfx.createOverlay();
+        this.cameras.main.resetFX(); // no shake/flash carried over from a previous run
 
         this.player = new Player(
             this,
@@ -164,6 +165,7 @@ export class GameScene extends Phaser.Scene {
         this.events.once('shutdown', () => {
             this.input.keyboard.off('keydown-R', this.handleRestart, this);
             this.events.off('postupdate', this.syncSkins, this);
+            this.vfx.reset();
             this.dialogueRunner.destroy();
         });
     }
@@ -307,10 +309,13 @@ export class GameScene extends Phaser.Scene {
             };
             if (rectsOverlap(sr, er)) {
                 this.player.slashHits.add(e);
+                // Cutting a rusher during its wind-up or lunge interrupts it: a melee parry.
+                const parried = e.state === 'telegraph' || e.state === 'lunge';
                 const res = e.takeHit(this.player.sprite.x, this.player.facing);
                 if (res === 'hit' || res === 'kill') {
                     hitSomething = true;
                     this.vfx.hitSpark(e.sprite.x, e.sprite.y, this.player.facing);
+                    if (parried) this.vfx.parryImpact(e.sprite.x, e.sprite.y, this.player.facing);
                     audio.playHit();
                     if (res === 'kill') this.registerKill(e);
                 }
@@ -329,10 +334,10 @@ export class GameScene extends Phaser.Scene {
                 this.player.slashHits.add(b);
                 const targetX = this.findNearestEnemyX();
                 if (b.deflect(this.player.sprite.x, this.player.facing, targetX)) {
-                    this.vfx.bulletSpark(b.sprite.x, b.sprite.y);
+                    // parryImpact brings its own flash + micro-shake.
+                    this.vfx.parryImpact(b.sprite.x, b.sprite.y, this.player.facing);
                     audio.playDeflect();
                     this.timeController.triggerHitstop(CONFIG.DEFLECT_HITSTOP);
-                    this.cameras.main.shake(CONFIG.SHAKE_DURATION, CONFIG.SHAKE_INTENSITY);
                 }
             }
         }

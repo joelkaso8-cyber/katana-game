@@ -318,6 +318,9 @@ export class Player {
         if (this.slashState === 'windup' && this.slashTimer <= 0) {
             this.slashState = 'active';
             this.slashTimer = CONFIG.SLASH_ACTIVE;
+            // The blade's hitbox is live from this frame: burst at its centre.
+            const r = this.getSlashRect();
+            this.vfx.slashBurst(r.x + r.w / 2, r.y + r.h / 2, this.facing, r.w);
         } else if (this.slashState === 'active' && this.slashTimer <= 0) {
             this.slashState = 'idle';
         }
