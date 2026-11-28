@@ -26,6 +26,14 @@ function formatTime(ms) {
 
 const TOAST_GAP_MS = 1600;
 
+/** End-card Heat line: '' at Heat 0 with nothing unlocked. */
+function heatSummary({ heat = 0, heatUnlocked = null }) {
+    const parts = [];
+    if (heat > 0) parts.push(`HEAT ${heat}  ·  +${Math.round(CONFIG.HEAT_SHARD_BONUS * heat * 100)}% SHARDS`);
+    if (heatUnlocked !== null && heatUnlocked !== undefined) parts.push(`★ HEAT ${heatUnlocked} UNLOCKED`);
+    return parts.join('   ·   ');
+}
+
 function cssColor(n) {
     return `#${n.toString(16).padStart(6, '0')}`;
 }
@@ -223,7 +231,8 @@ export class UIScene extends Phaser.Scene {
         if (this.gameScene) {
             const g = this.gameScene;
             const stage = g.arena ? `  ·  ${g.arena.theme.name}` : '';
-            this.waveText.setText(`WAVE ${g.currentWave + 1} / ${CONFIG.WAVES.length}${stage}`);
+            const heat = g.heat > 0 ? `  ·  HEAT ${g.heat}` : '';
+            this.waveText.setText(`WAVE ${g.currentWave + 1} / ${CONFIG.WAVES.length}${stage}${heat}`);
             this.timerText.setText(formatTime(g.runTime));
             this.updateXpHUD();
             this.updateComboHUD();
@@ -1176,6 +1185,20 @@ export class UIScene extends Phaser.Scene {
             .setOrigin(0.5)
             .setDepth(201);
 
+        // Heat line (Phase K): the run's Heat and shard bonus, plus a new unlock.
+        const heatLine = heatSummary(stats);
+        if (heatLine) {
+            this.heatEndText = this.add
+                .text(cx, cy + 130, heatLine, {
+                    ...MONO,
+                    fontSize: '15px',
+                    color: stats.heatUnlocked ? '#ffdd66' : cssColor(CONFIG.HEAT_COLOR),
+                    fontStyle: 'bold',
+                })
+                .setOrigin(0.5)
+                .setDepth(201);
+        }
+
         if (typeof stats.shardsEarned === 'number') {
             this.add
                 .text(cx, cy + 104, `+${stats.shardsEarned} CHRONOS SHARDS   ·   total ${stats.shardsTotal}`, {
@@ -1189,7 +1212,7 @@ export class UIScene extends Phaser.Scene {
         }
 
         this.add
-            .text(cx, cy + 150, prompt, {
+            .text(cx, cy + 166, prompt, {
                 ...MONO,
                 fontSize: '20px',
                 color: '#ffffff',

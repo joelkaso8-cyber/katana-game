@@ -6,8 +6,29 @@ import {
     UPGRADES, getShards, loadUpgrades, effectiveStats, buyUpgrade, isAutomatedBrowser,
     loadWeapons, getEquippedWeapon, equipWeapon, unlockWeapon,
 } from '../upgrades.js';
+import { getHeatState, setSelectedHeat } from '../save.js';
+import { heatModifiers } from '../heat.js';
 
 const MONO = { fontFamily: CONFIG.UI_FONT };
+
+/** Stops a Phaser pointer event from reaching anything under it. */
+function stopEvent(event) {
+    if (event && event.stopPropagation) event.stopPropagation();
+}
+
+// Bottom button row: HEAT · ARMORY · RECORDS
+const BTN_W = 240;
+const BTN_STEP = 252;
+
+// Heat panel
+const HEAT_W = 860;
+const HEAT_H = 500;
+const HEAT_TOP = (CONFIG.ARENA_HEIGHT - HEAT_H) / 2;
+const HEAT_ROW_W = 780;
+const HEAT_ROW_H = 50;
+const HEAT_ROW_GAP = 8;
+
+const hex = (n) => `#${n.toString(16).padStart(6, '0')}`;
 const CX = CONFIG.ARENA_WIDTH / 2;
 const ROW_W = 760;
 const ROW_H = 68;
@@ -56,6 +77,7 @@ export class MenuScene extends Phaser.Scene {
     create() {
         this.starting = false;
         this.armory = null;
+        this.heatPanel = null;
         this.pointerLockUntil = 0;
         if (isAutomatedBrowser()) {
             this.startMission();
@@ -95,24 +117,35 @@ export class MenuScene extends Phaser.Scene {
         this.startBtn.on('pointerout', () => this.startBtn.setFillStyle(0x11151d));
         this.startBtn.on('pointerdown', (p) => { if (!p.rightButtonDown() && !this.pointerLocked()) this.startMission(); });
 
-        // Armory button: opens the weapon panel.
+        // Button row: HEAT (left) · ARMORY (centre) · RECORDS (right).
         const armoryY = startY + 60;
         this.armoryBtn = this.add
-            .rectangle(CX, armoryY, 340, 40, 0x11151d)
+            .rectangle(CX, armoryY, BTN_W, 40, 0x11151d)
             .setStrokeStyle(1, 0xffdd66)
             .setInteractive({ useHandCursor: true });
         this.armoryLabel = this.add
-            .text(CX, armoryY, '', { ...MONO, fontSize: '16px', fontStyle: 'bold', color: '#ffdd66' })
+            .text(CX, armoryY, '', { ...MONO, fontSize: '15px', fontStyle: 'bold', color: '#ffdd66' })
             .setOrigin(0.5);
         this.armoryBtn.on('pointerover', () => this.armoryBtn.setFillStyle(0x1a2230));
         this.armoryBtn.on('pointerout', () => this.armoryBtn.setFillStyle(0x11151d));
         this.armoryBtn.on('pointerdown', (p) => { if (!p.rightButtonDown() && !this.pointerLocked()) this.openArmory(); });
 
+        this.heatBtn = this.add
+            .rectangle(CX - BTN_STEP, armoryY, BTN_W, 40, 0x11151d)
+            .setStrokeStyle(1, CONFIG.HEAT_COLOR)
+            .setInteractive({ useHandCursor: true });
+        this.heatLabel = this.add
+            .text(CX - BTN_STEP, armoryY, '', { ...MONO, fontSize: '15px', fontStyle: 'bold', color: hex(CONFIG.HEAT_COLOR) })
+            .setOrigin(0.5);
+        this.heatBtn.on('pointerover', () => this.heatBtn.setFillStyle(0x1a2230));
+        this.heatBtn.on('pointerout', () => this.heatBtn.setFillStyle(0x11151d));
+        this.heatBtn.on('pointerdown', (p) => { if (!p.rightButtonDown() && !this.pointerLocked()) this.openHeat(); });
+
         this.message = this.add
             .text(CX, armoryY + 42, '', { ...MONO, fontSize: '14px', color: '#ff6677' })
             .setOrigin(0.5);
         this.add
-            .text(CX, CONFIG.ARENA_HEIGHT - 28, '1 / 2 / 3 or click BUY to upgrade  ·  A armory  ·  M sound  ·  SPACE or click to start', {
+            .text(CX, CONFIG.ARENA_HEIGHT - 28, '1 / 2 / 3 or BUY to upgrade  ·  H heat  ·  A armory  ·  M sound  ·  SPACE start', {
                 ...MONO, fontSize: '13px', color: '#7a8496',
             })
             .setOrigin(0.5);
@@ -159,7 +192,11 @@ export class MenuScene extends Phaser.Scene {
         };
         this.shardText.setText(`CHRONOS SHARDS  ${shards}`);
         if (this.armoryLabel) {
-            this.armoryLabel.setText(`ARMORY  ·  ${CONFIG.WEAPONS[getEquippedWeapon()].name}`);
+            this.armoryLabel.setText(`ARMORY · ${CONFIG.WEAPONS[getEquippedWeapon()].name}`);
+        }
+        if (this.heatLabel) {
+            const heat = getHeatState();
+            this.heatLabel.setText(`HEAT  ${heat.selected} / ${heat.unlocked}`);
         }
 
         for (const row of this.rows) {
@@ -202,8 +239,16 @@ export class MenuScene extends Phaser.Scene {
             this.onArmoryKey(event, K);
             return;
         }
+        if (this.heatPanel) {
+            this.onHeatKey(event, K);
+            return;
+        }
         if (event.keyCode === K.A) {
             this.openArmory();
+            return;
+        }
+        if (event.keyCode === K.H) {
+            this.openHeat();
             return;
         }
         const buyIndex = {
@@ -227,8 +272,13 @@ export class MenuScene extends Phaser.Scene {
     // closes it; everything it creates lives in one container.
     // =====================================================================
 
+    /** True while any menu panel (Armory, Heat, Records) is open. */
+    overlayOpen() {
+        return !!(this.armory || this.heatPanel);
+    }
+
     openArmory() {
-        if (this.armory || this.starting) return;
+        if (this.overlayOpen() || this.starting) return;
         const c = this.add.container(0, 0).setDepth(100);
         const cy = CONFIG.ARENA_HEIGHT / 2;
 
@@ -369,10 +419,167 @@ export class MenuScene extends Phaser.Scene {
         this.armory = null;
         this.tweens.killTweensOf(a.container);
         a.container.destroy(); // also removes every card's pointer listeners
-        // Attack-input lockout: the closing click (or a held button) must not reach
-        // the next run as a sword slash. GameScene hands this deadline to the Player.
+        this.armCloseLock();
+    }
+
+    // =====================================================================
+    // Shared panel guard (the Armory pattern). Every panel: (1) its dim and its
+    // controls stop the pointer event, so a click never falls through to a menu
+    // button, the scene or a slash; (2) closing arms a 150 ms lock on menu clicks
+    // and on slash input (handed to the Player through the registry); (3) the
+    // Player ignores a button still held from the menu until it is released.
+    // =====================================================================
+
+    /** Attack-input lockout: the closing click (or a held button) must not reach the next run as a slash. */
+    armCloseLock() {
         this.pointerLockUntil = performance.now() + CONFIG.ARMORY_CLOSE_LOCK_MS;
         this.registry.set('attackLockUntil', this.pointerLockUntil);
+    }
+
+    /** Dim + panel in one depth-100 container. A click on the dim closes; the panel swallows clicks. */
+    buildPanel(w, h, accent, onClose) {
+        const c = this.add.container(0, 0).setDepth(100);
+        const cy = CONFIG.ARENA_HEIGHT / 2;
+        const dim = this.add
+            .rectangle(CX, cy, CONFIG.ARENA_WIDTH, CONFIG.ARENA_HEIGHT, 0x05070b, 0.8)
+            .setInteractive();
+        dim.on('pointerdown', (_p, _x, _y, event) => {
+            stopEvent(event);
+            onClose();
+        });
+        const panel = this.add
+            .rectangle(CX, cy, w, h, 0x0a0c11, 0.97)
+            .setStrokeStyle(2, accent)
+            .setInteractive();
+        panel.on('pointerdown', (_p, _x, _y, event) => stopEvent(event));
+        c.add([dim, panel]);
+        c.setAlpha(0);
+        this.tweens.add({ targets: c, alpha: 1, duration: 140 });
+        return c;
+    }
+
+    // =====================================================================
+    // Heat (Phase K): pick 0-5 for the next run. Locked levels can't be picked.
+    // =====================================================================
+
+    openHeat() {
+        if (this.overlayOpen() || this.starting) return;
+        const accent = CONFIG.HEAT_COLOR;
+        const c = this.buildPanel(HEAT_W, HEAT_H, accent, () => this.closeHeat());
+        const left = CX - HEAT_ROW_W / 2;
+        const title = this.add
+            .text(CX, HEAT_TOP + 30, 'HEAT', { ...MONO, fontSize: '30px', fontStyle: 'bold', color: hex(accent) })
+            .setOrigin(0.5);
+        const sub = this.add
+            .text(CX, HEAT_TOP + 62, 'Each level stacks every modifier below it. Clear wave 30 to unlock the next.', {
+                ...MONO, fontSize: '13px', color: '#aab0bf',
+            })
+            .setOrigin(0.5);
+        const msg = this.add
+            .text(CX, HEAT_TOP + HEAT_H - 50, '', { ...MONO, fontSize: '15px', fontStyle: 'bold', color: '#ff6677' })
+            .setOrigin(0.5);
+        const hint = this.add
+            .text(CX, HEAT_TOP + HEAT_H - 22, '0-5 or click a level to select  ·  ESC or click outside to close', {
+                ...MONO, fontSize: '13px', color: '#7a8496',
+            })
+            .setOrigin(0.5);
+        c.add([title, sub, msg, hint]);
+
+        const rows = [];
+        for (let level = 0; level <= CONFIG.HEAT_MAX; level++) {
+            const y = HEAT_TOP + 90 + level * (HEAT_ROW_H + HEAT_ROW_GAP);
+            const def = CONFIG.HEAT_LEVELS.find((l) => l.level === level);
+            const bg = this.add
+                .rectangle(left, y, HEAT_ROW_W, HEAT_ROW_H, 0x11151d)
+                .setOrigin(0)
+                .setStrokeStyle(1, 0x2a3242)
+                .setInteractive({ useHandCursor: true });
+            const name = this.add.text(left + 16, y + 8, `[${level}]  HEAT ${level}  ·  ${def ? def.name : 'STANDARD'}`, {
+                ...MONO, fontSize: '16px', fontStyle: 'bold', color: '#e0e6f0',
+            });
+            const desc = this.add.text(left + 16, y + 30, def ? def.desc : 'No modifiers', {
+                ...MONO, fontSize: '12px', color: '#8899aa',
+            });
+            const bonus = this.add
+                .text(left + HEAT_ROW_W - 150, y + HEAT_ROW_H / 2, `+${Math.round(CONFIG.HEAT_SHARD_BONUS * level * 100)}% SHARDS`, {
+                    ...MONO, fontSize: '12px', color: '#66e0ff',
+                })
+                .setOrigin(1, 0.5);
+            const state = this.add
+                .text(left + HEAT_ROW_W - 16, y + HEAT_ROW_H / 2, '', { ...MONO, fontSize: '14px', fontStyle: 'bold' })
+                .setOrigin(1, 0.5);
+            bg.on('pointerover', () => bg.setStrokeStyle(1, accent));
+            bg.on('pointerout', () => this.paintHeatRows());
+            bg.on('pointerdown', (p, _x, _y, event) => {
+                stopEvent(event);
+                if (!p.rightButtonDown()) this.selectHeat(level);
+            });
+            c.add([bg, name, desc, bonus, state]);
+            rows.push({ level, bg, name, state });
+        }
+
+        this.heatPanel = { container: c, rows, msg };
+        this.paintHeatRows();
+    }
+
+    paintHeatRows() {
+        const hp = this.heatPanel;
+        if (!hp) return;
+        const heat = getHeatState();
+        for (const row of hp.rows) {
+            if (!row.bg.active) continue;
+            const locked = row.level > heat.unlocked;
+            const selected = row.level === heat.selected;
+            row.bg.setStrokeStyle(selected ? 2 : 1, selected ? CONFIG.HEAT_COLOR : 0x2a3242);
+            row.bg.setFillStyle(selected ? 0x1d1610 : 0x11151d);
+            row.name.setColor(locked ? '#5a6272' : '#e0e6f0');
+            if (selected) row.state.setText('SELECTED').setColor(hex(CONFIG.HEAT_COLOR));
+            else if (locked) row.state.setText('LOCKED').setColor('#5a6272');
+            else row.state.setText('SELECT').setColor('#e0e6f0');
+        }
+    }
+
+    /** Selects a Heat level. Returns the level, or null when it is locked. */
+    selectHeat(level) {
+        const hp = this.heatPanel;
+        this.unlockAudio();
+        const result = setSelectedHeat(level);
+        if (hp) {
+            if (result === null) {
+                audio.playHurt();
+                hp.msg.setColor('#ff6677').setText(`HEAT ${level} IS LOCKED  ·  clear wave 30 at Heat ${level - 1}`);
+            } else {
+                audio.playSpawn();
+                const names = heatModifiers(result).active.map((l) => l.name).join(' + ');
+                hp.msg.setColor(hex(CONFIG.HEAT_COLOR)).setText(result === 0 ? 'HEAT 0  ·  standard run' : `HEAT ${result}  ·  ${names}`);
+            }
+        }
+        this.paintHeatRows();
+        this.refresh();
+        return result;
+    }
+
+    onHeatKey(event, K) {
+        const digits = {
+            [K.ZERO]: 0, [K.NUMPAD_ZERO]: 0, [K.ONE]: 1, [K.NUMPAD_ONE]: 1, [K.TWO]: 2, [K.NUMPAD_TWO]: 2,
+            [K.THREE]: 3, [K.NUMPAD_THREE]: 3, [K.FOUR]: 4, [K.NUMPAD_FOUR]: 4, [K.FIVE]: 5, [K.NUMPAD_FIVE]: 5,
+        };
+        const level = digits[event.keyCode];
+        if (level !== undefined) this.selectHeat(level);
+        else if (event.keyCode === K.LEFT || event.keyCode === K.RIGHT) {
+            const next = getHeatState().selected + (event.keyCode === K.RIGHT ? 1 : -1);
+            if (next >= 0 && next <= CONFIG.HEAT_MAX) this.selectHeat(next);
+        } else if (event.keyCode === K.ESC || event.keyCode === K.H) this.closeHeat();
+        else if (event.keyCode === K.M) audio.toggleMute();
+    }
+
+    closeHeat() {
+        const hp = this.heatPanel;
+        if (!hp) return;
+        this.heatPanel = null;
+        this.tweens.killTweensOf(hp.container);
+        hp.container.destroy();
+        this.armCloseLock();
     }
 
     // scene.start() shuts this scene down (cleanup below runs on 'shutdown').
@@ -384,6 +591,7 @@ export class MenuScene extends Phaser.Scene {
 
     cleanup() {
         this.closeArmory();
+        this.closeHeat();
         this.input.keyboard.off('keydown', this.onKey, this);
         this.input.off('pointerdown', this.unlockAudio, this);
         this.rows = [];

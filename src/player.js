@@ -66,6 +66,7 @@ export class Player {
         this.moveSpeedMult = 1;
         this.dashCooldownMult = 1;
         this.slashCooldownMult = 1;
+        this.damageTakenMult = 1;   // Heat LETHAL raises it
         this.lastSlowmoGhostAt = 0;
 
         // The equipped weapon (setWeapon); KATANA values are all 1 / no tint.
@@ -124,7 +125,7 @@ export class Player {
 
     takeDamage(amount, fromX) {
         if (this.isInvincible() || this.hp <= 0) return false;
-        this.hp = Math.max(0, this.hp - amount);
+        this.hp = Math.max(0, this.hp - amount * this.damageTakenMult);
         this.invincibleUntil = performance.now() + CONFIG.PLAYER_HIT_INVULN;
         this.justDamaged = true;
 

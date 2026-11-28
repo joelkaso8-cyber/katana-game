@@ -10,7 +10,10 @@ import { audio } from '../audio.js';
 import { DialogueRunner, INTRO_DIALOGUE, WAVE_COMMS, OUTRO_TWIST, VANCE_DEFEAT, TRUE_ENDING } from '../dialogue.js';
 import { rollSkillOffers } from '../skills.js';
 import { createPerkState, rollPerkOffers } from '../perks.js';
-import { ACHIEVEMENTS, recordParry, recordShards, unlockAchievement } from '../save.js';
+import {
+    ACHIEVEMENTS, recordParry, recordShards, unlockAchievement, getHeatState, recordHeatClear,
+} from '../save.js';
+import { heatModifiers } from '../heat.js';
 import { Arena } from '../arena.js';
 import { Props } from '../props.js';
 import {
@@ -108,6 +111,10 @@ export class GameScene extends Phaser.Scene {
         // Permanent upgrades -> this run's stats. Computed locally; CONFIG is never changed.
         this.upgrades = loadUpgrades();
         this.stats = effectiveStats(this.upgrades);
+        // Heat (Phase K): fixed for the whole run, read once from the save.
+        this.heat = getHeatState().selected;
+        this.heatMods = heatModifiers(this.heat);
+        this.heatUnlocked = null;    // set on a full clear that unlocks the next Heat
         // Armory weapon. A fresh save has KATANA (all multipliers 1).
         this.weapon = CONFIG.WEAPONS[getEquippedWeapon()];
         this.shards = getShards();
@@ -149,8 +156,9 @@ export class GameScene extends Phaser.Scene {
             CONFIG.ARENA_HEIGHT - 120,
             this.timeController,
             this.vfx,
-            { maxHp: this.stats.maxHp }
+            { maxHp: Math.round(this.stats.maxHp * this.heatMods.playerHpMult) }
         );
+        this.player.damageTakenMult = this.heatMods.enemyDamageMult;
         // The sprite shows facing itself, so the white facing pip is no longer needed.
         this.player.facingIndicator.setVisible(false);
         this.player.setWeapon(this.weapon);
@@ -300,14 +308,13 @@ export class GameScene extends Phaser.Scene {
 
     /**
      * Dr. Vance is down. Fires once per run: emits 'boss:defeated' on this scene's
-     * emitter and on window (Phase J listens), and marks the True Ending through
-     * Storage.setTrueEnding when that helper exists (Phase J adds it). No storage
-     * key is written here.
+     * emitter and on window (detail carries the run's Heat), marks the True Ending,
+     * unlocks its achievements and, on wave 30, the next Heat level.
      */
     onVanceDefeated() {
         if (this.vanceDefeated) return;
         this.vanceDefeated = true;
-        const detail = { boss: 'vance', wave: this.currentWave + 1, heat: Storage.save?.selectedHeat ?? 0 };
+        const detail = { boss: 'vance', wave: this.currentWave + 1, heat: this.heat };
         this.lastBossDefeat = detail;
         this.events.emit('boss:defeated', detail);
         if (typeof window !== 'undefined' && typeof window.CustomEvent === 'function') {
@@ -317,10 +324,10 @@ export class GameScene extends Phaser.Scene {
         Storage.setTrueEnding?.(true);
         this.trueEnding = true;
         this.unlock('trueEnding');
-        // chronosGod: Heat >= 3 once a Heat system exists (Storage.save.selectedHeat);
-        // until then, no damage taken during the Dr. Vance fight.
-        const heatSystem = typeof Storage.save?.selectedHeat === 'number';
-        if (heatSystem ? detail.heat >= 3 : !this.vanceDamageTaken) this.unlock('chronosGod');
+        // chronosGod: the win came at Heat 3+, or without a hit taken in the Vance fight.
+        if (this.heat >= 3 || !this.vanceDamageTaken) this.unlock('chronosGod');
+        // A full clear unlocks the next Heat level.
+        this.heatUnlocked = recordHeatClear(this.heat);
     }
 
     // ----- Loop -----
@@ -1037,6 +1044,7 @@ export class GameScene extends Phaser.Scene {
             this.skins.push(boss.skin);
             this.enemies.push(boss);
             this.boss = boss;
+            this.applyHeat(boss);
             if (vance) this.vanceDamageTaken = false; // the no-damage rule starts with the fight
             this.events.emit('boss-spawn', {
                 name: boss.name, hp: boss.hp, maxHp: boss.maxHp, color: grounded ? tint : null,
@@ -1094,8 +1102,9 @@ export class GameScene extends Phaser.Scene {
 
                 const onShot = (b) => this.bullets.push(b);
                 const enemy = def.create(this, pos.x, pos.y, onShot);
-                const elite = Math.random() < eliteChanceFor(waveIndex); // 0 before wave 4, rising from wave 16
+                const elite = Math.random() < this.eliteChance(waveIndex); // 0 before wave 4, rising from wave 16
                 if (elite) applyElite(enemy);
+                this.applyHeat(enemy);
 
                 // Drones fly through platforms; everything else stands on them.
                 if (!enemy.hovers) {
@@ -1116,6 +1125,28 @@ export class GameScene extends Phaser.Scene {
                 if (pending === 0) this.waveState = 'active';
             });
         });
+    }
+
+    /** Elite chance for a wave: the wave's own chance plus Heat SWARM, still capped. */
+    eliteChance(waveIndex) {
+        const base = eliteChanceFor(waveIndex);
+        if (base <= 0) return 0;
+        return Math.min(CONFIG.ELITE_CHANCE_MAX, base + this.heatMods.eliteBonus);
+    }
+
+    /** Heat ARMORED and OVERCLOCK on a freshly spawned enemy or boss (Heat 0 changes nothing). */
+    applyHeat(enemy) {
+        const m = this.heatMods;
+        if (m.enemyHpMult !== 1) {
+            enemy.hp *= m.enemyHpMult;
+            if (typeof enemy.maxHp === 'number') {
+                enemy.maxHp = Math.round(enemy.maxHp * m.enemyHpMult);
+                enemy.hp = enemy.maxHp;
+            }
+        }
+        if (m.enemySpeedMult !== 1 && enemy.type !== 'boss' && typeof enemy.speedMult === 'number') {
+            enemy.speedMult *= m.enemySpeedMult;
+        }
     }
 
     // Pulsing purple glow behind an Elite; syncSkins keeps it on the hitbox.
@@ -1192,7 +1223,8 @@ export class GameScene extends Phaser.Scene {
     awardShards(won) {
         if (this.shardsAwarded) return;
         this.shardsAwarded = true;
-        this.shardsEarned = this.runShards + (won ? CONFIG.SHARDS_VICTORY_BONUS : 0);
+        // Heat pays HEAT_SHARD_BONUS more per level (x1 at Heat 0).
+        this.shardsEarned = Math.round((this.runShards + (won ? CONFIG.SHARDS_VICTORY_BONUS : 0)) * this.heatMods.shardMult);
         this.shards = addShards(this.shardsEarned);
         this.announceAchievements(recordShards(this.shards));
     }
@@ -1233,6 +1265,7 @@ export class GameScene extends Phaser.Scene {
             isNewMaxCombo,
             shardsEarned: this.shardsEarned,
             shardsTotal: this.shards,
+            heat: this.heat,
         });
     }
 
@@ -1284,6 +1317,8 @@ export class GameScene extends Phaser.Scene {
                     shardsEarned: this.shardsEarned,
                     shardsTotal: this.shards,
                     trueEnding: this.trueEnding,
+                    heat: this.heat,
+                    heatUnlocked: this.heatUnlocked,
                 });
             });
     }

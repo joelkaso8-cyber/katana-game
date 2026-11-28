@@ -5,10 +5,14 @@
 // is (the game reads them directly), and adds:
 //   neon_katana_schema_version  "2"
 //   neon_katana_save_v2         JSON { schemaVersion, trueEndingUnlocked, achievements, lifetime }
+// Later phases extend the same v2 record with sparse fields: they are absent until
+// first written, so every older v2 record stays valid as it is (no version bump).
+//   Phase K: selectedHeat (0-5), heat { unlocked, bestCleared }
 // migrateSave() runs on boot. It never touches a v1 key and is idempotent: once
 // the version is 2 and the record parses, it does nothing. Every read and write
 // goes through Storage, so blocked or corrupted storage never throws.
 import { CONFIG, Storage } from './config.js';
+import { clampHeat, HEAT_MAX } from './heat.js';
 
 export const SAVE_SCHEMA_VERSION = 2;
 
@@ -17,7 +21,7 @@ const KEYS = CONFIG.STORAGE_KEYS;
 export const ACHIEVEMENTS = {
     trueEnding:   { id: 'trueEnding',   title: 'TRUE ENDING',   desc: 'Defeat Dr. Vance on wave 30' },
     parryMaster:  { id: 'parryMaster',  title: 'PARRY MASTER',  desc: 'Land 25 parries (all runs)', goal: 25 },
-    chronosGod:   { id: 'chronosGod',   title: 'CHRONOS GOD',   desc: 'Defeat Dr. Vance on wave 30 without taking damage in the fight' },
+    chronosGod:   { id: 'chronosGod',   title: 'CHRONOS GOD',   desc: 'Defeat Dr. Vance on wave 30 at Heat 3+, or untouched in the fight' },
     shardHoarder: { id: 'shardHoarder', title: 'SHARD HOARDER', desc: 'Reach a peak of 500 Chronos Shards', goal: 500 },
 };
 
@@ -56,6 +60,15 @@ function normalize(raw) {
     save.lifetime.totalParries = count(l.totalParries);
     save.lifetime.peakShards = count(l.peakShards);
     if (save.achievements.trueEnding.unlocked) save.trueEndingUnlocked = true;
+    // Sparse extensions: copied (and cleaned) only when the record has them.
+    if ('selectedHeat' in raw) save.selectedHeat = clampHeat(raw.selectedHeat);
+    if (raw.heat && typeof raw.heat === 'object') {
+        const best = Number(raw.heat.bestCleared);
+        save.heat = {
+            unlocked: clampHeat(raw.heat.unlocked),
+            bestCleared: Number.isFinite(best) && best >= 0 ? clampHeat(best) : -1,
+        };
+    }
     return save;
 }
 
@@ -149,9 +162,42 @@ export function setTrueEnding(value = true) {
     return writeSave(save);
 }
 
+// ----- Heat (Phase K) -----
+
+/** { selected, unlocked, bestCleared }: a fresh save is Heat 0, nothing cleared. */
+export function getHeatState(save = loadSave()) {
+    const unlocked = save.heat ? save.heat.unlocked : 0;
+    const bestCleared = save.heat ? save.heat.bestCleared : -1;
+    return { selected: Math.min(save.selectedHeat ?? 0, unlocked), unlocked, bestCleared };
+}
+
+/** Selects a Heat level for the next run. Returns it, or null when it is locked or not a number. */
+export function setSelectedHeat(level) {
+    if (!Number.isFinite(Number(level))) return null;
+    const save = loadSave();
+    const h = clampHeat(level);
+    if (h > getHeatState(save).unlocked) return null;
+    save.selectedHeat = h;
+    return writeSave(save) ? h : null;
+}
+
+/** A full clear at `heat`: records it and unlocks the next level. Returns the newly unlocked level or null. */
+export function recordHeatClear(heat) {
+    const save = loadSave();
+    const h = clampHeat(heat);
+    const state = save.heat || { unlocked: 0, bestCleared: -1 };
+    state.bestCleared = Math.max(state.bestCleared, h);
+    const next = Math.min(HEAT_MAX, h + 1);
+    const unlockedNow = next > state.unlocked ? next : null;
+    if (unlockedNow !== null) state.unlocked = next;
+    save.heat = state;
+    writeSave(save);
+    return unlockedNow;
+}
+
 // Storage hooks the Phase I code already calls with optional chaining:
-// Storage.setTrueEnding?.(true) and Storage.save?.selectedHeat (no Heat system yet,
-// so selectedHeat stays undefined and the game uses the no-damage rule).
+// Storage.setTrueEnding?.(true) and Storage.save?.selectedHeat (undefined until the
+// player picks a Heat in the menu; the game itself reads getHeatState()).
 Storage.setTrueEnding = setTrueEnding;
 if (!Object.getOwnPropertyDescriptor(Storage, 'save')) {
     Object.defineProperty(Storage, 'save', { get: loadSave, configurable: true, enumerable: false });

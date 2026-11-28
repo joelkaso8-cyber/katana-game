@@ -461,6 +461,25 @@ export const CONFIG = {
         SAVE_V2: 'neon_katana_save_v2',
     },
 
+    // Heat (Phase K, heat.js): 0-5, picked in the menu's Heat panel. Each level adds
+    // its modifier on top of every level below it, and pays HEAT_SHARD_BONUS more
+    // shards per level. Clearing the run (Dr. Vance on wave 30) at Heat N unlocks N + 1.
+    HEAT_MAX: 5,
+    HEAT_SHARD_BONUS: 0.15,
+    HEAT_COLOR: 0xff8a3a,
+    HEAT_LEVELS: [
+        { level: 1, id: 'armored',   name: 'ARMORED',   desc: 'Enemies and bosses have +25% HP',  enemyHpMult: 1.25 },
+        { level: 2, id: 'lethal',    name: 'LETHAL',    desc: 'Enemy hits deal +25% damage',      enemyDamageMult: 1.25 },
+        { level: 3, id: 'swarm',     name: 'SWARM',     desc: '+10% Elite chance from wave 4',    eliteBonus: 0.1 },
+        { level: 4, id: 'overclock', name: 'OVERCLOCK', desc: 'Enemies move 15% faster',          enemySpeedMult: 1.15 },
+        { level: 5, id: 'fragile',   name: 'FRAGILE',   desc: 'Your max HP is cut by 25%',        playerHpMult: 0.75 },
+    ],
+
+    // Run Archive and weapon Mastery (Phase L, save.js). The archive keeps the newest
+    // ARCHIVE_MAX finished runs; Mastery ranks I-V need these lifetime kills per weapon.
+    ARCHIVE_MAX: 10,
+    MASTERY_RANKS: [25, 100, 250, 500, 1000],
+
     // Meta-progression: Chronos Shards earned per run, spent in the menu (upgrades.js).
     SHARDS_PER_KILL: 1,
     SHARDS_VICTORY_BONUS: 20,
