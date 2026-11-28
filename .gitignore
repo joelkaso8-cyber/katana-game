@@ -1,0 +1,11 @@
+node_modules/
+dist/
+build/
+.env
+*.key
+*.zip
+.arena
+_qa/*.png
+_qa/lighthouse.json
+tests/*.png
+test-results/
