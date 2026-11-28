@@ -109,12 +109,13 @@ export function skinPlatform(scene, rect) {
  * from the owner's state.
  */
 export class CharacterSkin {
-    constructor(scene, owner, kind, { baseTint = null } = {}) {
+    constructor(scene, owner, kind, { baseTint = null, scale = SPRITE_SCALE } = {}) {
         this.scene = scene;
         this.owner = owner;
         this.kind = kind; // 'player' | 'enemy'
         this.hitbox = owner.sprite;
         this.baseTint = baseTint;
+        this.bodyOffsetX = -1.5 * scale; // body centre sits 1.5 source px left of frame centre
         this.lastHp = owner.hp;
         this.hitPoseUntil = 0;
         this.dying = false;
@@ -123,7 +124,7 @@ export class CharacterSkin {
         this.sprite = scene.add
             .sprite(this.hitbox.x, this.hitbox.y, kind)
             .setOrigin(0.5, 1)
-            .setScale(SPRITE_SCALE)
+            .setScale(scale)
             .setDepth(this.hitbox.depth);
         this.play(`${kind}-idle`);
         this.sync(0);
@@ -149,7 +150,7 @@ export class CharacterSkin {
 
         const facing = this.owner.facing < 0 ? -1 : 1;
         s.setFlipX(facing < 0);
-        s.x = hb.x + BODY_OFFSET_X * facing;
+        s.x = hb.x + this.bodyOffsetX * facing;
         s.y = hb.y + hb.height / 2;
         s.alpha = hb.alpha;
 
@@ -202,7 +203,10 @@ export class CharacterSkin {
 
     pickEnemyAnim() {
         const e = this.owner;
-        if (e.state === 'telegraph' || e.state === 'lunge' || e.state === 'aim') return 'enemy-attack';
+        if (e.state === 'telegraph' || e.state === 'lunge' || e.state === 'aim' || e.state === 'charge') {
+            return 'enemy-attack';
+        }
+        if (e.hovers) return 'enemy-idle'; // the boss glides, it doesn't walk
         if (Math.abs(this.hitbox.body.velocity.x) > 10) return 'enemy-walk';
         return 'enemy-idle';
     }

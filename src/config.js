@@ -100,11 +100,29 @@ export const CONFIG = {
     BULLET_DEFLECT_COLOR: 0x66ffaa,
     BULLET_DAMAGE: 15,
 
+    // Boss (final wave): hovers along the top-platform level, fires aimed shots.
+    // Its shots are parryable and deflect straight back at it.
+    BOSS_NAME: 'VAULT GUARDIAN',
+    BOSS_HP: 20,                 // 10x a rusher
+    BOSS_WIDTH: 48,              // 1.5x enemy hitbox
+    BOSS_HEIGHT: 72,
+    BOSS_SPRITE_SCALE: 3,        // 1.5x the normal 2x sprite scale, still a whole number
+    BOSS_TINT: 0xff5a5a,
+    BOSS_SPEED: 60,
+    BOSS_HOVER_Y: 285,           // feet level with the top platforms (y 330)
+    BOSS_MIN_X: 190,
+    BOSS_MAX_X: 1090,
+    BOSS_FIRE_INTERVAL_MS: 2000,
+    BOSS_CHARGE_MS: 350,         // orange wind-up before each shot
+    BOSS_SHOT_SPEED: 300,
+    BOSS_SHOT_SIZE: 14,
+    BOSS_SHOT_COLOR: 0xff3366,
+
     // Waves
     WAVES: [
         { rushers: 2, gunners: 0 },
         { rushers: 2, gunners: 1 },
-        { rushers: 3, gunners: 2 },
+        { rushers: 0, gunners: 0, boss: true },
     ],
     WAVE_SPAWN_TELEGRAPH_MS: 450,
     WAVE_INTERMISSION_MS: 1200,

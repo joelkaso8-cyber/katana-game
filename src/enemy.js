@@ -310,3 +310,115 @@ export class GunnerEnemy {
         if (this.sprite && !this.sprite.destroyed) this.sprite.destroy();
     }
 }
+/**
+ * Final-wave boss. Hovers (no gravity) along the top-platform level between
+ * BOSS_MIN_X and BOSS_MAX_X, and every BOSS_FIRE_INTERVAL_MS winds up for
+ * BOSS_CHARGE_MS (orange) and fires a large shot at the player's current spot.
+ * Its timers use world time, so slow-mo slows it and hit-stop freezes it.
+ * Health changes are announced on the scene's event emitter ('boss-hp').
+ */
+export class BossEnemy {
+    constructor(scene, x, y, onShotFired) {
+        this.scene = scene;
+        this.onShotFired = onShotFired;
+        this.type = 'boss';
+        this.name = CONFIG.BOSS_NAME;
+        this.color = CONFIG.BOSS_TINT;
+        this.width = CONFIG.BOSS_WIDTH;
+        this.height = CONFIG.BOSS_HEIGHT;
+        this.hp = CONFIG.BOSS_HP;
+        this.maxHp = CONFIG.BOSS_HP;
+        this.dead = false;
+        this.hovers = true;
+
+        this.state = 'patrol'; // 'patrol' | 'charge'
+        this.dir = x > CONFIG.ARENA_WIDTH / 2 ? -1 : 1;
+        this.facing = -this.dir;
+        this.fireTimer = CONFIG.BOSS_FIRE_INTERVAL_MS;
+        this.bobTime = 0;
+        this.flashUntil = 0;
+        this.invincibleUntil = 0;
+
+        this.sprite = scene.add.rectangle(x, y, this.width, this.height, this.color);
+        this.sprite.setDepth(10);
+        scene.physics.add.existing(this.sprite);
+        this.sprite.body.setAllowGravity(false);
+        this.sprite.body.setCollideWorldBounds(true);
+    }
+
+    worldDelta(delta) {
+        const world = this.scene.physics.world;
+        return world.isPaused ? 0 : delta / world.timeScale;
+    }
+
+    update(_time, delta, player) {
+        if (this.dead) return;
+        const body = this.sprite.body;
+        const dt = this.worldDelta(delta);
+        const now = performance.now();
+
+        // Fill colour drives the skin: white = hit flash, orange = wind-up.
+        if (now < this.flashUntil) this.sprite.setFillStyle(0xffffff);
+        else if (this.state === 'charge') this.sprite.setFillStyle(0xffaa22);
+        else this.sprite.setFillStyle(this.color);
+
+        // Patrol left/right along the top level.
+        if (this.sprite.x <= CONFIG.BOSS_MIN_X && this.dir < 0) this.dir = 1;
+        if (this.sprite.x >= CONFIG.BOSS_MAX_X && this.dir > 0) this.dir = -1;
+        body.setVelocityX(this.dir * CONFIG.BOSS_SPEED);
+
+        // Gentle hover bob, steered with velocity so physics time still applies.
+        this.bobTime += dt / 1000;
+        const targetY = CONFIG.BOSS_HOVER_Y + Math.sin(this.bobTime * 2.2) * 4;
+        body.setVelocityY((targetY - this.sprite.y) * 6);
+
+        this.facing = Math.sign(player.sprite.x - this.sprite.x) || 1;
+
+        this.fireTimer -= dt;
+        this.state = this.fireTimer <= CONFIG.BOSS_CHARGE_MS ? 'charge' : 'patrol';
+        if (this.fireTimer <= 0) {
+            this.fire(player);
+            this.fireTimer += CONFIG.BOSS_FIRE_INTERVAL_MS;
+            this.state = 'patrol';
+        }
+    }
+
+    fire(player) {
+        const dx = player.sprite.x - this.sprite.x;
+        const dy = player.sprite.y - this.sprite.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = dx / len;
+        const ny = dy / len;
+        const shot = new Bullet(
+            this.scene,
+            this.sprite.x + nx * 34,
+            this.sprite.y + ny * 34,
+            nx * CONFIG.BOSS_SHOT_SPEED,
+            ny * CONFIG.BOSS_SHOT_SPEED,
+            { size: CONFIG.BOSS_SHOT_SIZE, color: CONFIG.BOSS_SHOT_COLOR, fromBoss: true }
+        );
+        this.onShotFired?.(shot);
+    }
+
+    takeHit(_fromX, _direction) {
+        if (this.dead) return null;
+        const now = performance.now();
+        if (now < this.invincibleUntil) return null;
+
+        this.invincibleUntil = now + 100;
+        this.flashUntil = now + 80;
+        this.sprite.setFillStyle(0xffffff);
+        this.hp = Math.max(0, this.hp - 1);
+        this.scene.events.emit('boss-hp', this.hp, this.maxHp);
+
+        if (this.hp <= 0) {
+            this.dead = true;
+            return 'kill';
+        }
+        return 'hit';
+    }
+
+    cleanup() {
+        if (this.sprite && this.sprite.active) this.sprite.destroy();
+    }
+}

@@ -72,6 +72,8 @@ export class UIScene extends Phaser.Scene {
             })
             .setOrigin(0.5, 0);
 
+        this.buildBossBar();
+
         this.timerText = this.add
             .text(CONFIG.ARENA_WIDTH - 36, 24, '00:00.00', {
                 ...MONO,
@@ -136,6 +138,7 @@ export class UIScene extends Phaser.Scene {
         this.input.keyboard.addCapture('TAB');
 
         this.events.once('shutdown', this.cleanupDialogueInput, this);
+        this.events.once('shutdown', this.unbindBossEvents, this);
         this.dialogueReady = true;
     }
 
@@ -182,6 +185,63 @@ export class UIScene extends Phaser.Scene {
         const bestTimeStr = formatTime(rec.bestTime);
         const maxComboStr = rec.maxCombo !== null ? `x${rec.maxCombo}` : '--';
         this.bestTimeText.setText(`BEST ${bestTimeStr}  ·  MAX ${maxComboStr}`);
+    }
+
+    // =====================================================================
+    // Boss health bar (final wave only)
+    // =====================================================================
+
+    buildBossBar() {
+        const cx = CONFIG.ARENA_WIDTH / 2;
+        this.bossBarWidth = 360;
+        this.bossName = this.add
+            .text(cx, 52, '', { ...MONO, fontSize: '11px', color: '#ff8a8a', fontStyle: 'bold' })
+            .setOrigin(0.5, 0);
+        this.bossBarBg = this.add
+            .rectangle(cx - this.bossBarWidth / 2, 72, this.bossBarWidth, 6, 0x2a1a1f)
+            .setOrigin(0, 0.5)
+            .setStrokeStyle(1, 0x5a2a33);
+        this.bossBarFill = this.add
+            .rectangle(cx - this.bossBarWidth / 2, 72, this.bossBarWidth, 6, 0xff3344)
+            .setOrigin(0, 0.5);
+        this.bossBarParts = [this.bossName, this.bossBarBg, this.bossBarFill];
+        this.hideBossBar();
+
+        // The Game scene's emitter outlives this UI scene across restarts, so the
+        // listeners are removed again on shutdown (unbindBossEvents).
+        const events = this.gameScene && this.gameScene.events;
+        if (events) {
+            events.on('boss-spawn', this.onBossSpawn, this);
+            events.on('boss-hp', this.onBossHp, this);
+            events.on('boss-defeated', this.hideBossBar, this);
+        }
+    }
+
+    onBossSpawn({ name, hp, maxHp }) {
+        if (!this.bossBarFill || !this.bossBarFill.active) return;
+        this.bossName.setText(name);
+        this.bossBarParts.forEach((o) => o.setVisible(true));
+        this.onBossHp(hp, maxHp);
+    }
+
+    onBossHp(hp, maxHp) {
+        if (!this.bossBarFill || !this.bossBarFill.active) return;
+        const pct = Math.max(0, Math.min(1, hp / maxHp));
+        this.bossBarFill.scaleX = pct;
+        this.bossHpShown = hp;
+    }
+
+    hideBossBar() {
+        if (!this.bossBarParts) return;
+        this.bossBarParts.forEach((o) => o.active && o.setVisible(false));
+    }
+
+    unbindBossEvents() {
+        const events = this.gameScene && this.gameScene.events;
+        if (!events) return;
+        events.off('boss-spawn', this.onBossSpawn, this);
+        events.off('boss-hp', this.onBossHp, this);
+        events.off('boss-defeated', this.hideBossBar, this);
     }
 
     // =====================================================================
@@ -514,6 +574,7 @@ export class UIScene extends Phaser.Scene {
 
     renderEndCard(title, titleColor, stats, { subtitle, prompt }) {
         this.hideDialogue();
+        this.hideBossBar();
         const cx = CONFIG.ARENA_WIDTH / 2;
         const cy = CONFIG.ARENA_HEIGHT / 2;
 

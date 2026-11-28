@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { CONFIG, Storage } from '../config.js';
 import { Player } from '../player.js';
-import { RusherEnemy, GunnerEnemy } from '../enemy.js';
+import { RusherEnemy, GunnerEnemy, BossEnemy } from '../enemy.js';
 import { TimeController } from '../timeController.js';
 import { VFXManager } from '../vfx.js';
 import { audio } from '../audio.js';
@@ -55,6 +55,7 @@ export class GameScene extends Phaser.Scene {
         this.records = this.loadRecords();
 
         this.enemies = [];
+        this.boss = null;
         this.bullets = [];
 
         this.solidPlatforms = this.physics.add.staticGroup();
@@ -323,17 +324,25 @@ export class GameScene extends Phaser.Scene {
         }
 
         for (const b of this.bullets) {
-            if (b.deflected || this.player.slashHits.has(b)) continue;
+            if (!b.sprite.active || b.deflected || this.player.slashHits.has(b)) continue;
             const br = {
-                x: b.sprite.x - CONFIG.BULLET_SIZE,
-                y: b.sprite.y - CONFIG.BULLET_SIZE,
-                w: CONFIG.BULLET_SIZE * 2,
-                h: CONFIG.BULLET_SIZE * 2,
+                x: b.sprite.x - b.size,
+                y: b.sprite.y - b.size,
+                w: b.size * 2,
+                h: b.size * 2,
             };
             if (rectsOverlap(sr, br)) {
                 this.player.slashHits.add(b);
                 const targetX = this.findNearestEnemyX();
-                if (b.deflect(this.player.sprite.x, this.player.facing, targetX)) {
+                // Boss shots fly straight back at the boss (it hovers above the player),
+                // leading it by its glide speed so a parry lands while it moves.
+                let aim = null;
+                if (b.fromBoss && this.boss && !this.boss.dead) {
+                    const bs = this.boss.sprite;
+                    const travel = Math.hypot(bs.x - b.sprite.x, bs.y - b.sprite.y) / CONFIG.BULLET_DEFLECT_SPEED;
+                    aim = { x: bs.x + bs.body.velocity.x * travel, y: bs.y };
+                }
+                if (b.deflect(this.player.sprite.x, this.player.facing, targetX, aim)) {
                     // parryImpact brings its own flash + micro-shake.
                     this.vfx.parryImpact(b.sprite.x, b.sprite.y, this.player.facing);
                     audio.playDeflect();
@@ -349,11 +358,12 @@ export class GameScene extends Phaser.Scene {
     }
 
     checkBulletHits(b) {
+        if (!b.sprite.active) return true; // cleared (e.g. by victory): drop it
         const br = {
-            x: b.sprite.x - CONFIG.BULLET_SIZE / 2,
-            y: b.sprite.y - CONFIG.BULLET_SIZE / 2,
-            w: CONFIG.BULLET_SIZE,
-            h: CONFIG.BULLET_SIZE,
+            x: b.sprite.x - b.size / 2,
+            y: b.sprite.y - b.size / 2,
+            w: b.size,
+            h: b.size,
         };
 
         if (b.deflected) {
@@ -415,11 +425,48 @@ export class GameScene extends Phaser.Scene {
         this.kills++;
         this.combo++;
         this.maxCombo = Math.max(this.maxCombo, this.combo);
+
+        // The boss ends the run the moment it dies.
+        if (enemy.type === 'boss') {
+            this.events.emit('boss-defeated');
+            this.triggerVictory();
+        }
+    }
+
+    spawnBoss() {
+        const x = CONFIG.ARENA_WIDTH / 2;
+        const y = CONFIG.BOSS_HOVER_Y;
+
+        const marker = this.add
+            .rectangle(x, y, CONFIG.BOSS_WIDTH, CONFIG.BOSS_HEIGHT, CONFIG.BOSS_TINT, 0.35)
+            .setDepth(9);
+        this.tweens.add({ targets: marker, alpha: 0.08, yoyo: true, repeat: -1, duration: 90 });
+        audio.playSpawn();
+
+        this.time.delayedCall(CONFIG.WAVE_SPAWN_TELEGRAPH_MS * 2, () => {
+            marker.destroy();
+            if (this.gameOver || this.victory) return;
+
+            const boss = new BossEnemy(this, x, y, (shot) => this.bullets.push(shot));
+            boss.skin = new CharacterSkin(this, boss, 'enemy', {
+                baseTint: CONFIG.BOSS_TINT,
+                scale: CONFIG.BOSS_SPRITE_SCALE,
+            });
+            this.skins.push(boss.skin);
+            this.enemies.push(boss);
+            this.boss = boss;
+            this.events.emit('boss-spawn', { name: boss.name, hp: boss.hp, maxHp: boss.maxHp });
+            this.waveState = 'active';
+        });
     }
 
     spawnWave(waveIndex) {
         this.waveState = 'spawning';
         const wave = CONFIG.WAVES[waveIndex];
+        if (wave.boss) {
+            this.spawnBoss();
+            return;
+        }
         const queue = [];
         for (let i = 0; i < wave.rushers; i++) queue.push('rusher');
         for (let i = 0; i < wave.gunners; i++) queue.push('gunner');
@@ -525,6 +572,11 @@ export class GameScene extends Phaser.Scene {
         this.victory = true;
         audio.stopSlowmoHum();
         this.vfx.setSlowmoActive(false);
+
+        // Clear shots still in the air so the outro plays over a clean arena. Only the
+        // sprites go: victory can fire mid bullet-loop in update(), which then drops
+        // the entries itself (isExpired() is true once a sprite is destroyed).
+        for (const b of this.bullets) b.destroy();
 
         this.playOutro().then(() => {
             audio.playVictory();

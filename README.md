@@ -23,7 +23,7 @@ src/
   config.js             All tuning values, storage keys and the safe Storage helper
   timeController.js     Slow-mo, energy, player boost blending, hit-stop
   player.js             Movement, jump, wall-jump, dash, slash, damage
-  enemy.js              RusherEnemy (melee) and GunnerEnemy (ranged)
+  enemy.js              RusherEnemy (melee), GunnerEnemy (ranged) and BossEnemy (final wave)
   bullet.js             Gunner bullets and parry deflection
   audio.js              Web Audio sound effects (synthesised, no files)
   vfx.js                Slash arcs, sparks, bursts, dust, slow-mo overlay
@@ -56,7 +56,8 @@ tests/
 - **Time control (`timeController.js`).** Holding E slows the world to 0.35x while the player still moves at 0.85x. The player's speed boost blends in over 60 ms instead of snapping, and the blend pauses during hit-stop. Slow-mo drains focus energy and recharges when released. Hit-stop briefly pauses physics on every hit, timed in real time so it always ends.
 - **Enemies (`enemy.js`).** Rushers patrol, chase, flash orange with a `!` before lunging, then recover. Gunners keep their distance, show a red aim laser, then fire. Both flash white and get knocked back when hit.
 - **Bullets and parries (`bullet.js`).** Slashing a bullet deflects it toward the nearest enemy at higher speed, where it deals damage.
-- **Waves.** Three waves (2 rushers, then 2 + 1 gunner, then 3 + 2). Spawn points blink before enemies appear. Clearing wave 3 wins; HP reaching 0 loses.
+- **Waves.** Waves 1 and 2 are troopers (2 rushers, then 2 rushers + 1 gunner); spawn points blink before enemies appear. HP reaching 0 loses.
+- **Boss: the Vault Guardian (wave 3).** One large red trooper (20 HP, 10x a rusher) hovers along the top-platform level, gliding between the two top ledges. Every 2 seconds it winds up (flashes orange) and fires a big shot at your position (15 damage). Slash a shot to parry it and it flies straight back at the boss, leading its movement; you can also jump-slash it from the middle platform as it passes overhead. Its health bar sits under the wave counter, and its death triggers the victory outro immediately.
 - **Records (localStorage).** Best clear time (`neon_katana_best_time`) and highest combo (`neon_katana_max_combo`) are saved and shown on the HUD and end cards, with a `★ NEW BEST!` highlight. Storage access is wrapped in `try/catch`, so corrupted values or blocked storage never stop the game.
 - **Audio and effects (`audio.js`, `vfx.js`).** All sounds are generated with Web Audio after the first key or click (browser autoplay rules). Effects use Phaser shapes and tweens, plus a tint and scanlines while slow-mo is active.
 
