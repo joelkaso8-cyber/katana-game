@@ -54,7 +54,10 @@ export class Props {
             ? CONFIG.SHARD_PICKUP_VALUE_LATE
             : CONFIG.SHARD_PICKUP_VALUE;
         const shards = randInt(CONFIG.SHARD_PICKUPS_MIN, CONFIG.SHARD_PICKUPS_MAX);
-        for (let i = 0; i < shards; i++) this.addShard(arena.randomSurfacePoint({ taken, spacing: 48 }), value);
+        // Never right on top of the player (it would vanish into the run total before it is seen).
+        for (let i = 0; i < shards; i++) {
+            this.addShard(arena.randomSurfacePoint({ avoidX: playerX, avoidDist: 120, taken, spacing: 48 }), value);
+        }
     }
 
     addShard({ x, top }, value) {

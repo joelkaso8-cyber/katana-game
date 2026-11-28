@@ -128,6 +128,7 @@ export class Player {
         this.hp = Math.max(0, this.hp - amount * this.damageTakenMult);
         this.invincibleUntil = performance.now() + CONFIG.PLAYER_HIT_INVULN;
         this.justDamaged = true;
+        this.scene.events.emit('player-damaged', amount * this.damageTakenMult);
 
         const boost = this.timeController.getPlayerVelocityBoost();
         const dir = this.sprite.x >= fromX ? 1 : -1;

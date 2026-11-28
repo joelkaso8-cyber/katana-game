@@ -4,6 +4,7 @@ import { MenuScene } from './scenes/menu.js';
 import { GameScene } from './scenes/game.js';
 import { UIScene } from './scenes/ui.js';
 import { migrateSave } from './save.js';
+import { debugEnabled, installTestHooks } from './debug.js';
 
 // Save schema v1 -> v2 before anything reads the save (idempotent, never throws).
 migrateSave();
@@ -29,3 +30,6 @@ window.__NEON = new Phaser.Game({
     // MenuScene runs first (it skips itself under Playwright).
     scene: [MenuScene, GameScene, UIScene],
 });
+
+// ?debug=1 only: window.__test__ hooks for tests (inert otherwise).
+if (debugEnabled()) installTestHooks(window.__NEON);

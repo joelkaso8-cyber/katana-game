@@ -18,9 +18,44 @@ function stopEvent(event) {
     if (event && event.stopPropagation) event.stopPropagation();
 }
 
-// Bottom button row: HEAT · ARMORY · RECORDS
-const BTN_W = 240;
-const BTN_STEP = 252;
+// Bottom button row: HEAT · ARMORY · RECORDS · GUIDE (compact)
+const BTN_W = 220;
+const BTN_GAP = 12;
+const GUIDE_BTN_W = 100;
+const ROW_SPAN = 3 * BTN_W + GUIDE_BTN_W + 3 * BTN_GAP;
+const btnX = (i) => CX - ROW_SPAN / 2 + i * (BTN_W + BTN_GAP) + BTN_W / 2; // i = 0..2
+const guideBtnX = () => CX + ROW_SPAN / 2 - GUIDE_BTN_W / 2;
+
+// Panel fade-in; the modal state machine ignores new open requests until it ends.
+const MODAL_FADE_MS = 140;
+
+// Guide panel (Phase M)
+const GUIDE_W = 980;
+const GUIDE_H = 540;
+const GUIDE_TOP = (CONFIG.ARENA_HEIGHT - GUIDE_H) / 2;
+const GUIDE_ACCENT = 0xa066ff;
+const GUIDE_CONTROLS = [
+    ['Move', 'A / D  or  ← / →'],
+    ['Jump · wall-jump', 'SPACE / W'],
+    ['Drop through', 'S / ↓'],
+    ['Dash', 'SHIFT / right click'],
+    ['Slash · parry', 'J / left click'],
+    ['Slow-mo (hold)', 'E'],
+    ['Restart', 'R'],
+    ['Mute', 'M'],
+];
+const GUIDE_MENU_KEYS = [
+    ['Heat', 'H'], ['Armory', 'A'], ['Records', 'T'], ['Guide', 'I / ?'], ['Close a panel', 'ESC'],
+];
+const GUIDE_LOOP = [
+    `${CONFIG.WAVES.length} waves in ${CONFIG.THEMES.length} districts, a boss every ${CONFIG.WAVES_PER_THEME}th`,
+    'Pick a perk card after each cleared wave',
+    'Chronos Shards buy permanent upgrades here and weapons in the Armory',
+    `Heat 0-${CONFIG.HEAT_MAX}: harder runs, +${Math.round(CONFIG.HEAT_SHARD_BONUS * 100)}% shards per Heat level`,
+    'Weapon Mastery ranks I-V from kills with each weapon',
+    'Beat Dr. Vance on wave 30 for the True Ending',
+];
+const MODAL_KEYS = { armory: 'A', heat: 'H', records: 'T' };
 
 // Heat panel
 const HEAT_W = 860;
@@ -107,6 +142,11 @@ export class MenuScene extends Phaser.Scene {
         this.armory = null;
         this.heatPanel = null;
         this.records = null;
+        this.guide = null;
+        // Modal state machine (Phase M): one source of truth for every menu panel.
+        this.activeModal = null;          // null | 'guide' | 'armory' | 'heat' | 'records'
+        this.modalTransitioning = false;  // true while a panel fades in
+        this.pointerReleasedSinceOpen = true;
         this.pointerLockUntil = 0;
         if (isAutomatedBrowser()) {
             this.startMission();
@@ -146,52 +186,64 @@ export class MenuScene extends Phaser.Scene {
         this.startBtn.on('pointerout', () => this.startBtn.setFillStyle(0x11151d));
         this.startBtn.on('pointerdown', (p) => { if (!p.rightButtonDown() && !this.pointerLocked()) this.startMission(); });
 
-        // Button row: HEAT (left) · ARMORY (centre) · RECORDS (right).
+        // Button row: HEAT · ARMORY · RECORDS · GUIDE.
         const armoryY = startY + 60;
         this.armoryBtn = this.add
-            .rectangle(CX, armoryY, BTN_W, 40, 0x11151d)
+            .rectangle(btnX(1), armoryY, BTN_W, 40, 0x11151d)
             .setStrokeStyle(1, 0xffdd66)
             .setInteractive({ useHandCursor: true });
         this.armoryLabel = this.add
-            .text(CX, armoryY, '', { ...MONO, fontSize: '15px', fontStyle: 'bold', color: '#ffdd66' })
+            .text(btnX(1), armoryY, '', { ...MONO, fontSize: '15px', fontStyle: 'bold', color: '#ffdd66' })
             .setOrigin(0.5);
         this.armoryBtn.on('pointerover', () => this.armoryBtn.setFillStyle(0x1a2230));
         this.armoryBtn.on('pointerout', () => this.armoryBtn.setFillStyle(0x11151d));
         this.armoryBtn.on('pointerdown', (p) => { if (!p.rightButtonDown() && !this.pointerLocked()) this.openArmory(); });
 
         this.heatBtn = this.add
-            .rectangle(CX - BTN_STEP, armoryY, BTN_W, 40, 0x11151d)
+            .rectangle(btnX(0), armoryY, BTN_W, 40, 0x11151d)
             .setStrokeStyle(1, CONFIG.HEAT_COLOR)
             .setInteractive({ useHandCursor: true });
         this.heatLabel = this.add
-            .text(CX - BTN_STEP, armoryY, '', { ...MONO, fontSize: '15px', fontStyle: 'bold', color: hex(CONFIG.HEAT_COLOR) })
+            .text(btnX(0), armoryY, '', { ...MONO, fontSize: '15px', fontStyle: 'bold', color: hex(CONFIG.HEAT_COLOR) })
             .setOrigin(0.5);
         this.heatBtn.on('pointerover', () => this.heatBtn.setFillStyle(0x1a2230));
         this.heatBtn.on('pointerout', () => this.heatBtn.setFillStyle(0x11151d));
         this.heatBtn.on('pointerdown', (p) => { if (!p.rightButtonDown() && !this.pointerLocked()) this.openHeat(); });
 
         this.recordsBtn = this.add
-            .rectangle(CX + BTN_STEP, armoryY, BTN_W, 40, 0x11151d)
+            .rectangle(btnX(2), armoryY, BTN_W, 40, 0x11151d)
             .setStrokeStyle(1, REC_ACCENT)
             .setInteractive({ useHandCursor: true });
         this.recordsLabel = this.add
-            .text(CX + BTN_STEP, armoryY, '', { ...MONO, fontSize: '15px', fontStyle: 'bold', color: hex(REC_ACCENT) })
+            .text(btnX(2), armoryY, '', { ...MONO, fontSize: '15px', fontStyle: 'bold', color: hex(REC_ACCENT) })
             .setOrigin(0.5);
         this.recordsBtn.on('pointerover', () => this.recordsBtn.setFillStyle(0x1a2230));
         this.recordsBtn.on('pointerout', () => this.recordsBtn.setFillStyle(0x11151d));
         this.recordsBtn.on('pointerdown', (p) => { if (!p.rightButtonDown() && !this.pointerLocked()) this.openRecords(); });
 
+        this.guideBtn = this.add
+            .rectangle(guideBtnX(), armoryY, GUIDE_BTN_W, 40, 0x11151d)
+            .setStrokeStyle(1, GUIDE_ACCENT)
+            .setInteractive({ useHandCursor: true });
+        this.add
+            .text(guideBtnX(), armoryY, 'GUIDE', { ...MONO, fontSize: '15px', fontStyle: 'bold', color: hex(GUIDE_ACCENT) })
+            .setOrigin(0.5);
+        this.guideBtn.on('pointerover', () => this.guideBtn.setFillStyle(0x1a2230));
+        this.guideBtn.on('pointerout', () => this.guideBtn.setFillStyle(0x11151d));
+        this.guideBtn.on('pointerdown', (p) => { if (!p.rightButtonDown() && !this.pointerLocked()) this.openGuide(); });
+
         this.message = this.add
             .text(CX, armoryY + 42, '', { ...MONO, fontSize: '14px', color: '#ff6677' })
             .setOrigin(0.5);
         this.add
-            .text(CX, CONFIG.ARENA_HEIGHT - 28, '1 / 2 / 3 or BUY to upgrade  ·  H heat  ·  A armory  ·  T records  ·  M sound  ·  SPACE start', {
+            .text(CX, CONFIG.ARENA_HEIGHT - 28, '1 / 2 / 3 or BUY to upgrade  ·  H heat  ·  A armory  ·  T records  ·  I guide  ·  M sound  ·  SPACE start', {
                 ...MONO, fontSize: '13px', color: '#7a8496',
             })
             .setOrigin(0.5);
 
         this.input.keyboard.on('keydown', this.onKey, this);
         this.input.on('pointerdown', this.unlockAudio, this);
+        this.input.on('pointerup', this.onPointerUp, this);
         this.events.once('shutdown', this.cleanup, this);
         this.refresh();
     }
@@ -239,8 +291,8 @@ export class MenuScene extends Phaser.Scene {
             this.heatLabel.setText(`HEAT  ${heat.selected} / ${heat.unlocked}`);
         }
         if (this.recordsLabel) {
-            const list = achievementList();
-            this.recordsLabel.setText(`RECORDS · ${list.filter((a) => a.unlocked).length} / ${list.length}`);
+            const main = achievementList().filter((a) => !a.def.optional);
+            this.recordsLabel.setText(`RECORDS · ${main.filter((a) => a.unlocked).length} / ${main.length}`);
         }
 
         for (const row of this.rows) {
@@ -277,8 +329,19 @@ export class MenuScene extends Phaser.Scene {
 
     onKey(event) {
         if (!event || event.repeat) return;
+        if (!this.scene.isActive()) return; // H / A / T / I are menu-only hotkeys
         this.unlockAudio();
         const K = Phaser.Input.Keyboard.KeyCodes;
+        // Panel hotkeys toggle through the modal state machine; ESC closes whatever is open.
+        const target = this.modalForKey(event, K);
+        if (target) {
+            this.openModal(target);
+            return;
+        }
+        if (event.keyCode === K.ESC) {
+            this.closeModal();
+            return;
+        }
         if (this.armory) {
             this.onArmoryKey(event, K);
             return;
@@ -291,16 +354,8 @@ export class MenuScene extends Phaser.Scene {
             this.onRecordsKey(event, K);
             return;
         }
-        if (event.keyCode === K.T) {
-            this.openRecords();
-            return;
-        }
-        if (event.keyCode === K.A) {
-            this.openArmory();
-            return;
-        }
-        if (event.keyCode === K.H) {
-            this.openHeat();
+        if (this.guide) {
+            if (event.keyCode === K.M) audio.toggleMute();
             return;
         }
         const buyIndex = {
@@ -324,13 +379,84 @@ export class MenuScene extends Phaser.Scene {
     // closes it; everything it creates lives in one container.
     // =====================================================================
 
-    /** True while any menu panel (Armory, Heat, Records) is open. */
+    /** True while any menu panel (Armory, Heat, Records, Guide) is open. */
     overlayOpen() {
-        return !!(this.armory || this.heatPanel || this.records);
+        return this.activeModal !== null;
     }
 
-    openArmory() {
-        if (this.overlayOpen() || this.starting) return;
+    // =====================================================================
+    // Modal state machine (Phase M). Every panel opens and closes through here:
+    // the same target toggles it shut, another target closes the open one first
+    // (same frame, closing is instant), and a request during a fade-in is ignored.
+    // So two panels are never on screen together and a switch never leaves none.
+    // =====================================================================
+
+    /** 'armory' | 'heat' | 'records' | 'guide' for a panel hotkey, else null. ? uses event.key (any layout). */
+    modalForKey(event, K) {
+        if (event.key === '?' || event.keyCode === K.I) return 'guide';
+        for (const [target, letter] of Object.entries(MODAL_KEYS)) {
+            if (event.keyCode === K[letter]) return target;
+        }
+        return null;
+    }
+
+    openModal(target) {
+        if (this.starting || this.modalTransitioning) return false;
+        if (this.activeModal === target) {
+            this.closeModal();
+            return false;
+        }
+        if (this.activeModal !== null) this.closeModal();
+        const ptr = this.input.activePointer;
+        this.pointerReleasedSinceOpen = !(ptr && ptr.isDown);
+        this.activeModal = target;
+        this.modalTransitioning = true;
+        const build = {
+            armory: () => this.buildArmory(),
+            heat: () => this.buildHeat(),
+            records: () => this.buildRecords(),
+            guide: () => this.buildGuide(),
+        }[target];
+        build();
+        return true;
+    }
+
+    /** Closes whichever panel is open (a no-op when none is). */
+    closeModal() {
+        const close = {
+            armory: () => this.closeArmory(),
+            heat: () => this.closeHeat(),
+            records: () => this.closeRecords(),
+            guide: () => this.closeGuide(),
+        }[this.activeModal];
+        if (close) close();
+    }
+
+    /** Fades a new panel in; new open requests wait until it is fully shown. */
+    fadeIn(c) {
+        c.setAlpha(0);
+        this.tweens.add({
+            targets: c, alpha: 1, duration: MODAL_FADE_MS,
+            onComplete: () => { if (c.active) this.modalTransitioning = false; },
+        });
+    }
+
+    /** Every close path ends here: the state machine is free again. */
+    modalClosed() {
+        this.activeModal = null;
+        this.modalTransitioning = false;
+    }
+
+    onPointerUp() {
+        this.pointerReleasedSinceOpen = true;
+    }
+
+    openArmory() { return this.openModal('armory'); }
+    openHeat() { return this.openModal('heat'); }
+    openRecords() { return this.openModal('records'); }
+    openGuide() { return this.openModal('guide'); }
+
+    buildArmory() {
         const c = this.add.container(0, 0).setDepth(100);
         const cy = CONFIG.ARENA_HEIGHT / 2;
 
@@ -401,8 +527,7 @@ export class MenuScene extends Phaser.Scene {
         });
 
         this.armory = { container: c, cards, shards, msg };
-        c.setAlpha(0);
-        this.tweens.add({ targets: c, alpha: 1, duration: 140 });
+        this.fadeIn(c);
         this.refreshArmory();
     }
 
@@ -475,6 +600,7 @@ export class MenuScene extends Phaser.Scene {
         this.armory = null;
         this.tweens.killTweensOf(a.container);
         a.container.destroy(); // also removes every card's pointer listeners
+        this.modalClosed();
         this.armCloseLock();
     }
 
@@ -490,6 +616,8 @@ export class MenuScene extends Phaser.Scene {
     armCloseLock() {
         this.pointerLockUntil = performance.now() + CONFIG.ARMORY_CLOSE_LOCK_MS;
         this.registry.set('attackLockUntil', this.pointerLockUntil);
+        // Release-before-slash: a button held since the panel opened must come up first.
+        if (!this.pointerReleasedSinceOpen) this.registry.set('requireRelease', true);
     }
 
     /** Dim + panel in one depth-100 container. A click on the dim closes; the panel swallows clicks. */
@@ -509,8 +637,7 @@ export class MenuScene extends Phaser.Scene {
             .setInteractive();
         panel.on('pointerdown', (_p, _x, _y, event) => stopEvent(event));
         c.add([dim, panel]);
-        c.setAlpha(0);
-        this.tweens.add({ targets: c, alpha: 1, duration: 140 });
+        this.fadeIn(c);
         return c;
     }
 
@@ -518,8 +645,7 @@ export class MenuScene extends Phaser.Scene {
     // Heat (Phase K): pick 0-5 for the next run. Locked levels can't be picked.
     // =====================================================================
 
-    openHeat() {
-        if (this.overlayOpen() || this.starting) return;
+    buildHeat() {
         const accent = CONFIG.HEAT_COLOR;
         const c = this.buildPanel(HEAT_W, HEAT_H, accent, () => this.closeHeat());
         const left = CX - HEAT_ROW_W / 2;
@@ -635,6 +761,7 @@ export class MenuScene extends Phaser.Scene {
         this.heatPanel = null;
         this.tweens.killTweensOf(hp.container);
         hp.container.destroy();
+        this.modalClosed();
         this.armCloseLock();
     }
 
@@ -643,8 +770,7 @@ export class MenuScene extends Phaser.Scene {
     // Each tab draws into its own child container, rebuilt on every switch.
     // =====================================================================
 
-    openRecords(tab = 0) {
-        if (this.overlayOpen() || this.starting) return;
+    buildRecords(tab = 0) {
         const c = this.buildPanel(REC_W, REC_H, REC_ACCENT, () => this.closeRecords());
         const left = CX - REC_W / 2;
         const title = this.add
@@ -695,7 +821,8 @@ export class MenuScene extends Phaser.Scene {
             t.text.setColor(on ? hex(REC_ACCENT) : '#8899aa');
         });
         const list = achievementList();
-        r.count.setText(`★ ${list.filter((a) => a.unlocked).length} / ${list.length}`);
+        const main = list.filter((a) => !a.def.optional);
+        r.count.setText(`★ ${main.filter((a) => a.unlocked).length} / ${main.length}`);
         if (index === 0) this.drawAchievements(r.body, list);
         else this.drawArchive(r.body);
     }
@@ -703,15 +830,15 @@ export class MenuScene extends Phaser.Scene {
     drawAchievements(body, list) {
         const left = CX - REC_W / 2 + 50;
         const w = REC_W - 100;
-        const rowH = 62;
-        list.forEach(({ def, unlocked, progress }, i) => {
-            const y = REC_TOP + 104 + i * (rowH + 6);
+        const rowH = 52;
+        list.forEach(({ def, unlocked, progress, goal }, i) => {
+            const y = REC_TOP + 100 + i * (rowH + 4);
             const bg = this.add.rectangle(left, y, w, rowH, unlocked ? 0x0f1d26 : 0x11151d).setOrigin(0).setStrokeStyle(1, 0x2a3242);
             const stripe = this.add.rectangle(left, y, 4, rowH, unlocked ? REC_ACCENT : 0x2a3242).setOrigin(0);
-            const name = this.add.text(left + 20, y + 10, def.title, {
+            const name = this.add.text(left + 20, y + 7, def.title, {
                 ...MONO, fontSize: '17px', fontStyle: 'bold', color: unlocked ? '#ffffff' : '#8899aa',
             });
-            const desc = this.add.text(left + 20, y + 36, def.desc, { ...MONO, fontSize: '12px', color: '#8899aa' });
+            const desc = this.add.text(left + 20, y + 30, def.desc, { ...MONO, fontSize: '12px', color: '#8899aa' });
             const parts = [bg, stripe, name, desc];
             const rx = left + w - 20;
             if (unlocked) {
@@ -721,9 +848,9 @@ export class MenuScene extends Phaser.Scene {
             } else if (progress !== null) {
                 const barW = 180;
                 parts.push(
-                    this.add.text(rx, y + 18, `${progress} / ${def.goal}`, { ...MONO, fontSize: '13px', color: '#c8d0de' }).setOrigin(1, 0.5),
-                    this.add.rectangle(rx - barW, y + 40, barW, 6, 0x222831).setOrigin(0, 0.5),
-                    this.add.rectangle(rx - barW, y + 40, Math.max(1, barW * (progress / def.goal)), 6, REC_ACCENT).setOrigin(0, 0.5),
+                    this.add.text(rx, y + 15, `${progress} / ${goal}`, { ...MONO, fontSize: '13px', color: '#c8d0de' }).setOrigin(1, 0.5),
+                    this.add.rectangle(rx - barW, y + 36, barW, 6, 0x222831).setOrigin(0, 0.5),
+                    this.add.rectangle(rx - barW, y + 36, Math.max(1, barW * (progress / goal)), 6, REC_ACCENT).setOrigin(0, 0.5),
                 );
             } else {
                 parts.push(this.add.text(rx, y + rowH / 2, 'LOCKED', { ...MONO, fontSize: '14px', fontStyle: 'bold', color: '#5a6272' }).setOrigin(1, 0.5));
@@ -798,6 +925,83 @@ export class MenuScene extends Phaser.Scene {
         this.records = null;
         this.tweens.killTweensOf(r.container);
         r.container.destroy();
+        this.modalClosed();
+        this.armCloseLock();
+    }
+
+    // =====================================================================
+    // Guide (Phase M): controls and the core loop. Same panel guard, plus a
+    // close button that stops its click like every other control.
+    // =====================================================================
+
+    buildGuide() {
+        const c = this.buildPanel(GUIDE_W, GUIDE_H, GUIDE_ACCENT, () => this.closeGuide());
+        const left = CX - GUIDE_W / 2;
+        const accent = hex(GUIDE_ACCENT);
+        const parts = [
+            this.add.text(CX, GUIDE_TOP + 32, 'GUIDE', { ...MONO, fontSize: '30px', fontStyle: 'bold', color: accent }).setOrigin(0.5),
+            this.add.text(CX, GUIDE_TOP + GUIDE_H - 22, 'I / ? or ESC or click outside to close', {
+                ...MONO, fontSize: '13px', color: '#7a8496',
+            }).setOrigin(0.5),
+        ];
+
+        const closeBtn = this.add
+            .rectangle(left + GUIDE_W - 30, GUIDE_TOP + 30, 36, 36, 0x11151d)
+            .setStrokeStyle(1, GUIDE_ACCENT)
+            .setInteractive({ useHandCursor: true });
+        const closeX = this.add.text(left + GUIDE_W - 30, GUIDE_TOP + 30, '✕', { ...MONO, fontSize: '18px', color: accent }).setOrigin(0.5);
+        closeBtn.on('pointerover', () => closeBtn.setFillStyle(0x1a2230));
+        closeBtn.on('pointerout', () => closeBtn.setFillStyle(0x11151d));
+        closeBtn.on('pointerdown', (_p, _x, _y, event) => {
+            stopEvent(event);
+            this.closeGuide();
+        });
+        parts.push(closeBtn, closeX);
+
+        // Left column: controls in game and in the menu.
+        const colL = left + 48;
+        const head = (x, y, text) => this.add.text(x, y, text, { ...MONO, fontSize: '15px', fontStyle: 'bold', color: accent });
+        parts.push(head(colL, GUIDE_TOP + 74, 'CONTROLS'));
+        GUIDE_CONTROLS.forEach(([action, keys], i) => {
+            const y = GUIDE_TOP + 104 + i * 26;
+            parts.push(
+                this.add.text(colL, y, action, { ...MONO, fontSize: '14px', color: '#aab0bf' }),
+                this.add.text(colL + 200, y, keys, { ...MONO, fontSize: '14px', fontStyle: 'bold', color: '#e0e6f0' }),
+            );
+        });
+        const menuTop = GUIDE_TOP + 104 + GUIDE_CONTROLS.length * 26 + 18;
+        parts.push(head(colL, menuTop, 'MENU'));
+        GUIDE_MENU_KEYS.forEach(([action, keys], i) => {
+            const y = menuTop + 28 + i * 24;
+            parts.push(
+                this.add.text(colL, y, action, { ...MONO, fontSize: '14px', color: '#aab0bf' }),
+                this.add.text(colL + 200, y, keys, { ...MONO, fontSize: '14px', fontStyle: 'bold', color: '#e0e6f0' }),
+            );
+        });
+
+        // Right column: the core loop.
+        const colR = CX + 30;
+        parts.push(head(colR, GUIDE_TOP + 74, 'CORE LOOP'));
+        let loopY = GUIDE_TOP + 104;
+        for (const line of GUIDE_LOOP) {
+            const t = this.add.text(colR, loopY, `·  ${line}`, {
+                ...MONO, fontSize: '14px', color: '#c8d0de', wordWrap: { width: GUIDE_W / 2 - 80, useAdvancedWrap: true }, lineSpacing: 3,
+            });
+            parts.push(t);
+            loopY += t.height + 12; // wrapped lines push the next item down
+        }
+
+        c.add(parts);
+        this.guide = { container: c, closeBtn };
+    }
+
+    closeGuide() {
+        const g = this.guide;
+        if (!g) return;
+        this.guide = null;
+        this.tweens.killTweensOf(g.container);
+        g.container.destroy();
+        this.modalClosed();
         this.armCloseLock();
     }
 
@@ -812,8 +1016,10 @@ export class MenuScene extends Phaser.Scene {
         this.closeArmory();
         this.closeHeat();
         this.closeRecords();
+        this.closeGuide();
         this.input.keyboard.off('keydown', this.onKey, this);
         this.input.off('pointerdown', this.unlockAudio, this);
+        this.input.off('pointerup', this.onPointerUp, this);
         this.rows = [];
     }
 }

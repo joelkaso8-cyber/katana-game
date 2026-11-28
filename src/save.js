@@ -10,6 +10,7 @@
 //   Phase K: selectedHeat (0-5), heat { unlocked, bestCleared }
 //   Phase L: archive [runs, newest first], career { runs, victories, trueEndings, kills },
 //            mastery { WEAPON_ID: { kills, clears, bestHeat } }, achievements.inferno / .bladeMaster
+//   Phase M: flags { vanceHitless }, achievements.phantomBlade / .neonLegend
 // migrateSave() runs on boot. It never touches a v1 key and is idempotent: once
 // the version is 2 and the record parses, it does nothing. Every read and write
 // goes through Storage, so blocked or corrupted storage never throws.
@@ -28,10 +29,16 @@ export const ACHIEVEMENTS = {
     // Phase L (sparse: stored once first written)
     inferno:      { id: 'inferno',      title: 'INFERNO',       desc: 'Clear wave 30 at Heat 5' },
     bladeMaster:  { id: 'bladeMaster',  title: 'BLADE MASTER',  desc: 'Reach Mastery III with any weapon', goal: CONFIG.MASTERY_RANKS[2] },
+    // Phase M. `optional` ones stay out of the menu's "N / 6" count.
+    phantomBlade: { id: 'phantomBlade', title: 'PHANTOM BLADE', desc: 'Defeat Dr. Vance on Wave 30 without taking damage during his fight', optional: true },
+    neonLegend:   { id: 'neonLegend',   title: 'NEON LEGEND',   desc: 'Unlock all other achievements', optional: true },
 };
 
 // Achievements added after Phase J live in the record only once written.
-const SPARSE_ACHIEVEMENTS = ['inferno', 'bladeMaster'];
+const SPARSE_ACHIEVEMENTS = ['inferno', 'bladeMaster', 'phantomBlade', 'neonLegend'];
+// NEON LEGEND needs every achievement except itself (later phases' additions included;
+// once unlocked it is never taken back).
+const LEGEND_OTHERS = Object.keys(ACHIEVEMENTS).filter((id) => id !== 'neonLegend');
 const RUN_RESULTS = ['victory', 'defeat'];
 
 /** A fresh v2 record (what a brand-new or freshly migrated save starts with). */
@@ -105,6 +112,7 @@ function normalize(raw) {
     for (const id of SPARSE_ACHIEVEMENTS) {
         if (isObj(a[id])) save.achievements[id] = achievementEntry(id, a[id]);
     }
+    if (isObj(raw.flags)) save.flags = { vanceHitless: raw.flags.vanceHitless === true };
     if (Array.isArray(raw.archive)) {
         save.archive = raw.archive.map(normalizeRun).filter(Boolean).slice(0, CONFIG.ARCHIVE_MAX);
     }
@@ -167,28 +175,75 @@ export function migrateSave() {
     return { migrated: true, save };
 }
 
-/** Marks an achievement unlocked. True only the first time (that's when the toast fires). */
+/**
+ * Marks an achievement unlocked. True only the first time (that's when the toast
+ * fires); a repeat is a no-op. Every first unlock then checks NEON LEGEND.
+ */
 export function unlockAchievement(id) {
     if (!ACHIEVEMENTS[id]) return false;
     const save = loadSave();
+    if (save.achievements[id]?.unlocked) return false;
     const entry = save.achievements[id] || (save.achievements[id] = achievementEntry(id));
-    if (entry.unlocked) return false;
     entry.unlocked = true;
     if (id === 'trueEnding') save.trueEndingUnlocked = true;
     writeSave(save);
+    if (id !== 'neonLegend') cascadeLegend();
     return true;
+}
+
+/** NEON LEGEND unlocks itself once every other achievement is unlocked. */
+function cascadeLegend() {
+    const save = loadSave();
+    if (save.achievements.neonLegend?.unlocked) return false;
+    if (!LEGEND_OTHERS.every((id) => save.achievements[id]?.unlocked)) return false;
+    return unlockAchievement('neonLegend');
+}
+
+/**
+ * Unlocks `id` and returns every id that this unlocked, in toast order:
+ * [] (already had it), [id], or [id, 'neonLegend'] when it completed the set.
+ */
+export function unlockChain(id) {
+    const legendBefore = isUnlocked('neonLegend');
+    if (!unlockAchievement(id)) return [];
+    return !legendBefore && id !== 'neonLegend' && isUnlocked('neonLegend') ? [id, 'neonLegend'] : [id];
 }
 
 export function isUnlocked(id) {
     return !!(ACHIEVEMENTS[id] && loadSave().achievements[id]?.unlocked);
 }
 
-/** Every achievement in display order with { def, unlocked, progress } (progress only when it has a goal). */
+/**
+ * Every achievement in display order with { def, unlocked, progress, goal }.
+ * progress/goal are null when there is nothing to count. PHANTOM BLADE is 0/1;
+ * NEON LEGEND counts the other achievements live.
+ */
 export function achievementList(save = loadSave()) {
+    const has = (id) => !!save.achievements[id]?.unlocked;
     return Object.values(ACHIEVEMENTS).map((def) => {
         const e = save.achievements[def.id] || achievementEntry(def.id);
-        return { def, unlocked: e.unlocked, progress: def.goal ? Math.min(e.progress ?? 0, def.goal) : null };
+        if (def.id === 'phantomBlade') return { def, unlocked: e.unlocked, progress: e.unlocked ? 1 : 0, goal: 1 };
+        if (def.id === 'neonLegend') {
+            return { def, unlocked: e.unlocked, progress: LEGEND_OTHERS.filter(has).length, goal: LEGEND_OTHERS.length };
+        }
+        return { def, unlocked: e.unlocked, progress: def.goal ? Math.min(e.progress ?? 0, def.goal) : null, goal: def.goal ?? null };
     });
+}
+
+// ----- Phase M flags -----
+
+/** { vanceHitless }: false on any save written before Phase M. */
+export function getFlags(save = loadSave()) {
+    return { vanceHitless: !!(save.flags && save.flags.vanceHitless) };
+}
+
+/** Sets the PHANTOM BLADE fight flag (writes only on a change). */
+export function setVanceHitless(value) {
+    const save = loadSave();
+    const v = value === true;
+    if (getFlags(save).vanceHitless === v && save.flags) return true;
+    save.flags = { ...(save.flags || {}), vanceHitless: v };
+    return writeSave(save);
 }
 
 /** One successful parry. Returns the ids unlocked by it ([] or ['parryMaster']). */
@@ -198,7 +253,7 @@ export function recordParry() {
     const goal = ACHIEVEMENTS.parryMaster.goal;
     save.achievements.parryMaster.progress = Math.min(save.lifetime.totalParries, goal);
     writeSave(save);
-    if (save.lifetime.totalParries >= goal && unlockAchievement('parryMaster')) return ['parryMaster'];
+    if (save.lifetime.totalParries >= goal) return unlockChain('parryMaster');
     return [];
 }
 
@@ -211,7 +266,7 @@ export function recordShards(balance) {
         save.achievements.shardHoarder.progress = Math.min(save.lifetime.peakShards, goal);
         writeSave(save);
     }
-    if (save.lifetime.peakShards >= goal && unlockAchievement('shardHoarder')) return ['shardHoarder'];
+    if (save.lifetime.peakShards >= goal) return unlockChain('shardHoarder');
     return [];
 }
 
@@ -324,8 +379,8 @@ export function finishRun(run = {}) {
     writeSave(save);
 
     const achievements = [];
-    if (bestKills >= goal && unlockAchievement('bladeMaster')) achievements.push('bladeMaster');
-    if (cleared && heat >= HEAT_MAX && unlockAchievement('inferno')) achievements.push('inferno');
+    if (bestKills >= goal) achievements.push(...unlockChain('bladeMaster'));
+    if (cleared && heat >= HEAT_MAX) achievements.push(...unlockChain('inferno'));
     return { entry, rankUp: rankAfter > rankBefore ? rankAfter : null, achievements };
 }
 

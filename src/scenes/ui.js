@@ -2,6 +2,10 @@ import Phaser from 'phaser';
 import { CONFIG } from '../config.js';
 import { audio } from '../audio.js';
 import { PERKS } from '../perks.js';
+import { achievementList } from '../save.js';
+
+// Achievement rows every end card shows (Phase M).
+const END_CARD_ACHIEVEMENTS = ['phantomBlade', 'neonLegend'];
 
 const BAR_W = 200;
 const BAR_H = 12;
@@ -1214,8 +1218,24 @@ export class UIScene extends Phaser.Scene {
                 .setDepth(201);
         }
 
+        // Phase M rows: PHANTOM BLADE and NEON LEGEND, text straight from ACHIEVEMENTS.
+        const list = achievementList();
+        this.endAchievementRows = END_CARD_ACHIEVEMENTS.map((id, i) => {
+            const a = list.find((x) => x.def.id === id);
+            const count = id === 'neonLegend' && !a.unlocked ? `  (${a.progress} / ${a.goal})` : '';
+            return this.add
+                .text(cx, cy + 160 + i * 22, `${a.unlocked ? '✓' : '·'} ${a.def.title}  ·  ${a.def.desc}${count}`, {
+                    ...MONO,
+                    fontSize: '13px',
+                    color: a.unlocked ? cssColor(0x22e0ff) : '#7a8496',
+                    fontStyle: a.unlocked ? 'bold' : 'normal',
+                })
+                .setOrigin(0.5)
+                .setDepth(201);
+        });
+
         this.add
-            .text(cx, cy + 166, prompt, {
+            .text(cx, cy + 222, prompt, {
                 ...MONO,
                 fontSize: '20px',
                 color: '#ffffff',

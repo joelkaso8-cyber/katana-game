@@ -1,6 +1,6 @@
 # Neon Katana
 
-A fast 2D action arena game built with Phaser 3.90 and Vite. Fight through 30 waves across a scrolling 2400 px arena with a katana, slow-mo and parries: six stages, six boss fights ending with Dr. Vance, loot, roguelite perks, a style rank, Heat 0-5 difficulty, weapon Mastery, a Run Archive, six achievements and a True Ending.
+A fast 2D action arena game built with Phaser 3.90 and Vite. Fight through 30 waves across a scrolling 2400 px arena with a katana, slow-mo and parries: six stages, six boss fights ending with Dr. Vance, loot, roguelite perks, a style rank, Heat 0-5 difficulty, weapon Mastery, a Run Archive, eight achievements, an in-menu Guide and a True Ending.
 
 ## Run it
 
@@ -29,6 +29,7 @@ src/
   upgrades.js           Permanent upgrades and Armory weapons bought with Chronos Shards in the menu
   save.js               Save schema v2: v1 -> v2 migration, achievements, True Ending, Heat state, Run Archive, Mastery
   heat.js               Heat 0-5: clampHeat() and the stacked heatModifiers()
+  debug.js              ?debug=1 only: window.__test__ hooks for tests (inert otherwise)
   timeController.js     Slow-mo, energy, player boost blending, hit-stop
   player.js             Movement, jump, wall-jump, dash, slash, damage
   enemy.js              Rusher, Gunner, Drone, Turret, the hovering bosses, the Chronos Phantom, Dr. Vance (VanceBoss), applyElite()
@@ -39,7 +40,7 @@ src/
   story.js              Speakers and all dialogue scripts (intro, radio comms, Vance defeat, outro, True Ending)
   dialogue.js           DialogueRunner: plays scripts, pauses the world, handles choices
   scenes/
-    menu.js             Main menu, shard shop, Heat, Armory and Records panels (skipped under Playwright)
+    menu.js             Main menu, shard shop, Heat / Armory / Records / Guide panels in one modal state machine (skipped under Playwright)
     game.js             Waves, camera, hit detection, combo rank, loot, perks, records, win/lose
     ui.js               HUD (pinned), rank meter, cards, stage banner, dialogue box, achievement toasts and end cards
 tests/
@@ -55,6 +56,7 @@ tests/
   phase-j.spec.js       Save v1 -> v2 migration and idempotency, each achievement, toast, True Ending
   phase-k.spec.js       Heat save fields, stacked modifiers, Heat unlock and shard bonus, Heat panel guard
   phase-l.spec.js       Run Archive, career, Mastery, INFERNO / BLADE MASTER, Records panel guard
+  phase-m.spec.js       PHANTOM BLADE, the NEON LEGEND cascade, Guide panel and modal switching (uses ?debug=1)
 ```
 
 ## Controls
@@ -69,7 +71,7 @@ tests/
 | Slow-mo (hold) | E |
 | Restart | R |
 | Mute / unmute | M |
-| Menu: Heat / Armory / Records | H / A / T (ESC or a click outside closes) |
+| Menu: Heat / Armory / Records / Guide | H / A / T / I or ? (each toggles; ESC or a click outside closes) |
 
 ## Core mechanics
 
@@ -81,11 +83,11 @@ tests/
 - **Bounties (wave 2+).** Each wave from 2 on picks one side goal: UNTOUCHED (no damage), DEFLECTOR (2 parries), CHRONO MASTER (3 kills in slow-mo) or COMBO KING (reach rank B). It shows top-centre; completing it pays +25 shards into the run total and shows BOUNTY COMPLETE! for 1.2 s. Progress resets every wave. HP reaching 0 loses.
 - **Bosses (waves 5, 10, 15, 20, 25, 30).** Slum Enforcer (20 HP), Vault Guardian (40 HP) and Warden Prime (wave 25, 60 HP, faster trigger) hover at top-ledge height near the player and fire aimed shots that parry straight back at them. The Chronos Phantom returns on wave 20 with 70 HP. Only Dr. Vance on wave 30 ends the run.
 - **Dr. Vance (wave 30).** A grounded cyan boss, 1.2x the size, 80 HP. He stalks, flashes orange, then alternates a lunge (contact damage; cut him mid-lunge to parry it and stagger him) and a 5-shot parryable volley. At half HP he enrages once: a 0.9 s invulnerable roar, red tint and boss bar, 30% faster, shorter wind-ups, a 7-shot volley, and a teleport behind you added to the cycle. He stays inside x 100-2300 and never sinks below the floor. His defeat emits `boss:defeated` (`{ boss: 'vance', wave: 30, heat: <the run's Heat> }`) on the Game scene and on `window`.
-- **Achievements (save schema v2).** TRUE ENDING (beat Dr. Vance on wave 30), PARRY MASTER (25 parries across all runs; melee interrupts and deflected shots both count), CHRONOS GOD (beat Dr. Vance at Heat 3+, or at any Heat without taking damage in that fight), SHARD HOARDER (a peak of 500 shards, banked plus picked up this run), INFERNO (clear wave 30 at Heat 5) and BLADE MASTER (Mastery III with any weapon). Each unlock shows a toast top-right once: `ACHIEVEMENT UNLOCKED: TITLE`, 200 ms slide in, 2.6 s hold, 200 ms slide out, queued 1.6 s apart.
+- **Achievements (save schema v2).** TRUE ENDING (beat Dr. Vance on wave 30), PARRY MASTER (25 parries across all runs; melee interrupts and deflected shots both count), CHRONOS GOD (beat Dr. Vance at Heat 3+, or at any Heat without taking damage in that fight), SHARD HOARDER (a peak of 500 shards, banked plus picked up this run), INFERNO (clear wave 30 at Heat 5), BLADE MASTER (Mastery III with any weapon), and two optional ones (see Phase M). Each unlock shows a toast top-right once: `ACHIEVEMENT UNLOCKED: TITLE`, 200 ms slide in, 2.6 s hold, 200 ms slide out, queued 1.6 s apart.
 - **Save schema v2 (`save.js`).** On boot, `migrateSave()` leaves every v1 `neon_katana_*` key untouched and adds `neon_katana_schema_version = 2` plus one JSON record, `neon_katana_save_v2` (`trueEndingUnlocked`, `achievements`, `lifetime.totalParries`, `lifetime.peakShards`). It is idempotent and repairs a damaged record without dropping valid fields. Later fields are sparse (absent until first written, so older v2 records stay valid): `selectedHeat`, `heat { unlocked, bestCleared }`, `archive`, `career`, `mastery`, and the INFERNO / BLADE MASTER entries.
 - **Heat 0-5 (menu, H key).** Each level adds one modifier on top of the ones below it: 1 ARMORED (+25% enemy and boss HP), 2 LETHAL (enemy hits +25%), 3 SWARM (+10% Elite chance from wave 4, still capped at 50%), 4 OVERCLOCK (normal enemies +15% speed), 5 FRAGILE (your max HP -25%). Every level pays +15% shards (Heat 5: +75%). Heat 0 is unlocked; clearing wave 30 at Heat N unlocks N+1. The HUD shows `HEAT N` next to the wave, and the end card shows the bonus and any unlock.
 - **Run Archive, career and Mastery (menu, T key).** Every finished run (victory or defeat) is archived once: date, result, wave, Heat, time, kills, combo, shards and weapon; the newest 10 are kept, plus career totals. Kills also count toward the equipped weapon's Mastery (ranks I-V at 25 / 100 / 250 / 500 / 1000), shown on the Armory cards and the end card. A mid-run restart banks its Mastery kills but is not archived. The Records panel has two tabs (1 / 2 or TAB): Achievements with progress bars, and the Run Archive with career and Mastery.
-- **Menu panels.** Heat, Armory and Records share one input guard: the dim and every control stop the click, closing locks menu clicks and slash input for 150 ms, and a mouse button held into a run must be released before it can slash.
+- **Menu panels.** Heat, Armory, Records and Guide share one input guard: the dim and every control stop the click, closing locks menu clicks and slash input for 150 ms, and a mouse button held into a run must be released before it can slash.
 - **Chronos Phantom (wave 10).** A grounded violet boss, 1.3x the size, with 35 × (wave / 10) HP. It stalks, flashes orange, then cycles three moves: a fast dash with cyan afterimages (contact damage), a 3-shot spread (parryable boss shots) and a teleport 180 px behind you (x kept in 100-2300, feet snapped to the surface under your feet). Its timers follow world time, so slow-mo slows it and hit-stop freezes it.
 - **Armory (menu, A key).** A click outside the panel closes it and stops there; for 150 ms after closing, menu clicks and slash input are ignored, and a mouse button held into a run must be released before it can slash. KATANA (free, balanced), HEAVY CLAYMORE (150 shards: 1.5x damage, 1.4x reach, 1.3x cooldown, 1.4x knockback) and TWIN DAGGERS (150 shards: 0.65x damage, 0.85x reach, 0.5x cooldown, 2x combo gain, +15% run speed). Weapon damage applies to cuts (slash and Arcane Slash), not to deflected bullets or barrels. Unlocks and the equipped weapon are saved; a fresh save uses the KATANA.
 - **Arena.** The world is 2400 px wide; the camera follows the player and the HUD stays pinned.
@@ -96,11 +98,20 @@ tests/
 - **Records (localStorage).** Best clear time (`neon_katana_best_time`) and highest combo (`neon_katana_max_combo`) are saved and shown on the HUD and end cards, with a `★ NEW BEST!` highlight. Storage access is wrapped in `try/catch`, so corrupted values or blocked storage never stop the game.
 - **Audio and effects (`audio.js`, `vfx.js`).** All sounds are generated with Web Audio after the first key or click anywhere on the page (browser autoplay rules); every `play*` call is wrapped in try/catch. M mutes (saved as `neon_katana_sound_muted`); the speaker icon top-right shows the state. Effects use Phaser shapes and tweens, plus a tint and scanlines while slow-mo is active.
 
+## Phase M: Phantom Blade, Neon Legend and the Guide
+
+- **PHANTOM BLADE (optional).** Defeat Dr. Vance on Wave 30 without taking damage during his fight. The fight starts when the wave-30 Vance spawns (save flag `flags.vanceHitless = true`); any hit while he is alive clears it, including a hit earlier in the frame he dies (the Player reports hits synchronously). Damage on waves 1-29 never counts. Saves from before Phase M read the missing flag as false.
+- **NEON LEGEND (optional).** Unlocks itself the moment every other achievement is unlocked, and its toast queues right after the one that completed the set. Unlocking is idempotent, and once earned it is never taken back, even if a later phase adds achievements. Records shows it as a live `N / 7`, PHANTOM BLADE as `0 / 1`; the menu's `RECORDS · N / 6` count leaves the two optional ones out. Every end card lists both, with the exact achievement text.
+- **Guide (I / ? or the GUIDE button).** Controls, menu keys and the core loop (30 waves, perk cards, shards, Heat 0-5 at +15% shards per level, Mastery I-V, the True Ending). `?` is read from `event.key`, so it works on any keyboard layout.
+- **One modal state machine.** `activeModal` (`null | 'guide' | 'armory' | 'heat' | 'records'`) and `modalTransitioning`. The same hotkey toggles a panel shut; another one closes the open panel and opens the new one in the same frame; new requests are ignored during the 140 ms fade-in. Two panels are never visible together and a switch never leaves none. ESC closes any panel. The Guide uses the same three input guards, and a mouse button held since a panel opened must be released before it can slash in the run.
+- **Test hooks.** `?debug=1` installs `window.__test__ = { setWave, damagePlayer, spawnVance, forceUnlock, resetSave }`; without the parameter nothing is installed.
+- **Polish.** Shard pickups no longer spawn within 120 px of the player (one under your feet was collected before it was ever seen).
+
 ## Verify
 
 ```bash
 npm run build      # production build to dist/
-npm test           # 61 Playwright tests (starts the dev server itself; stop any old dev server first)
+npm test           # 64 Playwright tests (starts the dev server itself; stop any old dev server first)
 npm run preview    # serve the built dist/ folder
 ```
 

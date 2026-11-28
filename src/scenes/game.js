@@ -11,7 +11,8 @@ import { DialogueRunner, INTRO_DIALOGUE, WAVE_COMMS, OUTRO_TWIST, VANCE_DEFEAT, 
 import { rollSkillOffers } from '../skills.js';
 import { createPerkState, rollPerkOffers } from '../perks.js';
 import {
-    ACHIEVEMENTS, recordParry, recordShards, unlockAchievement, getHeatState, recordHeatClear, finishRun,
+    ACHIEVEMENTS, recordParry, recordShards, unlockChain, getHeatState, recordHeatClear, finishRun,
+    getFlags, setVanceHitless,
 } from '../save.js';
 import { heatModifiers } from '../heat.js';
 import { Arena } from '../arena.js';
@@ -87,6 +88,7 @@ export class GameScene extends Phaser.Scene {
         this.lastBossDefeat = null;
         this.vanceDamageTaken = false; // any hit taken while Dr. Vance is up (chronosGod)
         this.trueEnding = false;       // Vance fell on wave 30: True Ending plays after the outro
+        this.vanceHitlessTracked = false; // PHANTOM BLADE: only the wave-30 Vance fight counts
         this.runTime = 0;
         this.kills = 0;
         this.combo = 0;
@@ -165,6 +167,9 @@ export class GameScene extends Phaser.Scene {
         this.player.facingIndicator.setVisible(false);
         this.player.setWeapon(this.weapon);
         // Armory closed moments ago (menu.js): keep its click from turning into a slash.
+        // A button held since a menu panel opened must be released before it slashes.
+        if (this.registry.get('requireRelease')) this.player.prevLeftClick = true;
+        this.registry.remove('requireRelease');
         const lockUntil = this.registry.get('attackLockUntil');
         if (typeof lockUntil === 'number' && lockUntil > performance.now()) this.player.lockAttack(lockUntil);
         this.registry.remove('attackLockUntil');
@@ -209,6 +214,7 @@ export class GameScene extends Phaser.Scene {
         this.events.on('skill-chosen', this.chooseSkill, this);
         this.events.on('perk-chosen', this.choosePerk, this);
         this.events.on('player-slash', this.onPlayerSlash, this);
+        this.events.on('player-damaged', this.onPlayerDamaged, this);
         this.events.once('shutdown', () => {
             this.input.keyboard.off('keydown-R', this.handleRestart, this);
             this.input.keyboard.off('keydown-M', this.toggleMute, this);
@@ -216,6 +222,7 @@ export class GameScene extends Phaser.Scene {
             this.events.off('skill-chosen', this.chooseSkill, this);
             this.events.off('perk-chosen', this.choosePerk, this);
             this.events.off('player-slash', this.onPlayerSlash, this);
+            this.events.off('player-damaged', this.onPlayerDamaged, this);
             this.perkSelectActive = false;
             this.perkOffers = null;
             this.perkResolve = null; // a restart never resolves the old run's card promise
@@ -330,6 +337,8 @@ export class GameScene extends Phaser.Scene {
         this.unlock('trueEnding');
         // chronosGod: the win came at Heat 3+, or without a hit taken in the Vance fight.
         if (this.heat >= 3 || !this.vanceDamageTaken) this.unlock('chronosGod');
+        // PHANTOM BLADE: no hit at all in the wave-30 fight (a hit earlier in the death frame counts).
+        if (this.vanceHitlessTracked && getFlags().vanceHitless) this.unlock('phantomBlade');
         // A full clear unlocks the next Heat level.
         this.heatUnlocked = recordHeatClear(this.heat);
     }
@@ -698,8 +707,21 @@ export class GameScene extends Phaser.Scene {
         }
     }
 
+    /** Unlocks one achievement; a completed set also unlocks NEON LEGEND, toasted right after it. */
     unlock(id) {
-        if (unlockAchievement(id)) this.announceAchievements([id]);
+        const ids = unlockChain(id);
+        this.announceAchievements(ids);
+        return ids;
+    }
+
+    /**
+     * Player.takeDamage reports every hit synchronously, so a hit earlier in the
+     * frame Dr. Vance dies still counts against his fight.
+     */
+    onPlayerDamaged() {
+        if (!this.boss || this.boss.kind !== 'vance' || this.boss.dead) return;
+        this.vanceDamageTaken = true;
+        if (this.vanceHitlessTracked) setVanceHitless(false);
     }
 
     // Kill drops scale with Elite, combo rank and Shard Magnet. Fractions carry over.
@@ -1049,7 +1071,12 @@ export class GameScene extends Phaser.Scene {
             this.enemies.push(boss);
             this.boss = boss;
             this.applyHeat(boss);
-            if (vance) this.vanceDamageTaken = false; // the no-damage rule starts with the fight
+            if (vance) {
+                this.vanceDamageTaken = false; // the no-damage rules start with the fight
+                // PHANTOM BLADE tracks the wave-30 fight only.
+                this.vanceHitlessTracked = waveIndex === CONFIG.WAVES.length - 1;
+                if (this.vanceHitlessTracked) setVanceHitless(true);
+            }
             this.events.emit('boss-spawn', {
                 name: boss.name, hp: boss.hp, maxHp: boss.maxHp, color: grounded ? tint : null,
             });
