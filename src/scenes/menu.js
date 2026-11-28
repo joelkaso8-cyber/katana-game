@@ -6,7 +6,9 @@ import {
     UPGRADES, getShards, loadUpgrades, effectiveStats, buyUpgrade, isAutomatedBrowser,
     loadWeapons, getEquippedWeapon, equipWeapon, unlockWeapon,
 } from '../upgrades.js';
-import { getHeatState, setSelectedHeat } from '../save.js';
+import {
+    getHeatState, setSelectedHeat, achievementList, getArchive, getCareer, getMastery,
+} from '../save.js';
 import { heatModifiers } from '../heat.js';
 
 const MONO = { fontFamily: CONFIG.UI_FONT };
@@ -28,7 +30,33 @@ const HEAT_ROW_W = 780;
 const HEAT_ROW_H = 50;
 const HEAT_ROW_GAP = 8;
 
+// Records panel (Phase L): Achievements and Run Archive tabs
+const REC_W = 1040;
+const REC_H = 600;
+const REC_TOP = (CONFIG.ARENA_HEIGHT - REC_H) / 2;
+const REC_ACCENT = 0x22e0ff;
+const REC_TABS = ['ACHIEVEMENTS', 'RUN ARCHIVE'];
+const ROMAN = ['—', 'I', 'II', 'III', 'IV', 'V'];
+
 const hex = (n) => `#${n.toString(16).padStart(6, '0')}`;
+const pad2 = (n) => String(n).padStart(2, '0');
+
+function fmtDate(ms) {
+    if (!ms) return '--';
+    const d = new Date(ms);
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+function fmtClock(ms) {
+    const s = Math.floor((ms || 0) / 1000);
+    return `${pad2(Math.floor(s / 60))}:${pad2(s % 60)}`;
+}
+
+/** One fixed-width archive line (Courier New keeps the columns aligned). */
+function archiveLine(cols) {
+    const widths = [18, 10, 6, 6, 9, 7, 7, 8, 0];
+    return cols.map((c, i) => (widths[i] ? String(c).padEnd(widths[i]) : String(c))).join('');
+}
 const CX = CONFIG.ARENA_WIDTH / 2;
 const ROW_W = 760;
 const ROW_H = 68;
@@ -78,6 +106,7 @@ export class MenuScene extends Phaser.Scene {
         this.starting = false;
         this.armory = null;
         this.heatPanel = null;
+        this.records = null;
         this.pointerLockUntil = 0;
         if (isAutomatedBrowser()) {
             this.startMission();
@@ -141,11 +170,22 @@ export class MenuScene extends Phaser.Scene {
         this.heatBtn.on('pointerout', () => this.heatBtn.setFillStyle(0x11151d));
         this.heatBtn.on('pointerdown', (p) => { if (!p.rightButtonDown() && !this.pointerLocked()) this.openHeat(); });
 
+        this.recordsBtn = this.add
+            .rectangle(CX + BTN_STEP, armoryY, BTN_W, 40, 0x11151d)
+            .setStrokeStyle(1, REC_ACCENT)
+            .setInteractive({ useHandCursor: true });
+        this.recordsLabel = this.add
+            .text(CX + BTN_STEP, armoryY, '', { ...MONO, fontSize: '15px', fontStyle: 'bold', color: hex(REC_ACCENT) })
+            .setOrigin(0.5);
+        this.recordsBtn.on('pointerover', () => this.recordsBtn.setFillStyle(0x1a2230));
+        this.recordsBtn.on('pointerout', () => this.recordsBtn.setFillStyle(0x11151d));
+        this.recordsBtn.on('pointerdown', (p) => { if (!p.rightButtonDown() && !this.pointerLocked()) this.openRecords(); });
+
         this.message = this.add
             .text(CX, armoryY + 42, '', { ...MONO, fontSize: '14px', color: '#ff6677' })
             .setOrigin(0.5);
         this.add
-            .text(CX, CONFIG.ARENA_HEIGHT - 28, '1 / 2 / 3 or BUY to upgrade  ·  H heat  ·  A armory  ·  M sound  ·  SPACE start', {
+            .text(CX, CONFIG.ARENA_HEIGHT - 28, '1 / 2 / 3 or BUY to upgrade  ·  H heat  ·  A armory  ·  T records  ·  M sound  ·  SPACE start', {
                 ...MONO, fontSize: '13px', color: '#7a8496',
             })
             .setOrigin(0.5);
@@ -198,6 +238,10 @@ export class MenuScene extends Phaser.Scene {
             const heat = getHeatState();
             this.heatLabel.setText(`HEAT  ${heat.selected} / ${heat.unlocked}`);
         }
+        if (this.recordsLabel) {
+            const list = achievementList();
+            this.recordsLabel.setText(`RECORDS · ${list.filter((a) => a.unlocked).length} / ${list.length}`);
+        }
 
         for (const row of this.rows) {
             const { upgrade: u } = row;
@@ -243,6 +287,14 @@ export class MenuScene extends Phaser.Scene {
             this.onHeatKey(event, K);
             return;
         }
+        if (this.records) {
+            this.onRecordsKey(event, K);
+            return;
+        }
+        if (event.keyCode === K.T) {
+            this.openRecords();
+            return;
+        }
         if (event.keyCode === K.A) {
             this.openArmory();
             return;
@@ -274,7 +326,7 @@ export class MenuScene extends Phaser.Scene {
 
     /** True while any menu panel (Armory, Heat, Records) is open. */
     overlayOpen() {
-        return !!(this.armory || this.heatPanel);
+        return !!(this.armory || this.heatPanel || this.records);
     }
 
     openArmory() {
@@ -337,10 +389,14 @@ export class MenuScene extends Phaser.Scene {
             const state = this.add
                 .text(x + CARD_W / 2, top + CARD_H - 24, '', { ...MONO, fontSize: '15px', fontStyle: 'bold' })
                 .setOrigin(0.5);
+            const m = getMastery(id);
+            const mastery = this.add.text(x + 16, top + CARD_H - 56, `MASTERY ${ROMAN[m.rank]}  ·  ${m.kills} kills`, {
+                ...MONO, fontSize: '12px', color: '#8899aa',
+            });
             bg.on('pointerover', () => bg.setStrokeStyle(2, accent));
             bg.on('pointerout', () => this.paintCard(this.armory && this.armory.cards[i]));
             bg.on('pointerdown', (p) => { if (!p.rightButtonDown()) this.selectWeapon(i); });
-            c.add([bg, stripe, key, name, blurb, stats, state]);
+            c.add([bg, stripe, key, name, blurb, stats, mastery, state]);
             return { id, bg, state };
         });
 
@@ -582,6 +638,169 @@ export class MenuScene extends Phaser.Scene {
         this.armCloseLock();
     }
 
+    // =====================================================================
+    // Records (Phase L): Achievements and Run Archive tabs. Same panel guard.
+    // Each tab draws into its own child container, rebuilt on every switch.
+    // =====================================================================
+
+    openRecords(tab = 0) {
+        if (this.overlayOpen() || this.starting) return;
+        const c = this.buildPanel(REC_W, REC_H, REC_ACCENT, () => this.closeRecords());
+        const left = CX - REC_W / 2;
+        const title = this.add
+            .text(CX, REC_TOP + 30, 'RECORDS', { ...MONO, fontSize: '30px', fontStyle: 'bold', color: hex(REC_ACCENT) })
+            .setOrigin(0.5);
+        const count = this.add
+            .text(left + REC_W - 24, REC_TOP + 30, '', { ...MONO, fontSize: '15px', fontStyle: 'bold', color: '#ffdd66' })
+            .setOrigin(1, 0.5);
+        const hint = this.add
+            .text(CX, REC_TOP + REC_H - 22, '1 / 2 or TAB to switch tabs  ·  ESC or click outside to close', {
+                ...MONO, fontSize: '13px', color: '#7a8496',
+            })
+            .setOrigin(0.5);
+        c.add([title, count, hint]);
+
+        const tabs = REC_TABS.map((label, i) => {
+            const x = CX + (i - 0.5) * 280;
+            const bg = this.add
+                .rectangle(x, REC_TOP + 72, 264, 34, 0x11151d)
+                .setStrokeStyle(1, 0x2a3242)
+                .setInteractive({ useHandCursor: true });
+            const text = this.add
+                .text(x, REC_TOP + 72, `[${i + 1}] ${label}`, { ...MONO, fontSize: '14px', fontStyle: 'bold' })
+                .setOrigin(0.5);
+            bg.on('pointerdown', (p, _x, _y, event) => {
+                stopEvent(event);
+                if (!p.rightButtonDown()) this.showRecordsTab(i);
+            });
+            c.add([bg, text]);
+            return { bg, text };
+        });
+
+        this.records = { container: c, tabs, count, body: null, tab: -1 };
+        this.showRecordsTab(tab);
+    }
+
+    showRecordsTab(index) {
+        const r = this.records;
+        if (!r) return;
+        this.unlockAudio();
+        r.tab = index;
+        if (r.body) r.body.destroy();
+        r.body = this.add.container(0, 0);
+        r.container.add(r.body);
+        r.tabs.forEach((t, i) => {
+            const on = i === index;
+            t.bg.setStrokeStyle(on ? 2 : 1, on ? REC_ACCENT : 0x2a3242).setFillStyle(on ? 0x0f1d26 : 0x11151d);
+            t.text.setColor(on ? hex(REC_ACCENT) : '#8899aa');
+        });
+        const list = achievementList();
+        r.count.setText(`★ ${list.filter((a) => a.unlocked).length} / ${list.length}`);
+        if (index === 0) this.drawAchievements(r.body, list);
+        else this.drawArchive(r.body);
+    }
+
+    drawAchievements(body, list) {
+        const left = CX - REC_W / 2 + 50;
+        const w = REC_W - 100;
+        const rowH = 62;
+        list.forEach(({ def, unlocked, progress }, i) => {
+            const y = REC_TOP + 104 + i * (rowH + 6);
+            const bg = this.add.rectangle(left, y, w, rowH, unlocked ? 0x0f1d26 : 0x11151d).setOrigin(0).setStrokeStyle(1, 0x2a3242);
+            const stripe = this.add.rectangle(left, y, 4, rowH, unlocked ? REC_ACCENT : 0x2a3242).setOrigin(0);
+            const name = this.add.text(left + 20, y + 10, def.title, {
+                ...MONO, fontSize: '17px', fontStyle: 'bold', color: unlocked ? '#ffffff' : '#8899aa',
+            });
+            const desc = this.add.text(left + 20, y + 36, def.desc, { ...MONO, fontSize: '12px', color: '#8899aa' });
+            const parts = [bg, stripe, name, desc];
+            const rx = left + w - 20;
+            if (unlocked) {
+                parts.push(this.add.text(rx, y + rowH / 2, 'UNLOCKED', {
+                    ...MONO, fontSize: '14px', fontStyle: 'bold', color: hex(REC_ACCENT),
+                }).setOrigin(1, 0.5));
+            } else if (progress !== null) {
+                const barW = 180;
+                parts.push(
+                    this.add.text(rx, y + 18, `${progress} / ${def.goal}`, { ...MONO, fontSize: '13px', color: '#c8d0de' }).setOrigin(1, 0.5),
+                    this.add.rectangle(rx - barW, y + 40, barW, 6, 0x222831).setOrigin(0, 0.5),
+                    this.add.rectangle(rx - barW, y + 40, Math.max(1, barW * (progress / def.goal)), 6, REC_ACCENT).setOrigin(0, 0.5),
+                );
+            } else {
+                parts.push(this.add.text(rx, y + rowH / 2, 'LOCKED', { ...MONO, fontSize: '14px', fontStyle: 'bold', color: '#5a6272' }).setOrigin(1, 0.5));
+            }
+            body.add(parts);
+        });
+    }
+
+    drawArchive(body) {
+        const left = CX - REC_W / 2 + 50;
+        const career = getCareer();
+        const heat = getHeatState();
+        body.add(this.add.text(left, REC_TOP + 104, [
+            `RUNS ${career.runs}`, `CLEARS ${career.victories}`, `TRUE ENDINGS ${career.trueEndings}`,
+            `KILLS ${career.kills}`, `BEST HEAT CLEARED ${heat.bestCleared < 0 ? '—' : heat.bestCleared}`,
+        ].join('   ·   '), { ...MONO, fontSize: '14px', fontStyle: 'bold', color: '#e0e6f0' }));
+
+        // Weapon Mastery: one block per weapon.
+        CONFIG.WEAPON_ORDER.forEach((id, i) => {
+            const w = CONFIG.WEAPONS[id];
+            const m = getMastery(id);
+            const x = left + i * 316;
+            const y = REC_TOP + 134;
+            const accent = w.tint ?? 0xe0e6f0;
+            body.add([
+                this.add.rectangle(x, y, 300, 76, 0x11151d).setOrigin(0).setStrokeStyle(1, 0x2a3242),
+                this.add.rectangle(x, y, 300, 3, accent).setOrigin(0),
+                this.add.text(x + 14, y + 12, `${w.name}  ·  MASTERY ${ROMAN[m.rank]}`, {
+                    ...MONO, fontSize: '14px', fontStyle: 'bold', color: hex(accent),
+                }),
+                this.add.text(x + 14, y + 34, `${m.kills} kills${m.next !== null ? `  ·  next at ${m.next}` : '  ·  maxed'}`, {
+                    ...MONO, fontSize: '12px', color: '#c8d0de',
+                }),
+                this.add.text(x + 14, y + 52, `${m.clears} ${m.clears === 1 ? 'clear' : 'clears'}  ·  best Heat ${m.bestHeat < 0 ? '—' : m.bestHeat}`, {
+                    ...MONO, fontSize: '12px', color: '#8899aa',
+                }),
+            ]);
+        });
+
+        const runs = getArchive();
+        const top = REC_TOP + 232;
+        body.add(this.add.text(left, top, archiveLine(['DATE', 'RESULT', 'WAVE', 'HEAT', 'TIME', 'KILLS', 'COMBO', 'SHARDS', 'WEAPON']), {
+            ...MONO, fontSize: '14px', fontStyle: 'bold', color: '#7a8496',
+        }));
+        if (runs.length === 0) {
+            body.add(this.add.text(left, top + 34, 'No runs archived yet. Finish a run and it is logged here.', {
+                ...MONO, fontSize: '14px', color: '#8899aa',
+            }));
+            return;
+        }
+        runs.forEach((run, i) => {
+            const result = run.trueEnding ? 'TRUE END' : run.result === 'victory' ? 'CLEAR' : 'DEFEAT';
+            const color = run.trueEnding ? hex(REC_ACCENT) : run.result === 'victory' ? '#66ffaa' : '#c8d0de';
+            body.add(this.add.text(left, top + 28 + i * 26, archiveLine([
+                fmtDate(run.at), result, `${run.wave}/${CONFIG.WAVES.length}`, run.heat, fmtClock(run.timeMs),
+                run.kills, `x${run.maxCombo}`, run.shards, CONFIG.WEAPONS[run.weapon].name,
+            ]), { ...MONO, fontSize: '14px', color }));
+        });
+    }
+
+    onRecordsKey(event, K) {
+        if (event.keyCode === K.ONE || event.keyCode === K.NUMPAD_ONE) this.showRecordsTab(0);
+        else if (event.keyCode === K.TWO || event.keyCode === K.NUMPAD_TWO) this.showRecordsTab(1);
+        else if (event.keyCode === K.TAB) this.showRecordsTab((this.records.tab + 1) % REC_TABS.length);
+        else if (event.keyCode === K.ESC || event.keyCode === K.T) this.closeRecords();
+        else if (event.keyCode === K.M) audio.toggleMute();
+    }
+
+    closeRecords() {
+        const r = this.records;
+        if (!r) return;
+        this.records = null;
+        this.tweens.killTweensOf(r.container);
+        r.container.destroy();
+        this.armCloseLock();
+    }
+
     // scene.start() shuts this scene down (cleanup below runs on 'shutdown').
     startMission() {
         if (this.starting) return;
@@ -592,6 +811,7 @@ export class MenuScene extends Phaser.Scene {
     cleanup() {
         this.closeArmory();
         this.closeHeat();
+        this.closeRecords();
         this.input.keyboard.off('keydown', this.onKey, this);
         this.input.off('pointerdown', this.unlockAudio, this);
         this.rows = [];

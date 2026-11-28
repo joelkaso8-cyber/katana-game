@@ -8,6 +8,8 @@
 // Later phases extend the same v2 record with sparse fields: they are absent until
 // first written, so every older v2 record stays valid as it is (no version bump).
 //   Phase K: selectedHeat (0-5), heat { unlocked, bestCleared }
+//   Phase L: archive [runs, newest first], career { runs, victories, trueEndings, kills },
+//            mastery { WEAPON_ID: { kills, clears, bestHeat } }, achievements.inferno / .bladeMaster
 // migrateSave() runs on boot. It never touches a v1 key and is idempotent: once
 // the version is 2 and the record parses, it does nothing. Every read and write
 // goes through Storage, so blocked or corrupted storage never throws.
@@ -23,7 +25,14 @@ export const ACHIEVEMENTS = {
     parryMaster:  { id: 'parryMaster',  title: 'PARRY MASTER',  desc: 'Land 25 parries (all runs)', goal: 25 },
     chronosGod:   { id: 'chronosGod',   title: 'CHRONOS GOD',   desc: 'Defeat Dr. Vance on wave 30 at Heat 3+, or untouched in the fight' },
     shardHoarder: { id: 'shardHoarder', title: 'SHARD HOARDER', desc: 'Reach a peak of 500 Chronos Shards', goal: 500 },
+    // Phase L (sparse: stored once first written)
+    inferno:      { id: 'inferno',      title: 'INFERNO',       desc: 'Clear wave 30 at Heat 5' },
+    bladeMaster:  { id: 'bladeMaster',  title: 'BLADE MASTER',  desc: 'Reach Mastery III with any weapon', goal: CONFIG.MASTERY_RANKS[2] },
 };
+
+// Achievements added after Phase J live in the record only once written.
+const SPARSE_ACHIEVEMENTS = ['inferno', 'bladeMaster'];
+const RUN_RESULTS = ['victory', 'defeat'];
 
 /** A fresh v2 record (what a brand-new or freshly migrated save starts with). */
 export function defaultSaveV2() {
@@ -44,6 +53,34 @@ export function defaultSaveV2() {
 }
 
 const count = (n) => (Number.isFinite(n) && n > 0 ? Math.floor(n) : 0);
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const heatOrNone = (v) => {
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 ? clampHeat(n) : -1;
+};
+
+function achievementEntry(id, src = {}) {
+    const entry = { unlocked: src.unlocked === true };
+    if (ACHIEVEMENTS[id].goal) entry.progress = count(src.progress);
+    return entry;
+}
+
+/** One archived run, cleaned. Junk entries become null and are dropped. */
+function normalizeRun(r) {
+    if (!isObj(r)) return null;
+    return {
+        at: count(r.at),
+        result: RUN_RESULTS.includes(r.result) ? r.result : 'defeat',
+        wave: Math.max(1, Math.min(CONFIG.WAVES.length, count(r.wave) || 1)),
+        heat: clampHeat(r.heat),
+        timeMs: count(r.timeMs),
+        kills: count(r.kills),
+        maxCombo: count(r.maxCombo),
+        shards: count(r.shards),
+        weapon: CONFIG.WEAPONS[r.weapon] ? r.weapon : CONFIG.DEFAULT_WEAPON,
+        trueEnding: r.trueEnding === true,
+    };
+}
 
 /** Fills a parsed record into the v2 shape: bad fields fall back to defaults, good ones stay. */
 function normalize(raw) {
@@ -62,12 +99,25 @@ function normalize(raw) {
     if (save.achievements.trueEnding.unlocked) save.trueEndingUnlocked = true;
     // Sparse extensions: copied (and cleaned) only when the record has them.
     if ('selectedHeat' in raw) save.selectedHeat = clampHeat(raw.selectedHeat);
-    if (raw.heat && typeof raw.heat === 'object') {
-        const best = Number(raw.heat.bestCleared);
-        save.heat = {
-            unlocked: clampHeat(raw.heat.unlocked),
-            bestCleared: Number.isFinite(best) && best >= 0 ? clampHeat(best) : -1,
-        };
+    if (isObj(raw.heat)) {
+        save.heat = { unlocked: clampHeat(raw.heat.unlocked), bestCleared: heatOrNone(raw.heat.bestCleared) };
+    }
+    for (const id of SPARSE_ACHIEVEMENTS) {
+        if (isObj(a[id])) save.achievements[id] = achievementEntry(id, a[id]);
+    }
+    if (Array.isArray(raw.archive)) {
+        save.archive = raw.archive.map(normalizeRun).filter(Boolean).slice(0, CONFIG.ARCHIVE_MAX);
+    }
+    if (isObj(raw.career)) {
+        const c = raw.career;
+        save.career = { runs: count(c.runs), victories: count(c.victories), trueEndings: count(c.trueEndings), kills: count(c.kills) };
+    }
+    if (isObj(raw.mastery)) {
+        save.mastery = {};
+        for (const id of CONFIG.WEAPON_ORDER) {
+            const m = raw.mastery[id];
+            if (isObj(m)) save.mastery[id] = { kills: count(m.kills), clears: count(m.clears), bestHeat: heatOrNone(m.bestHeat) };
+        }
     }
     return save;
 }
@@ -121,15 +171,24 @@ export function migrateSave() {
 export function unlockAchievement(id) {
     if (!ACHIEVEMENTS[id]) return false;
     const save = loadSave();
-    if (save.achievements[id].unlocked) return false;
-    save.achievements[id].unlocked = true;
+    const entry = save.achievements[id] || (save.achievements[id] = achievementEntry(id));
+    if (entry.unlocked) return false;
+    entry.unlocked = true;
     if (id === 'trueEnding') save.trueEndingUnlocked = true;
     writeSave(save);
     return true;
 }
 
 export function isUnlocked(id) {
-    return !!(ACHIEVEMENTS[id] && loadSave().achievements[id].unlocked);
+    return !!(ACHIEVEMENTS[id] && loadSave().achievements[id]?.unlocked);
+}
+
+/** Every achievement in display order with { def, unlocked, progress } (progress only when it has a goal). */
+export function achievementList(save = loadSave()) {
+    return Object.values(ACHIEVEMENTS).map((def) => {
+        const e = save.achievements[def.id] || achievementEntry(def.id);
+        return { def, unlocked: e.unlocked, progress: def.goal ? Math.min(e.progress ?? 0, def.goal) : null };
+    });
 }
 
 /** One successful parry. Returns the ids unlocked by it ([] or ['parryMaster']). */
@@ -193,6 +252,81 @@ export function recordHeatClear(heat) {
     save.heat = state;
     writeSave(save);
     return unlockedNow;
+}
+
+// ----- Run Archive, career and weapon Mastery (Phase L) -----
+
+/** Mastery rank 0-5 for a lifetime kill count (CONFIG.MASTERY_RANKS thresholds). */
+export function masteryRank(kills) {
+    let rank = 0;
+    for (const need of CONFIG.MASTERY_RANKS) if (kills >= need) rank++;
+    return rank;
+}
+
+/** { kills, clears, bestHeat, rank, next } for a weapon (next = kills for the next rank, or null at V). */
+export function getMastery(weaponId, save = loadSave()) {
+    const m = (save.mastery && save.mastery[weaponId]) || { kills: 0, clears: 0, bestHeat: -1 };
+    const rank = masteryRank(m.kills);
+    return { ...m, rank, next: CONFIG.MASTERY_RANKS[rank] ?? null };
+}
+
+export function getArchive(save = loadSave()) {
+    return save.archive ? save.archive.slice() : [];
+}
+
+export function getCareer(save = loadSave()) {
+    return save.career ? { ...save.career } : { runs: 0, victories: 0, trueEndings: 0, kills: 0 };
+}
+
+/**
+ * Banks a run in one write. 'victory' and 'defeat' are archived (newest first,
+ * CONFIG.ARCHIVE_MAX kept) and counted in the career totals; 'abandoned' (a
+ * mid-run restart) only banks the weapon's Mastery kills. `cleared` (Dr. Vance
+ * fell on wave 30) also counts a clear for the weapon. Returns
+ * { entry, rankUp, achievements }: rankUp is the new Mastery rank or null, and
+ * achievements lists the ids this run unlocked (each only once).
+ */
+export function finishRun(run = {}) {
+    const save = loadSave();
+    const weapon = CONFIG.WEAPONS[run.weapon] ? run.weapon : CONFIG.DEFAULT_WEAPON;
+    const heat = clampHeat(run.heat);
+    const kills = count(run.kills);
+    const cleared = run.cleared === true;
+
+    save.mastery = save.mastery || {};
+    const m = save.mastery[weapon] || { kills: 0, clears: 0, bestHeat: -1 };
+    const rankBefore = masteryRank(m.kills);
+    m.kills += kills;
+    if (cleared) {
+        m.clears += 1;
+        m.bestHeat = Math.max(m.bestHeat, heat);
+    }
+    save.mastery[weapon] = m;
+    const rankAfter = masteryRank(m.kills);
+
+    let entry = null;
+    if (RUN_RESULTS.includes(run.result)) {
+        entry = normalizeRun({ ...run, at: run.at ?? Date.now(), weapon, heat });
+        save.archive = [entry, ...(save.archive || [])].slice(0, CONFIG.ARCHIVE_MAX);
+        const c = getCareer(save);
+        c.runs += 1;
+        if (entry.result === 'victory') c.victories += 1;
+        if (entry.trueEnding) c.trueEndings += 1;
+        c.kills += kills;
+        save.career = c;
+    }
+
+    const goal = ACHIEVEMENTS.bladeMaster.goal;
+    const bestKills = Math.max(0, ...Object.values(save.mastery).map((x) => x.kills));
+    const bm = save.achievements.bladeMaster || achievementEntry('bladeMaster');
+    bm.progress = Math.min(bestKills, goal);
+    save.achievements.bladeMaster = bm;
+    writeSave(save);
+
+    const achievements = [];
+    if (bestKills >= goal && unlockAchievement('bladeMaster')) achievements.push('bladeMaster');
+    if (cleared && heat >= HEAT_MAX && unlockAchievement('inferno')) achievements.push('inferno');
+    return { entry, rankUp: rankAfter > rankBefore ? rankAfter : null, achievements };
 }
 
 // Storage hooks the Phase I code already calls with optional chaining:

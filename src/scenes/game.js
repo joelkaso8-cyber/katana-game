@@ -11,7 +11,7 @@ import { DialogueRunner, INTRO_DIALOGUE, WAVE_COMMS, OUTRO_TWIST, VANCE_DEFEAT, 
 import { rollSkillOffers } from '../skills.js';
 import { createPerkState, rollPerkOffers } from '../perks.js';
 import {
-    ACHIEVEMENTS, recordParry, recordShards, unlockAchievement, getHeatState, recordHeatClear,
+    ACHIEVEMENTS, recordParry, recordShards, unlockAchievement, getHeatState, recordHeatClear, finishRun,
 } from '../save.js';
 import { heatModifiers } from '../heat.js';
 import { Arena } from '../arena.js';
@@ -115,6 +115,8 @@ export class GameScene extends Phaser.Scene {
         this.heat = getHeatState().selected;
         this.heatMods = heatModifiers(this.heat);
         this.heatUnlocked = null;    // set on a full clear that unlocks the next Heat
+        this.runFinalized = false;   // finalizeRun banks the run once (archive, Mastery)
+        this.runSummary = null;
         // Armory weapon. A fresh save has KATANA (all multipliers 1).
         this.weapon = CONFIG.WEAPONS[getEquippedWeapon()];
         this.shards = getShards();
@@ -242,6 +244,8 @@ export class GameScene extends Phaser.Scene {
     // shards, except under Playwright, where tests expect a direct restart.
     handleRestart() {
         const runOver = this.gameOver || this.victory;
+        // A run quit midway still banks its kills toward weapon Mastery (not archived).
+        if (!runOver && this.kills > 0) this.finalizeRun('abandoned');
         this.dialogueRunner.destroy();
         this.scene.stop('UI');
         if (runOver && !isAutomatedBrowser()) {
@@ -1218,6 +1222,30 @@ export class GameScene extends Phaser.Scene {
         });
     }
 
+    /**
+     * Banks the run once (save.js finishRun): a Run Archive entry and career totals
+     * for a victory or defeat, Mastery kills for the equipped weapon, and the
+     * INFERNO / BLADE MASTER achievements. Call after awardShards.
+     */
+    finalizeRun(result) {
+        if (this.runFinalized) return this.runSummary;
+        this.runFinalized = true;
+        this.runSummary = finishRun({
+            result,
+            wave: this.currentWave + 1,
+            heat: this.heat,
+            timeMs: Math.round(this.runTime),
+            kills: this.kills,
+            maxCombo: this.maxCombo,
+            shards: this.shardsEarned,
+            weapon: this.weapon.id,
+            trueEnding: this.trueEnding,
+            cleared: result === 'victory' && this.vanceDefeated,
+        });
+        this.announceAchievements(this.runSummary.achievements);
+        return this.runSummary;
+    }
+
     // Chronos Shards: everything collected this run (kills, pickups, chests), plus a
     // bonus for a win. Saved once per run.
     awardShards(won) {
@@ -1234,6 +1262,7 @@ export class GameScene extends Phaser.Scene {
         this.gameOver = true;
         this.clearBounty();
         this.awardShards(false);
+        this.finalizeRun('defeat');
         audio.stopSlowmoHum();
         audio.playGameOver();
         this.vfx.setSlowmoActive(false);
@@ -1266,6 +1295,8 @@ export class GameScene extends Phaser.Scene {
             shardsEarned: this.shardsEarned,
             shardsTotal: this.shards,
             heat: this.heat,
+            weapon: this.weapon.name,
+            rankUp: this.runSummary ? this.runSummary.rankUp : null,
         });
     }
 
@@ -1275,6 +1306,7 @@ export class GameScene extends Phaser.Scene {
         this.endBounty(); // an UNTOUCHED final wave still pays before shards are banked
         this.victory = true;
         this.awardShards(true);
+        this.finalizeRun('victory');
         audio.stopSlowmoHum();
         this.vfx.setSlowmoActive(false);
 
@@ -1319,6 +1351,8 @@ export class GameScene extends Phaser.Scene {
                     trueEnding: this.trueEnding,
                     heat: this.heat,
                     heatUnlocked: this.heatUnlocked,
+                    weapon: this.weapon.name,
+                    rankUp: this.runSummary ? this.runSummary.rankUp : null,
                 });
             });
     }

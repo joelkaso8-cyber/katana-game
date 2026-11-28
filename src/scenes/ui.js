@@ -26,11 +26,14 @@ function formatTime(ms) {
 
 const TOAST_GAP_MS = 1600;
 
-/** End-card Heat line: '' at Heat 0 with nothing unlocked. */
-function heatSummary({ heat = 0, heatUnlocked = null }) {
+const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
+
+/** End-card notes line: the run's Heat and bonus, a Heat unlock, a Mastery rank-up. '' when none apply. */
+function heatSummary({ heat = 0, heatUnlocked = null, weapon = null, rankUp = null }) {
     const parts = [];
     if (heat > 0) parts.push(`HEAT ${heat}  ·  +${Math.round(CONFIG.HEAT_SHARD_BONUS * heat * 100)}% SHARDS`);
     if (heatUnlocked !== null && heatUnlocked !== undefined) parts.push(`★ HEAT ${heatUnlocked} UNLOCKED`);
+    if (rankUp && weapon) parts.push(`★ ${weapon} MASTERY ${ROMAN[rankUp]}`);
     return parts.join('   ·   ');
 }
 
@@ -1192,7 +1195,7 @@ export class UIScene extends Phaser.Scene {
                 .text(cx, cy + 130, heatLine, {
                     ...MONO,
                     fontSize: '15px',
-                    color: stats.heatUnlocked ? '#ffdd66' : cssColor(CONFIG.HEAT_COLOR),
+                    color: stats.heatUnlocked || stats.rankUp ? '#ffdd66' : cssColor(CONFIG.HEAT_COLOR),
                     fontStyle: 'bold',
                 })
                 .setOrigin(0.5)
