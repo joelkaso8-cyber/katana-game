@@ -4,6 +4,7 @@ import { audio } from '../audio.js';
 import { PERKS } from '../perks.js';
 import { achievementList } from '../save.js';
 import { TouchControls } from '../touch.js';
+import { pads } from '../gamepad.js';
 
 // Achievement rows every end card shows (Phase M).
 const END_CARD_ACHIEVEMENTS = ['phantomBlade', 'neonLegend'];
@@ -80,6 +81,19 @@ export class UIScene extends Phaser.Scene {
         this.focusFill = this.add
             .rectangle(36, 144, BAR_W, BAR_H, 0x66ff88)
             .setOrigin(0, 0.5);
+
+        // Co-op: Player 2's HP and dash bars beside Player 1's (amber).
+        this.player2 = this.gameScene && this.gameScene.player2 ? this.gameScene.player2 : null;
+        if (this.player2) {
+            const x2 = 36 + BAR_W + 28;
+            this.add.text(x2, 20, 'P2 HP', { ...MONO, fontSize: '12px', color: '#ffb050' });
+            this.add.rectangle(x2, 44, BAR_W, BAR_H, 0x222831).setOrigin(0, 0.5);
+            this.p2HpFill = this.add.rectangle(x2, 44, BAR_W, BAR_H, CONFIG.COOP_P2_TINT).setOrigin(0, 0.5);
+            this.add.text(x2, 70, 'P2 DASH', { ...MONO, fontSize: '12px', color: '#ffb050' });
+            this.add.rectangle(x2, 94, BAR_W, BAR_H, 0x222831).setOrigin(0, 0.5);
+            this.p2DashFill = this.add.rectangle(x2, 94, BAR_W, BAR_H, CONFIG.COOP_P2_TINT).setOrigin(0, 0.5);
+            this.p2Status = this.add.text(x2, 108, '', { ...MONO, fontSize: '11px', fontStyle: 'bold', color: '#ff6677' });
+        }
 
         // Level + XP toward the next level
         this.levelText = this.add.text(36, 170, 'LV 1', { ...MONO, fontSize: '12px', color: '#8899aa' });
@@ -233,6 +247,8 @@ export class UIScene extends Phaser.Scene {
     update() {
         if (!this.player) return;
         if (this.touchControls) this.touchControls.update();
+        this.handlePads();
+        if (this.player2) this.updatePlayer2HUD();
 
         const hpPct = this.player.hp / this.player.maxHp;
         this.hpFill.scaleX = hpPct;
@@ -497,6 +513,99 @@ export class UIScene extends Phaser.Scene {
     }
 
     // =====================================================================
+    // Controllers (Phase O): any pad can drive the screens. Dialogue: A advances,
+    // Y skips, D-pad + A picks a choice. Cards: D-pad + A. End card: A or Start
+    // (after END_CARD_ARM_MS). In a fight the pads feed the Players directly.
+    // =====================================================================
+
+    handlePads() {
+        if (!pads.count() || !this.gameScene) return;
+        const any = (key) => pads.anyPressed(key) >= 0;
+        if (this.dialogueVisible) {
+            if (any('y')) {
+                this.onSkipKey(null);
+                this.holdPadButtons();
+                return;
+            }
+            if (this.currentChoices && this.choiceButtons.length && !this.isTyping) {
+                if (any('left') || any('up')) this.moveChoiceFocus(-1);
+                if (any('right') || any('down')) this.moveChoiceFocus(1);
+                if (any('a')) {
+                    this.selectChoice(this.choiceFocus);
+                    this.holdPadButtons();
+                }
+                return;
+            }
+            if (any('a')) {
+                this.handleDialogueAdvance();
+                this.holdPadButtons();
+            }
+            return;
+        }
+        if (this.skillVisible) {
+            if (any('left') || any('up')) this.moveCardFocus(-1);
+            if (any('right') || any('down')) this.moveCardFocus(1);
+            if (any('a')) {
+                this.pickSkill(this.cardFocus);
+                this.holdPadButtons();
+            }
+            return;
+        }
+        if (this.endCardShown && (any('a') || any('start')) && performance.now() >= (this.endCardAt || 0) + END_CARD_ARM_MS) {
+            this.gameScene.handleRestart();
+        }
+    }
+
+    /** The button that closed a screen must not also jump, slash or dash when the run resumes. */
+    holdPadButtons() {
+        for (const p of this.gameScene.players || []) {
+            p.prevSpace = true;
+            p.prevJ = true;
+            p.prevShift = true;
+        }
+    }
+
+    moveChoiceFocus(step) {
+        const n = this.choiceButtons.length / 2;
+        if (!n) return;
+        this.choiceFocus = (this.choiceFocus + step + n) % n;
+        this.paintChoiceFocus();
+    }
+
+    paintChoiceFocus() {
+        if (!pads.count()) return;
+        for (let i = 0; i < this.choiceButtons.length; i += 2) {
+            const on = i / 2 === this.choiceFocus;
+            this.choiceButtons[i].setStrokeStyle(on ? 2 : 1, on ? 0xffdd66 : 0x3b4456);
+        }
+    }
+
+    moveCardFocus(step) {
+        const n = (this.cardBgs || []).length;
+        if (!n) return;
+        this.cardFocus = (this.cardFocus + step + n) % n;
+        this.paintCardFocus();
+    }
+
+    paintCardFocus() {
+        if (!pads.count() || !this.cardBgs) return;
+        this.cardBgs.forEach(({ bg, color }, i) => {
+            if (bg.active) bg.setStrokeStyle(i === this.cardFocus ? 3 : 2, i === this.cardFocus ? color : 0x2a3242);
+        });
+    }
+
+    /** Co-op HUD for Player 2 (amber bars; DOWN until the next wave). */
+    updatePlayer2HUD() {
+        const p2 = this.player2;
+        const hpPct = Math.max(0, p2.hp / p2.maxHp);
+        this.p2HpFill.scaleX = hpPct;
+        this.p2HpFill.setFillStyle(hpPct <= 0.3 ? 0xff4466 : CONFIG.COOP_P2_TINT);
+        const dashPct = 1 - Math.max(0, p2.dashCooldownTimer / p2.dashCooldown());
+        this.p2DashFill.scaleX = p2.downed ? 0 : dashPct;
+        this.p2Status.setText(p2.downed ? 'DOWN · back next wave' : '');
+    }
+
+    // =====================================================================
     // Boss health bar (final wave only)
     // =====================================================================
 
@@ -612,6 +721,8 @@ export class UIScene extends Phaser.Scene {
         this.hideSkillSelect();
         this.skillOffers = offers;
         this.cardChosenEvent = chosenEvent;
+        this.cardBgs = [];
+        this.cardFocus = 0;
         this.skillArmedAt = performance.now() + CONFIG.SKILL_ARM_MS;
 
         const cx = CONFIG.ARENA_WIDTH / 2;
@@ -630,7 +741,9 @@ export class UIScene extends Phaser.Scene {
         const nums = offers.map((_, i) => String(i + 1));
         const keys = nums.length > 1 ? `${nums.slice(0, -1).join(', ')} or ${nums[nums.length - 1]}` : nums[0];
         const hint = this.add
-            .text(cx, 448, `Press ${keys} or click a card`, { ...MONO, fontSize: '14px', color: '#8899aa' })
+            .text(cx, 448, `Press ${keys} or click a card${pads.count() ? '  ·  controller: D-pad + A' : ''}`, {
+                ...MONO, fontSize: '14px', color: '#8899aa',
+            })
             .setOrigin(0.5);
         c.add([dim, title, sub, hint]);
 
@@ -667,7 +780,9 @@ export class UIScene extends Phaser.Scene {
                 this.pickSkill(i);
             });
             c.add([bg, accent, key, name, desc]);
+            this.cardBgs.push({ bg, color: skill.color });
         });
+        this.paintCardFocus();
 
         // Fades in over the arm delay, so the cards visibly wake up before they take input.
         c.setAlpha(0);
@@ -932,6 +1047,8 @@ export class UIScene extends Phaser.Scene {
             this.dialogueContainer.add([bg, label]);
             this.choiceButtons.push(bg, label);
         });
+        this.choiceFocus = 0;
+        this.paintChoiceFocus();
     }
 
     clearChoices() {
@@ -1260,6 +1377,7 @@ export class UIScene extends Phaser.Scene {
             .setOrigin(0.5)
             .setDepth(201);
         this.endCardShown = true;
+        this.endCardAt = performance.now();
         if (this.touchControls) this.buildContinueButton(cx, cy + 222);
     }
 

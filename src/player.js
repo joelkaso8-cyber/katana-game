@@ -3,10 +3,21 @@ import { audio } from './audio.js';
 import { makePlayerGhost } from './sprites.js';
 import { createSkillState } from './skills.js';
 import { emptyTouchState } from './touch.js';
+import { pads, emptyPadState } from './gamepad.js';
 
 export class Player {
-    constructor(scene, x, y, timeController, vfx, { maxHp = CONFIG.PLAYER_MAX_HP } = {}) {
+    /**
+     * slot: 1 or 2 (co-op). useKeyboard: keyboard + mouse drive this player (Player 2
+     * in co-op has neither). padIndices: () => the controller indices it listens to.
+     */
+    constructor(scene, x, y, timeController, vfx, {
+        maxHp = CONFIG.PLAYER_MAX_HP, slot = 1, useKeyboard = true, padIndices = () => [],
+    } = {}) {
         this.scene = scene;
+        this.slot = slot;
+        this.useKeyboard = useKeyboard;
+        this.padIndices = padIndices;
+        this.downed = false; // co-op: out until the next wave (GameScene.downPlayer)
         this.timeController = timeController;
         this.vfx = vfx;
 
@@ -85,6 +96,34 @@ export class Player {
         this.keys = scene.input.keyboard.addKeys(
             'A,D,LEFT,RIGHT,SPACE,W,S,DOWN,SHIFT,E,J'
         );
+
+        // Controller buttons already held when the run starts (the press that started
+        // it) must be released before they act, like a held mouse button.
+        this.pad = this.readPad();
+        if (this.pad.jump) this.prevSpace = true;
+        if (this.pad.slash) this.prevJ = true;
+        if (this.pad.dash) this.prevShift = true;
+    }
+
+    /** This player's controllers, merged (all false with none). */
+    readPad() {
+        const indices = this.padIndices();
+        return indices.length ? pads.state(indices) : emptyPadState();
+    }
+
+    /** Mouse aiming and clicks: keyboard player only, and not in touch mode. */
+    usesMouse() {
+        return this.useKeyboard && !this.touchMode;
+    }
+
+    /** Slow-mo held on any of this player's inputs (E, touch SLOW, LT/RT/LB). */
+    slowmoHeld() {
+        return (this.useKeyboard && this.keys.E.isDown) || this.touch.slowmo || this.readPad().slowmo;
+    }
+
+    /** Down held (drop through one-way platforms). */
+    downHeld() {
+        return (this.useKeyboard && (this.keys.S.isDown || this.keys.DOWN.isDown)) || this.touch.down || this.readPad().down;
     }
 
     /** Applies a CONFIG.WEAPONS entry: reach, slash cooldown, run speed and slash tint. */
@@ -149,8 +188,10 @@ export class Player {
         const pointer = this.scene.input.activePointer;
 
         const t = this.touch;
-        const left  = this.keys.A.isDown || this.keys.LEFT.isDown || t.left;
-        const right = this.keys.D.isDown || this.keys.RIGHT.isDown || t.right;
+        const g = (this.pad = this.readPad());
+        const kb = this.useKeyboard;
+        const left  = (kb && (this.keys.A.isDown || this.keys.LEFT.isDown)) || t.left || g.left;
+        const right = (kb && (this.keys.D.isDown || this.keys.RIGHT.isDown)) || t.right || g.right;
         const onGround = body.blocked.down || body.touching.down;
 
         if (onGround && !this.wasOnGround) {
@@ -180,7 +221,7 @@ export class Player {
 
             const mouseMoved =
                 pointer.x !== this.lastMouseX || pointer.y !== this.lastMouseY;
-            if (mouseMoved && !left && !right && !this.touchMode) {
+            if (mouseMoved && !left && !right && this.usesMouse()) {
                 // The camera scrolls, so map the pointer through it every time.
                 const world = this.scene.cameras.main.getWorldPoint(pointer.x, pointer.y);
                 this.facing = world.x >= this.sprite.x ? 1 : -1;
@@ -196,8 +237,8 @@ export class Player {
             this.coyoteTimer -= delta;
         }
 
-        const spaceDown = this.keys.SPACE.isDown || t.jump;
-        const wDown = this.keys.W.isDown;
+        const spaceDown = (kb && this.keys.SPACE.isDown) || t.jump || g.jump;
+        const wDown = kb && this.keys.W.isDown;
         const jumpPressed = (spaceDown && !this.prevSpace) || (wDown && !this.prevW);
         if (jumpPressed) this.jumpBufferTimer = CONFIG.JUMP_BUFFER;
         else if (this.jumpBufferTimer > 0) this.jumpBufferTimer -= delta;
@@ -234,8 +275,8 @@ export class Player {
 
         if (this.dashCooldownTimer > 0) this.dashCooldownTimer -= delta;
 
-        const shiftDown = this.keys.SHIFT.isDown || t.dash;
-        const rightClick = !this.touchMode && pointer.rightButtonDown();
+        const shiftDown = (kb && this.keys.SHIFT.isDown) || t.dash || g.dash;
+        const rightClick = this.usesMouse() && pointer.rightButtonDown();
         const dashPressed =
             (shiftDown && !this.prevShift) || (rightClick && !this.prevRightClick);
         this.prevShift = shiftDown;
@@ -292,8 +333,8 @@ export class Player {
 
         if (this.slashCooldownTimer > 0) this.slashCooldownTimer -= delta;
 
-        const jDown = this.keys.J.isDown || t.slash;
-        const leftClick = !this.touchMode && pointer.leftButtonDown();
+        const jDown = (kb && this.keys.J.isDown) || t.slash || g.slash;
+        const leftClick = this.usesMouse() && pointer.leftButtonDown();
         const slashPressed = (jDown && !this.prevJ) || (leftClick && !this.prevLeftClick);
         this.prevJ = jDown;
         this.prevLeftClick = leftClick;

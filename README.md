@@ -1,6 +1,6 @@
 # Neon Katana
 
-A fast 2D action arena game built with Phaser 3.90 and Vite. Fight through 30 waves across a scrolling 2400 px arena with a katana, slow-mo and parries: six stages, six boss fights ending with Dr. Vance, loot, roguelite perks, a style rank, Heat 0-5 difficulty, weapon Mastery, a Run Archive, eight achievements, an in-menu Guide, touch controls for phones and a True Ending.
+A fast 2D action arena game built with Phaser 3.90 and Vite. Fight through 30 waves across a scrolling 2400 px arena with a katana, slow-mo and parries: six stages, six boss fights ending with Dr. Vance, loot, roguelite perks, a style rank, Heat 0-5 difficulty, weapon Mastery, a Run Archive, eight achievements, an in-menu Guide, touch controls for phones, controller support, two-player local co-op and a True Ending.
 
 ## Run it
 
@@ -31,6 +31,7 @@ src/
   heat.js               Heat 0-5: clampHeat() and the stacked heatModifiers()
   debug.js              ?debug=1 only: window.__test__ hooks for tests (inert otherwise)
   touch.js              On-screen touch buttons for phones (multi-touch), touch detection, fullscreen landscape
+  gamepad.js            Controllers: one navigator.getGamepads() snapshot per step, press edges, pad -> player mapping
   timeController.js     Slow-mo, energy, player boost blending, hit-stop
   player.js             Movement, jump, wall-jump, dash, slash, damage
   enemy.js              Rusher, Gunner, Drone, Turret, the hovering bosses, the Chronos Phantom, Dr. Vance (VanceBoss), applyElite()
@@ -59,6 +60,7 @@ tests/
   phase-l.spec.js       Run Archive, career, Mastery, INFERNO / BLADE MASTER, Records panel guard
   phase-m.spec.js       PHANTOM BLADE, the NEON LEGEND cascade, Guide panel and modal switching (uses ?debug=1)
   phase-n.spec.js       Touch controls: desktop stays keyboard-only, two-finger move + jump, SLOW hold, SLASH / DASH taps, SKIP, CONTINUE
+  phase-o.spec.js       Controllers (scripted pads) and local co-op: inputs per hero, leash, down / revive, the CO-OP lobby
 ```
 
 ## Controls
@@ -73,7 +75,9 @@ tests/
 | Slow-mo (hold) | E |
 | Restart | R |
 | Mute / unmute | M |
-| Menu: Heat / Armory / Records / Guide | H / A / T / I or ? (each toggles; ESC or a click outside closes) |
+| Menu: Heat / Armory / Records / Guide / Co-op | H / A / T / I or ? / C (each toggles; ESC or a click outside closes) |
+| Controller (fight) | Left stick or D-pad move (down drops), A jump, X slash, B or RB dash, LT / RT / LB hold slow-mo |
+| Controller (screens) | A start / advance / pick, Y skip dialogue or open CO-OP, B close a panel, D-pad choose a card or answer, Start continue |
 
 ## Core mechanics
 
@@ -116,11 +120,22 @@ tests/
 - **Phone menu.** A touch hint replaces the keyboard one, a "turn your phone sideways" banner shows while the screen is upright, and the first tap asks the browser for fullscreen + landscape (silently skipped where that isn't supported).
 - **Play over Wi-Fi.** `npm run dev -- --host`, then open `http://<PC's LAN IP>:3000/` on a phone on the same Wi-Fi (not mobile data). If it times out, set the Wi-Fi network to Private in Windows or allow Node.js through the firewall.
 
+## Phase O: controllers and local co-op
+
+- **Controllers (`gamepad.js`).** Any standard controller (Xbox / PlayStation layout) plays the whole game: the fight (see Controls), dialogue (A advances, Y skips, D-pad + A answers), level-up and perk cards (D-pad + A), the end card (A or Start) and the menu (A / Start starts, Y opens CO-OP, B closes a panel). The pads are read once per game step (`navigator.getGamepads()` on Phaser's `prestep`), the left stick counts as the D-pad, and a button already held when a run starts or a screen closes must be released first. Keyboard, mouse and touch keep working next to it.
+- **Local co-op (menu CO-OP, key C or Y on a pad).** Press A on a controller in the lobby: that controller is Player 2 (amber, "P2" tag, its own HP and dash bars). Player 1 keeps the keyboard and mouse plus every other controller, so two controllers or keyboard + one controller both work. Start, Space or the START CO-OP button begins.
+  - One shared camera follows the midpoint of the heroes; they can't drift more than 1080 px apart.
+  - Enemies chase the nearest hero. Enemy shots, chests, barrels and pickups work for both.
+  - Level, skills, perks, slow-mo energy (either player can hold it), combo, bounties and shards are shared.
+  - A hero at 0 HP is down until the next wave, then comes back beside the other with half HP and 1.5 s of safety. The run ends when both are down.
+  - A solo start (START MISSION, Space, or A on a pad) clears the co-op setup. R during a run restarts it as co-op; after a run ends you are back in the menu, so open CO-OP again for another two-player run.
+- Solo play is unchanged; `this.player` is still Player 1 and every older test runs as before.
+
 ## Verify
 
 ```bash
 npm run build      # production build to dist/
-npm test           # 67 Playwright tests (starts the dev server itself; stop any old dev server first)
+npm test           # 70 Playwright tests (starts the dev server itself; stop any old dev server first)
 npm run preview    # serve the built dist/ folder
 ```
 

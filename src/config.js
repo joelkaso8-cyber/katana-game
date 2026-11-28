@@ -475,6 +475,13 @@ export const CONFIG = {
         { level: 5, id: 'fragile',   name: 'FRAGILE',   desc: 'Your max HP is cut by 25%',        playerHpMult: 0.75 },
     ],
 
+    // Local co-op (Phase O): Player 2 on a controller. The heroes share one camera and
+    // can't drift more than COOP_LEASH apart; a downed hero returns next wave.
+    COOP_P2_TINT: 0xffb050,
+    COOP_LEASH: 1080,            // max x gap (the view is 1280 wide)
+    COOP_REVIVE_PCT: 0.5,
+    COOP_REVIVE_IFRAMES: 1500,
+
     // Run Archive and weapon Mastery (Phase L, save.js). The archive keeps the newest
     // ARCHIVE_MAX finished runs; Mastery ranks I-V need these lifetime kills per weapon.
     ARCHIVE_MAX: 10,

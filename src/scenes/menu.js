@@ -11,6 +11,7 @@ import {
 } from '../save.js';
 import { heatModifiers } from '../heat.js';
 import { touchControlsEnabled, touchDeviceDetected, requestLandscapeFullscreen } from '../touch.js';
+import { pads } from '../gamepad.js';
 
 const MONO = { fontFamily: CONFIG.UI_FONT };
 
@@ -56,7 +57,13 @@ const GUIDE_LOOP = [
     'Weapon Mastery ranks I-V from kills with each weapon',
     'Beat Dr. Vance on wave 30 for the True Ending',
 ];
-const MODAL_KEYS = { armory: 'A', heat: 'H', records: 'T' };
+const MODAL_KEYS = { armory: 'A', heat: 'H', records: 'T', coop: 'C' };
+
+// Co-op lobby (Phase O)
+const COOP_W = 860;
+const COOP_H = 440;
+const COOP_TOP = (CONFIG.ARENA_HEIGHT - COOP_H) / 2;
+const COOP_ACCENT = 0xffb050;
 
 // Heat panel
 const HEAT_W = 860;
@@ -144,6 +151,8 @@ export class MenuScene extends Phaser.Scene {
         this.heatPanel = null;
         this.records = null;
         this.guide = null;
+        this.coopPanel = null;
+        this.coopP2 = null;   // controller index that joined as Player 2
         // Modal state machine (Phase M): one source of truth for every menu panel.
         this.activeModal = null;          // null | 'guide' | 'armory' | 'heat' | 'records'
         this.modalTransitioning = false;  // true while a panel fades in
@@ -186,6 +195,26 @@ export class MenuScene extends Phaser.Scene {
         this.startBtn.on('pointerover', () => this.startBtn.setFillStyle(0x1a2230));
         this.startBtn.on('pointerout', () => this.startBtn.setFillStyle(0x11151d));
         this.startBtn.on('pointerdown', (p) => { if (!p.rightButtonDown() && !this.pointerLocked()) this.startMission(); });
+
+        // CO-OP (Phase O): opens the lobby where a controller joins as Player 2.
+        const coopX = CX + 170 + 12 + 80;
+        this.coopBtn = this.add
+            .rectangle(coopX, startY, 160, 52, 0x11151d)
+            .setStrokeStyle(2, COOP_ACCENT)
+            .setInteractive({ useHandCursor: true });
+        this.add
+            .text(coopX, startY, 'CO-OP', { ...MONO, fontSize: '20px', fontStyle: 'bold', color: hex(COOP_ACCENT) })
+            .setOrigin(0.5);
+        this.coopBtn.on('pointerover', () => this.coopBtn.setFillStyle(0x1a2230));
+        this.coopBtn.on('pointerout', () => this.coopBtn.setFillStyle(0x11151d));
+        this.coopBtn.on('pointerdown', (p) => { if (!p.rightButtonDown() && !this.pointerLocked()) this.openCoop(); });
+        // Controller hint, shown while a pad is connected.
+        this.padHint = this.add
+            .text(CX, CONFIG.ARENA_HEIGHT - 50, 'CONTROLLER:  A start  ·  Y co-op  ·  B close a panel', {
+                ...MONO, fontSize: '13px', fontStyle: 'bold', color: '#ffb050',
+            })
+            .setOrigin(0.5)
+            .setVisible(false);
 
         // Button row: HEAT · ARMORY · RECORDS · GUIDE.
         const armoryY = startY + 60;
@@ -240,7 +269,7 @@ export class MenuScene extends Phaser.Scene {
         this.add
             .text(CX, CONFIG.ARENA_HEIGHT - 28, touch
                 ? 'Tap a button  ·  in a run: ◀ ▶ move, JUMP, SLASH, DASH, SLOW (hold)  ·  tap START MISSION'
-                : '1 / 2 / 3 or BUY to upgrade  ·  H heat  ·  A armory  ·  T records  ·  I guide  ·  M sound  ·  SPACE start', {
+                : '1 / 2 / 3 or BUY to upgrade  ·  H heat  ·  A armory  ·  T records  ·  I guide  ·  C co-op  ·  M sound  ·  SPACE start', {
                 ...MONO, fontSize: '13px', color: '#7a8496',
             })
             .setOrigin(0.5);
@@ -381,6 +410,11 @@ export class MenuScene extends Phaser.Scene {
             if (event.keyCode === K.M) audio.toggleMute();
             return;
         }
+        if (this.coopPanel) {
+            if (event.keyCode === K.SPACE || event.keyCode === K.ENTER) this.startCoop();
+            else if (event.keyCode === K.M) audio.toggleMute();
+            return;
+        }
         const buyIndex = {
             [K.ONE]: 0, [K.NUMPAD_ONE]: 0,
             [K.TWO]: 1, [K.NUMPAD_TWO]: 1,
@@ -395,8 +429,41 @@ export class MenuScene extends Phaser.Scene {
 
     /** Touch only: show the "turn sideways" hint while the screen is taller than wide. */
     update() {
-        if (!this.rotateHint) return;
-        this.rotateHint.setVisible(window.innerHeight > window.innerWidth);
+        if (this.rotateHint) this.rotateHint.setVisible(window.innerHeight > window.innerWidth);
+        if (this.padHint) this.padHint.setVisible(pads.count() > 0);
+        this.handlePads();
+        if (this.coopPanel) this.refreshCoop();
+    }
+
+    /**
+     * Controllers in the menu: A / Start start a solo run, Y opens CO-OP, B closes a
+     * panel. In the lobby, A on a controller joins it as Player 2, B (that pad) leaves,
+     * and Start (or A again once joined) begins the co-op run.
+     */
+    handlePads() {
+        if (!pads.count() || this.starting) return;
+        if (this.activeModal === 'coop') {
+            const joinPad = pads.anyPressed('a');
+            if (this.coopP2 === null) {
+                if (joinPad >= 0) {
+                    this.coopP2 = joinPad;
+                    audio.playSpawn();
+                } else if (pads.anyPressed('b') >= 0) this.closeModal();
+                return;
+            }
+            if (pads.pressed(this.coopP2, 'b')) {
+                this.coopP2 = null;
+                return;
+            }
+            if (pads.anyPressed('start') >= 0 || joinPad >= 0) this.startCoop();
+            return;
+        }
+        if (this.activeModal) {
+            if (pads.anyPressed('b') >= 0) this.closeModal();
+            return;
+        }
+        if (pads.anyPressed('y') >= 0) this.openCoop();
+        else if (pads.anyPressed('a') >= 0 || pads.anyPressed('start') >= 0) this.startMission();
     }
 
     unlockAudio() {
@@ -445,6 +512,7 @@ export class MenuScene extends Phaser.Scene {
             heat: () => this.buildHeat(),
             records: () => this.buildRecords(),
             guide: () => this.buildGuide(),
+            coop: () => this.buildCoop(),
         }[target];
         build();
         return true;
@@ -457,6 +525,7 @@ export class MenuScene extends Phaser.Scene {
             heat: () => this.closeHeat(),
             records: () => this.closeRecords(),
             guide: () => this.closeGuide(),
+            coop: () => this.closeCoop(),
         }[this.activeModal];
         if (close) close();
     }
@@ -484,6 +553,7 @@ export class MenuScene extends Phaser.Scene {
     openHeat() { return this.openModal('heat'); }
     openRecords() { return this.openModal('records'); }
     openGuide() { return this.openModal('guide'); }
+    openCoop() { return this.openModal('coop'); }
 
     buildArmory() {
         const c = this.add.container(0, 0).setDepth(100);
@@ -1036,10 +1106,101 @@ export class MenuScene extends Phaser.Scene {
         this.armCloseLock();
     }
 
+    // =====================================================================
+    // Co-op lobby (Phase O). Player 1: keyboard + mouse (+ any other controller).
+    // Player 2: the controller that presses A here. Same panel guard as the others.
+    // =====================================================================
+
+    buildCoop() {
+        this.coopP2 = null;
+        const accent = hex(COOP_ACCENT);
+        const c = this.buildPanel(COOP_W, COOP_H, COOP_ACCENT, () => this.closeCoop());
+        const parts = [
+            this.add.text(CX, COOP_TOP + 32, 'LOCAL CO-OP', { ...MONO, fontSize: '30px', fontStyle: 'bold', color: accent }).setOrigin(0.5),
+            this.add.text(CX, COOP_TOP + 66, 'Two heroes, one screen. Level, skills, perks, slow-mo and shards are shared.', {
+                ...MONO, fontSize: '13px', color: '#aab0bf',
+            }).setOrigin(0.5),
+            this.add.text(CX, COOP_TOP + COOP_H - 22, 'A on a controller joins  ·  START / SPACE begins  ·  ESC, B or click outside closes', {
+                ...MONO, fontSize: '13px', color: '#7a8496',
+            }).setOrigin(0.5),
+        ];
+        const slot = (x, color, title) => {
+            const bg = this.add.rectangle(x, COOP_TOP + 100, 360, 170, 0x11151d).setOrigin(0).setStrokeStyle(2, color);
+            const head = this.add.text(x + 20, COOP_TOP + 118, title, { ...MONO, fontSize: '20px', fontStyle: 'bold', color: hex(color) });
+            const line = this.add.text(x + 20, COOP_TOP + 158, '', {
+                ...MONO, fontSize: '15px', color: '#e0e6f0', wordWrap: { width: 320, useAdvancedWrap: true },
+            });
+            const sub = this.add.text(x + 20, COOP_TOP + 222, '', { ...MONO, fontSize: '13px', color: '#8899aa' });
+            parts.push(bg, head, line, sub);
+            return { bg, line, sub };
+        };
+        const p1 = slot(CX - 380, 0x66e0ff, 'PLAYER 1');
+        const p2 = slot(CX + 20, COOP_ACCENT, 'PLAYER 2');
+
+        const startBtn = this.add
+            .rectangle(CX, COOP_TOP + 330, 300, 48, 0x11151d)
+            .setStrokeStyle(2, COOP_ACCENT)
+            .setInteractive({ useHandCursor: true });
+        const startLabel = this.add.text(CX, COOP_TOP + 330, 'START CO-OP', { ...MONO, fontSize: '20px', fontStyle: 'bold' }).setOrigin(0.5);
+        startBtn.on('pointerdown', (ptr, _x, _y, event) => {
+            stopEvent(event);
+            if (!ptr.rightButtonDown()) this.startCoop();
+        });
+        parts.push(startBtn, startLabel);
+
+        c.add(parts);
+        this.coopPanel = { container: c, p1, p2, startBtn, startLabel };
+        this.refreshCoop();
+    }
+
+    /** Redraws the lobby from the live controller list (pads can come and go). */
+    refreshCoop() {
+        const cp = this.coopPanel;
+        if (!cp) return;
+        if (this.coopP2 !== null && !pads.indices().includes(this.coopP2)) this.coopP2 = null; // unplugged
+        const others = pads.indices().filter((i) => i !== this.coopP2).map((i) => pads.label(i));
+        cp.p1.line.setText('Keyboard & mouse');
+        cp.p1.sub.setText(others.length ? `+ ${others.join(', ')}` : 'or a controller');
+        const joined = this.coopP2 !== null;
+        if (joined) {
+            cp.p2.line.setText(`${pads.label(this.coopP2)}  ✓`).setColor('#66ffaa');
+            cp.p2.sub.setText('B on it to leave');
+        } else if (pads.count() === 0) {
+            cp.p2.line.setText('No controller found. Plug one in and press any button.').setColor('#ff6677');
+            cp.p2.sub.setText('');
+        } else {
+            const blink = Math.floor(performance.now() / 450) % 2 === 0;
+            cp.p2.line.setText('Press A on a controller to join').setColor(blink ? '#ffdd66' : '#aab0bf');
+            cp.p2.sub.setText('');
+        }
+        cp.startLabel.setColor(joined ? hex(COOP_ACCENT) : '#5a6272');
+        cp.startBtn.setStrokeStyle(2, joined ? COOP_ACCENT : 0x2a3242);
+    }
+
+    /** Starts the co-op run once Player 2 has joined. */
+    startCoop() {
+        if (this.coopP2 === null || this.starting) return false;
+        this.registry.set('coop', { p2Pad: this.coopP2 });
+        this.startMission(true);
+        return true;
+    }
+
+    closeCoop() {
+        const cp = this.coopPanel;
+        if (!cp) return;
+        this.coopPanel = null;
+        this.tweens.killTweensOf(cp.container);
+        cp.container.destroy();
+        this.modalClosed();
+        this.armCloseLock();
+    }
+
     // scene.start() shuts this scene down (cleanup below runs on 'shutdown').
-    startMission() {
+    // A solo start clears any co-op setup left from an earlier run.
+    startMission(coop = false) {
         if (this.starting) return;
         this.starting = true;
+        if (!coop) this.registry.remove('coop');
         this.scene.start('Game');
     }
 
@@ -1048,6 +1209,7 @@ export class MenuScene extends Phaser.Scene {
         this.closeHeat();
         this.closeRecords();
         this.closeGuide();
+        this.closeCoop();
         this.input.keyboard.off('keydown', this.onKey, this);
         this.input.off('pointerdown', this.unlockAudio, this);
         this.input.off('pointerup', this.onPointerUp, this);

@@ -16,6 +16,7 @@ import {
 } from '../save.js';
 import { heatModifiers } from '../heat.js';
 import { touchControlsEnabled } from '../touch.js';
+import { padsForPlayer } from '../gamepad.js';
 import { Arena } from '../arena.js';
 import { Props } from '../props.js';
 import {
@@ -155,21 +156,37 @@ export class GameScene extends Phaser.Scene {
         this.vfx.createOverlay();
         this.cameras.main.resetFX(); // no shake/flash carried over from a previous run
 
+        // Local co-op (Phase O): the menu's CO-OP lobby sets registry 'coop' = { p2Pad }.
+        // Player 2 plays on that controller; Player 1 keeps keyboard, mouse and other pads.
+        const coop = this.registry.get('coop');
+        this.coop = !!(coop && Number.isInteger(coop.p2Pad));
+        this.p2Pad = this.coop ? coop.p2Pad : null;
+        const maxHp = Math.round(this.stats.maxHp * this.heatMods.playerHpMult);
+
         this.player = new Player(
             this,
             200,
             CONFIG.ARENA_HEIGHT - 120,
             this.timeController,
             this.vfx,
-            { maxHp: Math.round(this.stats.maxHp * this.heatMods.playerHpMult) }
+            { maxHp, slot: 1, padIndices: () => padsForPlayer(1, this.p2Pad) }
         );
-        this.player.damageTakenMult = this.heatMods.enemyDamageMult;
-        // Phones and tablets (or ?touch=1): the UI scene draws on-screen buttons.
+        this.players = [this.player];
+        if (this.coop) {
+            this.players.push(new Player(this, 290, CONFIG.ARENA_HEIGHT - 120, this.timeController, this.vfx, {
+                maxHp, slot: 2, useKeyboard: false, padIndices: () => padsForPlayer(2, this.p2Pad),
+            }));
+        }
+        this.player2 = this.players[1] || null;
+        // Phones and tablets (or ?touch=1): the UI scene draws on-screen buttons (Player 1).
         this.touchMode = touchControlsEnabled();
-        this.player.touchMode = this.touchMode;
-        // The sprite shows facing itself, so the white facing pip is no longer needed.
-        this.player.facingIndicator.setVisible(false);
-        this.player.setWeapon(this.weapon);
+        for (const pl of this.players) {
+            pl.damageTakenMult = this.heatMods.enemyDamageMult;
+            pl.touchMode = pl.slot === 1 && this.touchMode;
+            // The sprite shows facing itself, so the white facing pip is no longer needed.
+            pl.facingIndicator.setVisible(false);
+            pl.setWeapon(this.weapon);
+        }
         // Armory closed moments ago (menu.js): keep its click from turning into a slash.
         // A button held since a menu panel opened must be released before it slashes.
         if (this.registry.get('requireRelease')) this.player.prevLeftClick = true;
@@ -177,27 +194,45 @@ export class GameScene extends Phaser.Scene {
         const lockUntil = this.registry.get('attackLockUntil');
         if (typeof lockUntil === 'number' && lockUntil > performance.now()) this.player.lockAttack(lockUntil);
         this.registry.remove('attackLockUntil');
-        this.player.skin = new CharacterSkin(this, this.player, 'player');
-        this.skins.push(this.player.skin);
-        this.physics.add.collider(this.player.sprite, this.solidPlatforms);
+        for (const pl of this.players) {
+            pl.skin = new CharacterSkin(this, pl, 'player', { baseTint: pl.slot === 2 ? CONFIG.COOP_P2_TINT : null });
+            this.skins.push(pl.skin);
+            this.physics.add.collider(pl.sprite, this.solidPlatforms);
+            this.physics.add.collider(
+                pl.sprite,
+                this.oneWayPlatforms,
+                null,
+                (playerSprite, platform) => {
+                    if (pl.downHeld() && playerSprite.body.bottom <= platform.body.top + 6) {
+                        return false;
+                    }
+                    return true;
+                }
+            );
+        }
+        // Co-op name tags over each hero.
+        this.playerTags = this.coop
+            ? this.players.map((pl) => this.add
+                .text(pl.sprite.x, pl.sprite.y - 48, `P${pl.slot}`, {
+                    fontFamily: CONFIG.UI_FONT, fontSize: '13px', fontStyle: 'bold',
+                    color: pl.slot === 2 ? '#ffb050' : '#66e0ff', backgroundColor: '#0a0c11',
+                    padding: { x: 4, y: 1 },
+                })
+                .setOrigin(0.5, 1)
+                .setDepth(12))
+            : [];
 
         // The camera follows the player across the wide arena (it never scrolls vertically).
+        // Co-op: it follows the midpoint of the heroes still standing.
         const cam = this.cameras.main;
         cam.setBounds(0, 0, CONFIG.WORLD_WIDTH, CONFIG.WORLD_HEIGHT);
-        cam.startFollow(this.player.sprite, true, CONFIG.CAMERA_LERP, CONFIG.CAMERA_LERP);
-        this.physics.add.collider(
-            this.player.sprite,
-            this.oneWayPlatforms,
-            null,
-            (playerSprite, platform) => {
-                const downHeld =
-                    this.player.keys.S.isDown || this.player.keys.DOWN.isDown || this.player.touch.down;
-                if (downHeld && playerSprite.body.bottom <= platform.body.top + 6) {
-                    return false;
-                }
-                return true;
-            }
-        );
+        this.camFocus = null;
+        if (this.coop) {
+            this.camFocus = this.add.zone(this.focusX(), this.player.sprite.y, 1, 1);
+            cam.startFollow(this.camFocus, true, CONFIG.CAMERA_LERP, CONFIG.CAMERA_LERP);
+        } else {
+            cam.startFollow(this.player.sprite, true, CONFIG.CAMERA_LERP, CONFIG.CAMERA_LERP);
+        }
 
         if (this.scene.isActive('UI')) this.scene.stop('UI');
         this.scene.launch('UI', {
@@ -245,9 +280,99 @@ export class GameScene extends Phaser.Scene {
         for (const e of this.enemies) {
             if (!e.dead && e.clampToArena && e.sprite.active) e.clampToArena();
         }
+        if (this.coop) this.leashPlayers();
         for (const skin of this.skins) skin.sync(time);
         for (const e of this.enemies) {
             if (e.aura && e.sprite.active) e.aura.setPosition(e.sprite.x, e.sprite.y);
+        }
+        if (this.coop) {
+            for (const pl of this.players) if (pl.downed && pl.skin) pl.skin.sprite.setVisible(false);
+            this.playerTags.forEach((tag, i) => {
+                const pl = this.players[i];
+                tag.setVisible(!pl.downed).setPosition(pl.sprite.x, pl.sprite.y - CONFIG.PLAYER_HEIGHT / 2 - 34);
+            });
+            if (this.camFocus) this.camFocus.setPosition(this.focusX(), this.player.sprite.y);
+        }
+    }
+
+    // ----- Co-op helpers (Phase O); with one player they reduce to the solo behaviour -----
+
+    /** Players still standing (solo: [player] unless the run is lost). */
+    livePlayers() {
+        return this.players.filter((pl) => !pl.downed);
+    }
+
+    /** x the camera and spawns centre on: the midpoint of the standing players. */
+    focusX() {
+        const live = this.livePlayers();
+        const list = live.length ? live : [this.player];
+        return list.reduce((sum, pl) => sum + pl.sprite.x, 0) / list.length;
+    }
+
+    /** The standing player nearest to (x, y): every enemy chases its closest hero. */
+    nearestPlayer(x, y) {
+        let best = this.player;
+        let bestD = Infinity;
+        for (const pl of this.livePlayers()) {
+            const d = Math.hypot(pl.sprite.x - x, pl.sprite.y - y);
+            if (d < bestD) {
+                bestD = d;
+                best = pl;
+            }
+        }
+        return best;
+    }
+
+    /** Both heroes stay on one screen: past COOP_LEASH apart, each is pulled back in. */
+    leashPlayers() {
+        const live = this.livePlayers();
+        if (live.length < 2) return;
+        const [a, b] = live;
+        const gap = Math.abs(a.sprite.x - b.sprite.x);
+        if (gap <= CONFIG.COOP_LEASH) return;
+        const mid = (a.sprite.x + b.sprite.x) / 2;
+        const half = CONFIG.COOP_LEASH / 2;
+        for (const pl of live) {
+            const body = pl.sprite.body;
+            const x = Phaser.Math.Clamp(pl.sprite.x, mid - half, mid + half);
+            if (x === pl.sprite.x) continue;
+            const vy = body.velocity.y;
+            body.reset(x, pl.sprite.y);
+            body.setVelocityY(vy);
+        }
+    }
+
+    /** Co-op: a hero at 0 HP is down until the next wave; the run ends when nobody stands. */
+    downPlayer(pl) {
+        if (pl.downed) return;
+        pl.downed = true;
+        pl.hp = 0;
+        pl.justDamaged = false;
+        pl.slashState = 'idle';
+        pl.sprite.body.setVelocity(0, 0);
+        pl.sprite.body.enable = false;
+        if (pl.skin) pl.skin.sprite.setVisible(false);
+        this.vfx.defeatBurst(pl.sprite.x, pl.sprite.y, pl.slot === 2 ? CONFIG.COOP_P2_TINT : CONFIG.PLAYER_COLOR);
+        audio.playDefeat();
+        this.events.emit('player-down', pl.slot);
+    }
+
+    /** Next wave: downed heroes come back beside a standing one with COOP_REVIVE_PCT HP. */
+    revivePlayers() {
+        const live = this.livePlayers();
+        if (!live.length) return;
+        const anchor = live[0];
+        for (const pl of this.players) {
+            if (!pl.downed) continue;
+            pl.downed = false;
+            pl.hp = Math.ceil(pl.maxHp * CONFIG.COOP_REVIVE_PCT);
+            const x = Phaser.Math.Clamp(anchor.sprite.x + (pl.slot === 2 ? 60 : -60), 60, CONFIG.WORLD_WIDTH - 60);
+            pl.sprite.body.enable = true;
+            pl.sprite.body.reset(x, anchor.sprite.y - 20);
+            pl.invincibleUntil = performance.now() + CONFIG.COOP_REVIVE_IFRAMES;
+            if (pl.skin) pl.skin.sprite.setVisible(true);
+            this.vfx.shardBurst(x, anchor.sprite.y - 20, pl.slot === 2 ? CONFIG.COOP_P2_TINT : CONFIG.PLAYER_COLOR, 16);
+            this.events.emit('player-revived', pl.slot);
         }
     }
 
@@ -357,7 +482,7 @@ export class GameScene extends Phaser.Scene {
     update(time, delta) {
         const paused = this.isRunPaused();
         this.timeController.update(
-            paused ? false : this.player.keys.E.isDown || this.player.touch.slowmo,
+            paused ? false : this.livePlayers().some((pl) => pl.slowmoHeld()),
             delta,
             paused || this.gameOver || this.victory
         );
@@ -378,8 +503,8 @@ export class GameScene extends Phaser.Scene {
         this.wasSlowmoActive = this.timeController.slowmoActive;
 
         this.updateCombo(delta);
-        this.player.update(time, delta);
-        for (const e of this.enemies) e.update(time, delta, this.player);
+        for (const pl of this.livePlayers()) pl.update(time, delta);
+        for (const e of this.enemies) e.update(time, delta, this.nearestPlayer(e.sprite.x, e.sprite.y));
 
         this.checkSlashHits();
         this.updateArcaneWaves(delta);
@@ -397,10 +522,11 @@ export class GameScene extends Phaser.Scene {
             }
         }
 
-        this.props.update(this.player.sprite, this.pickupRadius());
+        for (const pl of this.livePlayers()) this.props.update(pl.sprite, this.pickupRadius());
 
-        if (this.player.justDamaged) {
-            this.player.justDamaged = false;
+        for (const pl of this.players) {
+            if (!pl.justDamaged) continue;
+            pl.justDamaged = false;
             if (this.boss && this.boss.kind === 'vance' && !this.boss.dead) this.vanceDamageTaken = true;
             this.bountyEvent('damage');
             this.combo = 0;
@@ -408,9 +534,9 @@ export class GameScene extends Phaser.Scene {
             this.cameras.main.shake(CONFIG.SHAKE_DURATION, CONFIG.SHAKE_INTENSITY);
             audio.playHurt();
             this.vfx.hitSpark(
-                this.player.sprite.x,
-                this.player.sprite.y,
-                this.player.sprite.body.velocity.x >= 0 ? 1 : -1
+                pl.sprite.x,
+                pl.sprite.y,
+                pl.sprite.body.velocity.x >= 0 ? 1 : -1
             );
         }
 
@@ -432,16 +558,25 @@ export class GameScene extends Phaser.Scene {
         });
 
         this.updateWaves();
-        if (this.player.hp <= 0) this.triggerGameOver();
+        if (!this.coop) {
+            if (this.player.hp <= 0) this.triggerGameOver();
+            return;
+        }
+        for (const pl of this.players) if (pl.hp <= 0 && !pl.downed) this.downPlayer(pl);
+        if (this.livePlayers().length === 0) this.triggerGameOver();
     }
 
     checkSlashHits() {
-        if (this.player.slashState !== 'active') return;
-        const sr = this.player.getSlashRect();
+        for (const pl of this.livePlayers()) this.checkSlashHitsFor(pl);
+    }
+
+    checkSlashHitsFor(pl) {
+        if (pl.slashState !== 'active') return;
+        const sr = pl.getSlashRect();
         let hitSomething = false;
 
         for (const e of this.enemies) {
-            if (e.dead || this.player.slashHits.has(e)) continue;
+            if (e.dead || pl.slashHits.has(e)) continue;
             const er = {
                 x: e.sprite.x - e.width / 2,
                 y: e.sprite.y - e.height / 2,
@@ -449,17 +584,17 @@ export class GameScene extends Phaser.Scene {
                 h: e.height,
             };
             if (rectsOverlap(sr, er)) {
-                this.player.slashHits.add(e);
+                pl.slashHits.add(e);
                 // Cutting a rusher or drone mid wind-up or attack interrupts it: a melee parry.
                 const parried = e.state === 'telegraph' || e.state === 'lunge' || e.state === 'dive';
-                const res = e.takeHit(this.player.sprite.x, this.player.facing, this.bladeDamage());
+                const res = e.takeHit(pl.sprite.x, pl.facing, this.bladeDamage());
                 if (res === 'hit' || res === 'kill') {
                     hitSomething = true;
                     this.heavyKnockback(e);
                     this.weaponKnockback(e);
-                    this.vfx.hitSpark(e.sprite.x, e.sprite.y, this.player.facing);
+                    this.vfx.hitSpark(e.sprite.x, e.sprite.y, pl.facing);
                     if (parried) {
-                        this.vfx.parryImpact(e.sprite.x, e.sprite.y, this.player.facing);
+                        this.vfx.parryImpact(e.sprite.x, e.sprite.y, pl.facing);
                         this.bumpCombo();
                         this.bountyEvent('parry');
                         this.onParry();
@@ -471,10 +606,10 @@ export class GameScene extends Phaser.Scene {
         }
 
         // Chests burst open and barrels go off when cut.
-        this.props.hitRect(sr, this.player.slashHits);
+        this.props.hitRect(sr, pl.slashHits);
 
         for (const b of this.bullets) {
-            if (!b.sprite.active || b.deflected || this.player.slashHits.has(b)) continue;
+            if (!b.sprite.active || b.deflected || pl.slashHits.has(b)) continue;
             const br = {
                 x: b.sprite.x - b.size,
                 y: b.sprite.y - b.size,
@@ -482,8 +617,8 @@ export class GameScene extends Phaser.Scene {
                 h: b.size * 2,
             };
             if (rectsOverlap(sr, br)) {
-                this.player.slashHits.add(b);
-                const targetX = this.findNearestEnemyX();
+                pl.slashHits.add(b);
+                const targetX = this.findNearestEnemyX(pl);
                 // Boss shots fly straight back at the boss (it hovers above the player),
                 // leading it by its glide speed so a parry lands while it moves.
                 let aim = null;
@@ -492,12 +627,12 @@ export class GameScene extends Phaser.Scene {
                     const travel = Math.hypot(bs.x - b.sprite.x, bs.y - b.sprite.y) / CONFIG.BULLET_DEFLECT_SPEED;
                     aim = { x: bs.x + bs.body.velocity.x * travel, y: bs.y };
                 }
-                if (b.deflect(this.player.sprite.x, this.player.facing, targetX, aim)) {
+                if (b.deflect(pl.sprite.x, pl.facing, targetX, aim)) {
                     // parryImpact brings its own flash + micro-shake.
-                    this.vfx.parryImpact(b.sprite.x, b.sprite.y, this.player.facing);
+                    this.vfx.parryImpact(b.sprite.x, b.sprite.y, pl.facing);
                     audio.playParry();
                     this.timeController.triggerHitstop(CONFIG.DEFLECT_HITSTOP);
-                    this.onProjectileParried();
+                    this.onProjectileParried(pl);
                     this.onParry();
                 }
             }
@@ -541,28 +676,30 @@ export class GameScene extends Phaser.Scene {
             }
             if (this.props.hitByBullet(br)) return true;
         } else {
-            const pr = {
-                x: this.player.sprite.x - CONFIG.PLAYER_WIDTH / 2,
-                y: this.player.sprite.y - CONFIG.PLAYER_HEIGHT / 2,
-                w: CONFIG.PLAYER_WIDTH,
-                h: CONFIG.PLAYER_HEIGHT,
-            };
-            if (rectsOverlap(br, pr)) {
-                this.player.takeDamage(b.damage, b.sprite.x);
-                return true;
+            for (const pl of this.livePlayers()) {
+                const pr = {
+                    x: pl.sprite.x - CONFIG.PLAYER_WIDTH / 2,
+                    y: pl.sprite.y - CONFIG.PLAYER_HEIGHT / 2,
+                    w: CONFIG.PLAYER_WIDTH,
+                    h: CONFIG.PLAYER_HEIGHT,
+                };
+                if (rectsOverlap(br, pr)) {
+                    pl.takeDamage(b.damage, b.sprite.x);
+                    return true;
+                }
             }
         }
         return false;
     }
 
-    findNearestEnemyX() {
+    findNearestEnemyX(pl = this.player) {
         let bestX;
         let bestDist = Infinity;
         for (const e of this.enemies) {
             if (e.dead) continue;
             const d = Math.hypot(
-                e.sprite.x - this.player.sprite.x,
-                e.sprite.y - this.player.sprite.y
+                e.sprite.x - pl.sprite.x,
+                e.sprite.y - pl.sprite.y
             );
             if (d < bestDist) {
                 bestDist = d;
@@ -581,9 +718,9 @@ export class GameScene extends Phaser.Scene {
         this.bumpCombo();
         this.dropKillShards(enemy);
 
-        if (this.player.skills.vampiricEdge && this.player.hp > 0) {
-            const heal = this.player.maxHp * CONFIG.VAMPIRIC_EDGE_HEAL_PCT;
-            this.player.hp = Math.min(this.player.maxHp, this.player.hp + heal);
+        for (const pl of this.livePlayers()) {
+            if (!pl.skills.vampiricEdge || pl.hp <= 0) continue;
+            pl.hp = Math.min(pl.maxHp, pl.hp + pl.maxHp * CONFIG.VAMPIRIC_EDGE_HEAL_PCT);
         }
         if (this.perks.chronosSiphon) this.refundFocus(CONFIG.CHRONOS_SIPHON_FOCUS_PCT);
 
@@ -647,7 +784,7 @@ export class GameScene extends Phaser.Scene {
         b.progress = b.goal;
         this.addRunShards(CONFIG.BOUNTY_REWARD);
         audio.playShard();
-        const ps = this.player.sprite;
+        const ps = this.nearestPlayer(this.focusX(), this.player.sprite.y).sprite;
         this.vfx.floatText(ps.x, ps.y - 56, `+${CONFIG.BOUNTY_REWARD} BOUNTY`, '#66ffaa', 16);
         this.events.emit('bounty-complete', b);
     }
@@ -682,7 +819,7 @@ export class GameScene extends Phaser.Scene {
             }
         }
         const rank = this.comboRank();
-        this.player.slashCooldownMult = rank ? rank.slashCooldownMult : 1;
+        for (const pl of this.players) pl.slashCooldownMult = rank ? rank.slashCooldownMult : 1;
     }
 
     // ----- Shards, chests, barrels -----
@@ -760,7 +897,7 @@ export class GameScene extends Phaser.Scene {
         this.vfx.floatText(x, y - 16, `+${shards} SHARDS`, '#ffd966', 16);
         audio.playChest();
 
-        const p = this.player;
+        const p = this.nearestPlayer(x, y); // co-op: the hero who opened it
         if (p.hp < p.maxHp && Math.random() < 0.5) {
             p.hp = Math.min(p.maxHp, p.hp + CONFIG.CHEST_HEAL);
             this.vfx.floatText(p.sprite.x, p.sprite.y - 48, `+${CONFIG.CHEST_HEAL} HP`, '#66ff88', 18);
@@ -793,9 +930,10 @@ export class GameScene extends Phaser.Scene {
             if (res === 'kill') this.registerKill(e);
         }
 
-        // Too close: the blast throws the player clear (knockback only, no damage).
-        const ps = this.player.sprite;
-        if (Math.hypot(ps.x - x, ps.y - y) <= CONFIG.BARREL_PLAYER_RADIUS) {
+        // Too close: the blast throws a hero clear (knockback only, no damage).
+        for (const pl of this.livePlayers()) {
+            const ps = pl.sprite;
+            if (Math.hypot(ps.x - x, ps.y - y) > CONFIG.BARREL_PLAYER_RADIUS) continue;
             const dir = Math.sign(ps.x - x) || 1;
             const boost = this.timeController.getPlayerVelocityBoost();
             ps.body.setVelocity(dir * CONFIG.EXPLOSION_KNOCKBACK * boost, CONFIG.EXPLOSION_LIFT * boost);
@@ -834,10 +972,10 @@ export class GameScene extends Phaser.Scene {
         tc.slowmoEnergy = Math.min(tc.maxEnergy, tc.slowmoEnergy + tc.maxEnergy * pct);
     }
 
-    onProjectileParried() {
+    onProjectileParried(pl = this.player) {
         this.bumpCombo();
-        if (this.perks.vampiricParry && this.player.hp > 0) {
-            this.player.hp = Math.min(this.player.maxHp, this.player.hp + CONFIG.VAMPIRIC_PARRY_HEAL);
+        if (this.perks.vampiricParry && pl.hp > 0) {
+            pl.hp = Math.min(pl.maxHp, pl.hp + CONFIG.VAMPIRIC_PARRY_HEAL);
             this.refundFocus(CONFIG.VAMPIRIC_PARRY_FOCUS_PCT);
         }
     }
@@ -951,9 +1089,8 @@ export class GameScene extends Phaser.Scene {
         this.skillSelectActive = false;
         this.skillOffers = null;
         this.time.paused = false;
-        // The pick key/click must not also jump, dash or slash on the first frame back.
-        const p = this.player;
-        p.prevJ = p.prevLeftClick = p.prevSpace = p.prevW = p.prevShift = p.prevRightClick = true;
+        // The pick key/click/button must not also jump, dash or slash on the first frame back.
+        for (const p of this.players) p.prevJ = p.prevLeftClick = p.prevSpace = p.prevW = p.prevShift = p.prevRightClick = true;
         if (!this.gameOver && !this.victory && this.physics.world.isPaused) {
             this.physics.world.resume();
         }
@@ -962,7 +1099,7 @@ export class GameScene extends Phaser.Scene {
 
     applySkill(id) {
         if (!(id in this.player.skills)) return;
-        this.player.skills[id] = true;
+        for (const pl of this.players) pl.skills[id] = true; // co-op: the team shares skills
         if (id === 'chronosOverflow') {
             this.timeController.drainMultiplier = CONFIG.CHRONOS_OVERFLOW_DRAIN_MULT;
         }
@@ -1002,9 +1139,8 @@ export class GameScene extends Phaser.Scene {
         this.perkSelectActive = false;
         this.perkOffers = null;
         this.time.paused = false;
-        // The pick key/click must not also jump, dash or slash on the first frame back.
-        const p = this.player;
-        p.prevJ = p.prevLeftClick = p.prevSpace = p.prevW = p.prevShift = p.prevRightClick = true;
+        // The pick key/click/button must not also jump, dash or slash on the first frame back.
+        for (const p of this.players) p.prevJ = p.prevLeftClick = p.prevSpace = p.prevW = p.prevShift = p.prevRightClick = true;
         if (!this.gameOver && !this.victory && this.physics.world.isPaused) {
             this.physics.world.resume();
         }
@@ -1017,8 +1153,10 @@ export class GameScene extends Phaser.Scene {
         if (!(id in this.perks)) return;
         this.perks[id] = true;
         if (id === 'overclockedServos') {
-            this.player.moveSpeedMult = CONFIG.SERVOS_SPEED_MULT;
-            this.player.dashCooldownMult = CONFIG.SERVOS_DASH_COOLDOWN_MULT;
+            for (const pl of this.players) {
+                pl.moveSpeedMult = CONFIG.SERVOS_SPEED_MULT;
+                pl.dashCooldownMult = CONFIG.SERVOS_DASH_COOLDOWN_MULT;
+            }
         }
         this.events.emit('perk-applied', id);
     }
@@ -1027,7 +1165,7 @@ export class GameScene extends Phaser.Scene {
 
     spawnBoss(opts = {}, waveIndex = this.currentWave) {
         // Appears on screen, on the roomier side of the player.
-        const px = this.player.sprite.x;
+        const px = this.focusX();
         const x = Phaser.Math.Clamp(
             px + (px < CONFIG.WORLD_WIDTH / 2 ? 1 : -1) * 320,
             CONFIG.BOSS_MIN_X,
@@ -1099,7 +1237,8 @@ export class GameScene extends Phaser.Scene {
             this.events.emit('stage-start', { index: themeIndex, name: this.arena.theme.name });
         }
         // Fresh loot and barrels every wave (last wave's leftovers are cleared).
-        this.props.spawnForWave(waveIndex, !!wave.boss, this.arena, this.player.sprite.x);
+        if (this.coop) this.revivePlayers();
+        this.props.spawnForWave(waveIndex, !!wave.boss, this.arena, this.focusX());
         this.startBounty(waveIndex);
 
         if (wave.boss) {
@@ -1208,7 +1347,7 @@ export class GameScene extends Phaser.Scene {
 
         const min = CONFIG.SPAWN_MIN_X;
         const max = CONFIG.WORLD_WIDTH - CONFIG.SPAWN_MIN_X;
-        const px = this.player.sprite.x;
+        const px = this.focusX();
 
         if (type === 'drone' || type === 'turret') {
             let x = min + Math.random() * (max - min);
@@ -1299,7 +1438,7 @@ export class GameScene extends Phaser.Scene {
         this.vfx.setSlowmoActive(false);
 
         this.physics.world.timeScale = 40;
-        this.player.sprite.body.setVelocity(0, 0);
+        for (const pl of this.players) pl.sprite.body.setVelocity(0, 0);
         for (const e of this.enemies) {
             if (!e.dead && e.sprite.body) e.sprite.body.setVelocity(0, 0);
         }
