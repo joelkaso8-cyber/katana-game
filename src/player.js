@@ -96,7 +96,9 @@ export class Player {
             body.velocity.x *= ratio;
             body.velocity.y *= ratio;
             // Compensate gravity so jump arcs scale correctly.
-            body.setGravityY(CONFIG.WORLD_GRAVITY_Y * (boost - 1));
+            // Velocity scales by boost, so gravity must scale by boost² to keep
+            // the same jump height (boost alone made slow-mo jumps 2.43x higher).
+            body.setGravityY(CONFIG.WORLD_GRAVITY_Y * (boost * boost - 1));
             this.prevBoost = boost;
         }
 

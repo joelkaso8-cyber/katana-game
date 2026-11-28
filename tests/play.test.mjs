@@ -28,9 +28,10 @@ await new Promise((resolve, reject) => {
     });
 });
 
-// Headed by default: headless Chrome itself logs 'GPU stall due to ReadPixels' for ANY WebGL
-// canvas (verified with a bare WebGL page, no Phaser), which would hide real game warnings.
-const browser = await chromium.launch({ headless: process.env.HEADLESS === '1' });
+// New headless mode (channel 'chromium'): the old headless shell logs 'GPU stall due to
+// ReadPixels' for ANY WebGL canvas (checked with a bare WebGL page), and a headed window picks
+// up the real mouse/keyboard, which makes runs flaky.
+const browser = await chromium.launch({ channel: 'chromium' });
 const errors = [];
 
 async function openPage(viewport) {
@@ -197,7 +198,7 @@ try {
     await wait(1200);
     s = await S(page);
     check('Energy recharges after release', s.energy > 15, s.energy.toFixed(1));
-    check('Player gravity/boost restored', s.boost === 1 && s.gravY === 0 && s.tweenTimeScale === 1);
+    check('Player gravity/boost restored', s.boost === 1 && Math.abs(s.gravY) < 1e-9 && s.tweenTimeScale === 1);
 
     // ---------- Dash ----------
     await waitGround(page);
