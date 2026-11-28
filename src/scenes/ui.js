@@ -489,9 +489,10 @@ export class UIScene extends Phaser.Scene {
         }
     }
 
-    onBossSpawn({ name, hp, maxHp }) {
+    onBossSpawn({ name, hp, maxHp, color = null }) {
         if (!this.bossBarFill || !this.bossBarFill.active) return;
-        this.bossName.setText(name);
+        this.bossName.setText(name).setColor(color ? cssColor(color) : '#ff8a8a');
+        this.bossBarFill.setFillStyle(color ?? 0xff3344);
         this.bossBarParts.forEach((o) => o.setVisible(true));
         this.onBossHp(hp, maxHp);
     }

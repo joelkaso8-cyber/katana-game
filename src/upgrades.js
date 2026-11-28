@@ -64,6 +64,52 @@ export function effectiveStats(levels = loadUpgrades()) {
     };
 }
 
+// ----- Armory: weapons unlocked with shards, one equipped at a time -----
+// KATANA is always owned. Others are stored as 1 under their own key; the
+// equipped id is a string. Bad or locked saved ids fall back to KATANA.
+
+const WEAPON_KEYS = {
+    HEAVY_CLAYMORE: CONFIG.STORAGE_KEYS.WEAPON_HEAVY_CLAYMORE,
+    TWIN_DAGGERS: CONFIG.STORAGE_KEYS.WEAPON_TWIN_DAGGERS,
+};
+
+export function isWeaponUnlocked(id) {
+    if (id === CONFIG.DEFAULT_WEAPON) return true;
+    const key = WEAPON_KEYS[id];
+    return !!key && Storage.getNumber(key) === 1;
+}
+
+/** { KATANA: true, HEAVY_CLAYMORE: bool, TWIN_DAGGERS: bool } */
+export function loadWeapons() {
+    const owned = {};
+    for (const id of CONFIG.WEAPON_ORDER) owned[id] = isWeaponUnlocked(id);
+    return owned;
+}
+
+export function getEquippedWeapon() {
+    const id = Storage.getString(CONFIG.STORAGE_KEYS.EQUIPPED_WEAPON);
+    return id && CONFIG.WEAPONS[id] && isWeaponUnlocked(id) ? id : CONFIG.DEFAULT_WEAPON;
+}
+
+/** Equips an owned weapon. Returns false for unknown or locked ids. */
+export function equipWeapon(id) {
+    if (!CONFIG.WEAPONS[id] || !isWeaponUnlocked(id)) return false;
+    return Storage.setString(CONFIG.STORAGE_KEYS.EQUIPPED_WEAPON, id);
+}
+
+/** Buys and equips a weapon. Returns 'unlocked' | 'owned' | 'poor' | 'unknown'. */
+export function unlockWeapon(id) {
+    const w = CONFIG.WEAPONS[id];
+    if (!w || !WEAPON_KEYS[id]) return id === CONFIG.DEFAULT_WEAPON ? 'owned' : 'unknown';
+    if (isWeaponUnlocked(id)) return 'owned';
+    const shards = getShards();
+    if (shards < w.cost) return 'poor';
+    if (!Storage.setNumber(CONFIG.STORAGE_KEYS.SHARDS, shards - w.cost)) return 'unknown';
+    Storage.setNumber(WEAPON_KEYS[id], 1);
+    equipWeapon(id);
+    return 'unlocked';
+}
+
 /** Spends shards on one level. Returns 'bought' | 'maxed' | 'poor' | 'unknown'. */
 export function buyUpgrade(id) {
     const u = UPGRADES.find((x) => x.id === id);

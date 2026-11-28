@@ -25,10 +25,10 @@ src/
   props.js              Per-wave Chronos Shard pickups, treasure chests and explosive barrels
   perks.js              Run-only perk cards offered after each cleared wave
   skills.js             Level-up skills
-  upgrades.js           Permanent upgrades bought with Chronos Shards in the menu
+  upgrades.js           Permanent upgrades and Armory weapons bought with Chronos Shards in the menu
   timeController.js     Slow-mo, energy, player boost blending, hit-stop
   player.js             Movement, jump, wall-jump, dash, slash, damage
-  enemy.js              Rusher, Gunner, Drone, Turret, the stage bosses, and applyElite()
+  enemy.js              Rusher, Gunner, Drone, Turret, the hovering bosses, the Chronos Phantom, and applyElite()
   bullet.js             Gunner bullets and parry deflection
   audio.js              SoundFX: Web Audio effects (synthesised, no files), M-key mute saved in localStorage
   vfx.js                Slash arcs, sparks, bursts, dust, slow-mo overlay
@@ -36,7 +36,7 @@ src/
   story.js              Speakers and all dialogue scripts (intro, radio comms, outro)
   dialogue.js           DialogueRunner: plays scripts, pauses the world, handles choices
   scenes/
-    menu.js             Main menu and shard shop (skipped under Playwright)
+    menu.js             Main menu, shard shop and Armory (skipped under Playwright)
     game.js             Waves, camera, hit detection, combo rank, loot, perks, records, win/lose
     ui.js               HUD (pinned), rank meter, cards, stage banner, dialogue box and end cards
 tests/
@@ -45,6 +45,7 @@ tests/
   dialogue.spec.js      Intro pause, advancing, both choices, TAB skip, restart
   gameplay.spec.js      Slow-mo drain, game-over freeze, wave 1 count, victory chime, outro freeze
   phase-f.spec.js       SoundFX in headless Chromium, mute persistence, edge radar, bounties
+  phase-g.spec.js       Armory unlock/equip persistence, Claymore damage, Phantom spawn, teleport bounds, AI cycle
 ```
 
 ## Controls
@@ -68,7 +69,9 @@ tests/
 - **Waves and stages.** 15 waves in three stages: Neon Slums (1-5), Cyber Foundry (6-10, amber tint) and Orbital Spire (11-15, violet tint). Each stage swaps the platform layout. Wave 1 spawns on the first screen; later waves spawn anywhere in x 100-2300.
 - **Edge radar.** While a wave is being fought, every enemy outside the camera gets a red triangle and every unopened chest a gold diamond on the nearest screen edge, at the target's height. Markers are destroyed when the wave ends, on game over and on restart.
 - **Bounties (wave 2+).** Each wave from 2 on picks one side goal: UNTOUCHED (no damage), DEFLECTOR (2 parries), CHRONO MASTER (3 kills in slow-mo) or COMBO KING (reach rank B). It shows top-centre; completing it pays +25 shards into the run total and shows BOUNTY COMPLETE! for 1.2 s. Progress resets every wave. HP reaching 0 loses.
-- **Bosses (waves 5, 10, 15).** Slum Enforcer (20 HP), Foundry Warden (30 HP, faster fire), Vault Guardian (40 HP). Each hovers at top-ledge height near the player and fires aimed shots that parry straight back at it. Only the Vault Guardian ends the run.
+- **Bosses (waves 5, 10, 15).** Slum Enforcer (20 HP) and Vault Guardian (40 HP) hover at top-ledge height near the player and fire aimed shots that parry straight back at them. Only the Vault Guardian ends the run.
+- **Chronos Phantom (wave 10).** A grounded violet boss, 1.3x the size, with 35 × (wave / 10) HP. It stalks, flashes orange, then cycles three moves: a fast dash with cyan afterimages (contact damage), a 3-shot spread (parryable boss shots) and a teleport 180 px behind you (x kept in 100-2300, feet snapped to the surface under your feet). Its timers follow world time, so slow-mo slows it and hit-stop freezes it.
+- **Armory (menu, A key).** KATANA (free, balanced), HEAVY CLAYMORE (150 shards: 1.5x damage, 1.4x reach, 1.3x cooldown, 1.4x knockback) and TWIN DAGGERS (150 shards: 0.65x damage, 0.85x reach, 0.5x cooldown, 2x combo gain, +15% run speed). Weapon damage applies to cuts (slash and Arcane Slash), not to deflected bullets or barrels. Unlocks and the equipped weapon are saved; a fresh save uses the KATANA.
 - **Arena.** The world is 2400 px wide; the camera follows the player and the HUD stays pinned.
 - **Loot and hazards (every wave, cleared at wave start).** 6-10 bobbing Chronos Shards (+1, +2 from wave 6), a 60% chance of 1-2 treasure chests (always on boss waves: 5-15 shards plus +20 HP or 10 s of OVERDRIVE +50% damage) and 2-3 explosive barrels. Cut a barrel or hit it with a deflected bullet: it blasts enemies in a 150 px radius, throws you back if you're within 110 px, and sets off nearby barrels.
 - **Perk cards.** After each cleared wave, pick 1 of 3 run-only boons with 1/2/3 or a click: Arcane Slash, Vampiric Parry, Chronos Siphon, Overclocked Servos, Heavy Blade, Shard Magnet. Under Playwright (`navigator.webdriver`) the cards are skipped.
@@ -81,7 +84,7 @@ tests/
 
 ```bash
 npm run build      # production build to dist/
-npm test           # 22 Playwright tests (starts the dev server itself; stop any old dev server first)
+npm test           # 28 Playwright tests (starts the dev server itself; stop any old dev server first)
 npm run preview    # serve the built dist/ folder
 ```
 

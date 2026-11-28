@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { CONFIG, Storage } from '../config.js';
 import { Player } from '../player.js';
 import {
-    RusherEnemy, GunnerEnemy, BossEnemy, DroneEnemy, TurretEnemy, applyElite,
+    RusherEnemy, GunnerEnemy, BossEnemy, PhantomEnemy, DroneEnemy, TurretEnemy, applyElite,
 } from '../enemy.js';
 import { TimeController } from '../timeController.js';
 import { VFXManager } from '../vfx.js';
@@ -13,7 +13,7 @@ import { createPerkState, rollPerkOffers } from '../perks.js';
 import { Arena } from '../arena.js';
 import { Props } from '../props.js';
 import {
-    loadUpgrades, effectiveStats, addShards, getShards, isAutomatedBrowser,
+    loadUpgrades, effectiveStats, addShards, getShards, isAutomatedBrowser, getEquippedWeapon,
 } from '../upgrades.js';
 import {
     preloadSprites, createAnimations, CharacterSkin, SPRITE_SCALE,
@@ -103,6 +103,8 @@ export class GameScene extends Phaser.Scene {
         // Permanent upgrades -> this run's stats. Computed locally; CONFIG is never changed.
         this.upgrades = loadUpgrades();
         this.stats = effectiveStats(this.upgrades);
+        // Armory weapon. A fresh save has KATANA (all multipliers 1).
+        this.weapon = CONFIG.WEAPONS[getEquippedWeapon()];
         this.shards = getShards();
         this.shardsEarned = 0;
         this.shardsAwarded = false;
@@ -146,6 +148,7 @@ export class GameScene extends Phaser.Scene {
         );
         // The sprite shows facing itself, so the white facing pip is no longer needed.
         this.player.facingIndicator.setVisible(false);
+        this.player.setWeapon(this.weapon);
         this.player.skin = new CharacterSkin(this, this.player, 'player');
         this.skins.push(this.player.skin);
         this.physics.add.collider(this.player.sprite, this.solidPlatforms);
@@ -383,10 +386,11 @@ export class GameScene extends Phaser.Scene {
                 this.player.slashHits.add(e);
                 // Cutting a rusher or drone mid wind-up or attack interrupts it: a melee parry.
                 const parried = e.state === 'telegraph' || e.state === 'lunge' || e.state === 'dive';
-                const res = e.takeHit(this.player.sprite.x, this.player.facing, this.playerDamage());
+                const res = e.takeHit(this.player.sprite.x, this.player.facing, this.bladeDamage());
                 if (res === 'hit' || res === 'kill') {
                     hitSomething = true;
                     this.heavyKnockback(e);
+                    this.weaponKnockback(e);
                     this.vfx.hitSpark(e.sprite.x, e.sprite.y, this.player.facing);
                     if (parried) {
                         this.vfx.parryImpact(e.sprite.x, e.sprite.y, this.player.facing);
@@ -529,7 +533,7 @@ export class GameScene extends Phaser.Scene {
     // ----- Combo rank -----
 
     bumpCombo() {
-        this.combo++;
+        this.combo += this.weapon ? this.weapon.comboGain : 1; // Twin Daggers count double
         this.maxCombo = Math.max(this.maxCombo, this.combo);
         this.comboTimer = CONFIG.COMBO_DECAY_MS;
         this.bountyEvent('combo');
@@ -708,6 +712,16 @@ export class GameScene extends Phaser.Scene {
             * (this.overdriveActive() ? CONFIG.OVERDRIVE_DAMAGE_MULT : 1);
     }
 
+    /** Damage of a cut (slash or Arcane Slash crescent): base damage x the weapon's multiplier. */
+    bladeDamage() {
+        return this.playerDamage() * this.weapon.damage;
+    }
+
+    weaponKnockback(e) {
+        if (this.weapon.knockback === 1 || e.dead || e.hovers || !e.sprite.body) return;
+        e.sprite.body.velocity.x *= this.weapon.knockback;
+    }
+
     heavyKnockback(e) {
         if (!this.perks.heavyBlade || e.hovers || !e.sprite.body) return;
         e.sprite.body.velocity.x *= CONFIG.HEAVY_BLADE_KNOCKBACK_MULT;
@@ -762,7 +776,7 @@ export class GameScene extends Phaser.Scene {
             for (const e of this.enemies) {
                 if (e.dead || w.hits.has(e) || !rectsOverlap(r, enemyRect(e))) continue;
                 w.hits.add(e);
-                const res = e.takeHit(w.g.x, w.dir, this.playerDamage() * CONFIG.ARCANE_WAVE_DAMAGE_MULT);
+                const res = e.takeHit(w.g.x, w.dir, this.bladeDamage() * CONFIG.ARCANE_WAVE_DAMAGE_MULT);
                 if (res === 'hit' || res === 'kill') {
                     this.vfx.hitSpark(e.sprite.x, e.sprite.y, w.dir);
                     audio.playHit();
@@ -909,7 +923,7 @@ export class GameScene extends Phaser.Scene {
 
     // ----- Spawning -----
 
-    spawnBoss(opts = {}) {
+    spawnBoss(opts = {}, waveIndex = this.currentWave) {
         // Appears on screen, on the roomier side of the player.
         const px = this.player.sprite.x;
         const x = Phaser.Math.Clamp(
@@ -917,11 +931,15 @@ export class GameScene extends Phaser.Scene {
             CONFIG.BOSS_MIN_X,
             CONFIG.BOSS_MAX_X
         );
-        const y = CONFIG.BOSS_HOVER_Y;
-        const tint = opts.tint ?? CONFIG.BOSS_TINT;
+        const phantom = opts.kind === 'phantom';
+        const w = phantom ? Math.round(CONFIG.BOSS_WIDTH * CONFIG.PHANTOM_SCALE) : CONFIG.BOSS_WIDTH;
+        const h = phantom ? Math.round(CONFIG.BOSS_HEIGHT * CONFIG.PHANTOM_SCALE) : CONFIG.BOSS_HEIGHT;
+        // The Phantom stands on the floor; the other bosses hover at top-ledge height.
+        const y = phantom ? CONFIG.GROUND_TOP - h / 2 - 1 : CONFIG.BOSS_HOVER_Y;
+        const tint = opts.tint ?? (phantom ? CONFIG.PHANTOM_TINT : CONFIG.BOSS_TINT);
 
         const marker = this.add
-            .rectangle(x, y, CONFIG.BOSS_WIDTH, CONFIG.BOSS_HEIGHT, tint, 0.35)
+            .rectangle(x, y, w, h, tint, 0.35)
             .setDepth(9);
         this.tweens.add({ targets: marker, alpha: 0.08, yoyo: true, repeat: -1, duration: 90 });
         audio.playSpawn();
@@ -930,15 +948,26 @@ export class GameScene extends Phaser.Scene {
             marker.destroy();
             if (this.gameOver || this.victory) return;
 
-            const boss = new BossEnemy(this, x, y, (shot) => this.bullets.push(shot), opts);
+            const onShot = (shot) => this.bullets.push(shot);
+            let boss;
+            if (phantom) {
+                const hp = CONFIG.PHANTOM_BASE_HP * ((waveIndex + 1) / 10);
+                boss = new PhantomEnemy(this, x, y, onShot, { ...opts, hp });
+                this.physics.add.collider(boss.sprite, this.solidPlatforms);
+                this.physics.add.collider(boss.sprite, this.oneWayPlatforms);
+            } else {
+                boss = new BossEnemy(this, x, y, onShot, opts);
+            }
             boss.skin = new CharacterSkin(this, boss, 'enemy', {
                 baseTint: tint,
-                scale: CONFIG.BOSS_SPRITE_SCALE,
+                scale: CONFIG.BOSS_SPRITE_SCALE * (phantom ? CONFIG.PHANTOM_SCALE : 1),
             });
             this.skins.push(boss.skin);
             this.enemies.push(boss);
             this.boss = boss;
-            this.events.emit('boss-spawn', { name: boss.name, hp: boss.hp, maxHp: boss.maxHp });
+            this.events.emit('boss-spawn', {
+                name: boss.name, hp: boss.hp, maxHp: boss.maxHp, color: phantom ? tint : null,
+            });
             this.waveState = 'active';
         });
     }
@@ -958,7 +987,7 @@ export class GameScene extends Phaser.Scene {
         this.startBounty(waveIndex);
 
         if (wave.boss) {
-            this.spawnBoss(wave.boss === true ? {} : wave.boss);
+            this.spawnBoss(wave.boss === true ? {} : wave.boss, waveIndex);
             return;
         }
         const queue = [];

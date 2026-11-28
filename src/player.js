@@ -64,9 +64,25 @@ export class Player {
         this.slashCooldownMult = 1;
         this.lastSlowmoGhostAt = 0;
 
+        // The equipped weapon (setWeapon); KATANA values are all 1 / no tint.
+        this.weapon = CONFIG.WEAPONS[CONFIG.DEFAULT_WEAPON];
+        this.reachMult = 1;
+        this.weaponCooldownMult = 1;
+        this.weaponSpeedMult = 1;
+        this.slashTint = null;
+
         this.keys = scene.input.keyboard.addKeys(
             'A,D,LEFT,RIGHT,SPACE,W,S,DOWN,SHIFT,E,J'
         );
+    }
+
+    /** Applies a CONFIG.WEAPONS entry: reach, slash cooldown, run speed and slash tint. */
+    setWeapon(weapon) {
+        this.weapon = weapon;
+        this.reachMult = weapon.reach;
+        this.weaponCooldownMult = weapon.cooldown;
+        this.weaponSpeedMult = weapon.moveSpeed;
+        this.slashTint = weapon.tint;
     }
 
     isInvincible() {
@@ -74,7 +90,8 @@ export class Player {
     }
 
     slashRange() {
-        return CONFIG.SLASH_RANGE * (this.skills.sharpenedSteel ? CONFIG.SHARPENED_STEEL_RANGE_MULT : 1);
+        return CONFIG.SLASH_RANGE * this.reachMult
+            * (this.skills.sharpenedSteel ? CONFIG.SHARPENED_STEEL_RANGE_MULT : 1);
     }
 
     dashCooldown() {
@@ -228,7 +245,7 @@ export class Player {
         } else {
             const accelRate = (onGround ? CONFIG.ACCEL : CONFIG.ACCEL * 0.7) * boost;
             const decelRate = (onGround ? CONFIG.DECEL_GROUND : CONFIG.DECEL_AIR) * boost;
-            const speed = CONFIG.MOVE_SPEED * this.moveSpeedMult * boost;
+            const speed = CONFIG.MOVE_SPEED * this.moveSpeedMult * this.weaponSpeedMult * boost;
             const targetVX =
                 left && !right ? -speed
               : right && !left ? speed
@@ -336,12 +353,13 @@ export class Player {
         this.slashState = 'windup';
         this.slashTimer = CONFIG.SLASH_WINDUP;
         this.slashHits = new Set();
-        this.slashCooldownTimer = CONFIG.SLASH_COOLDOWN * this.slashCooldownMult;
+        this.slashCooldownTimer = CONFIG.SLASH_COOLDOWN * this.slashCooldownMult * this.weaponCooldownMult;
 
         this.vfx.slashArc(
             this.sprite.x + this.facing * 14,
             this.sprite.y,
-            this.facing
+            this.facing,
+            this.slashTint
         );
         audio.playSlash();
     }
@@ -355,7 +373,7 @@ export class Player {
             this.slashTimer = CONFIG.SLASH_ACTIVE;
             // The blade's hitbox is live from this frame: burst at its centre.
             const r = this.getSlashRect();
-            this.vfx.slashBurst(r.x + r.w / 2, r.y + r.h / 2, this.facing, r.w);
+            this.vfx.slashBurst(r.x + r.w / 2, r.y + r.h / 2, this.facing, r.w, this.slashTint);
             this.scene.events.emit('player-slash', r, this.facing);
         } else if (this.slashState === 'active' && this.slashTimer <= 0) {
             this.slashState = 'idle';

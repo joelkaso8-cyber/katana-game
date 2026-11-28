@@ -77,8 +77,9 @@ export class VFXManager {
      * Katana cut at the live slash hitbox: a bright cut line across the blade's
      * reach plus white/cyan shards thrown in the facing direction.
      */
-    slashBurst(x, y, facing, width) {
+    slashBurst(x, y, facing, width, tint = null) {
         const dir = facing < 0 ? -1 : 1;
+        const colors = tint === null || tint === undefined ? SLASH_COLORS : [0xffffff, tint];
 
         const cut = this.scene.add
             .rectangle(x, y, width + 32, 5, 0xffffff, 1)
@@ -101,7 +102,7 @@ export class VFXManager {
             const startY = y + rand(-10, 10);
             const dist = rand(50, 110);
             const shard = this.scene.add
-                .rectangle(startX, startY, len, 3, pick(SLASH_COLORS))
+                .rectangle(startX, startY, len, 3, pick(colors))
                 .setRotation(angle)
                 .setDepth(16);
             this.scene.tweens.add({
@@ -167,7 +168,7 @@ export class VFXManager {
         }
     }
 
-    slashArc(x, y, facing) {
+    slashArc(x, y, facing, tint = null) {
         const g = this.scene.add.graphics();
         g.setDepth(15);
         g.x = x;
@@ -181,7 +182,7 @@ export class VFXManager {
         g.arc(0, 0, 38, start, end, false);
         g.strokePath();
 
-        g.lineStyle(2, 0x66e0ff, 0.9);
+        g.lineStyle(2, tint ?? 0x66e0ff, 0.9);
         g.beginPath();
         g.arc(facing * 4, 0, 32, start, end, false);
         g.strokePath();

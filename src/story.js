@@ -76,7 +76,9 @@ export const WAVE_COMMS = {
     10: {
         id: 'comms-10', pauseRun: true, skippable: true,
         lines: [
-            { speaker: 'GUARD', text: "Warden, he's on the foundry deck. Light him up, light everything up—" },
+            { speaker: 'GUARD', text: "Foundry deck's gone quiet. Something's moving between the frames—" },
+            { speaker: 'VANCE', text: "That's no warden, Zero. It's a Chronos Phantom. Your own echo, running on borrowed seconds." },
+            { speaker: 'VANCE', text: "It dashes, it fires in threes, and it steps in behind you. Keep turning." },
         ],
     },
     11: {
@@ -90,6 +92,7 @@ export const WAVE_COMMS = {
         lines: [
             { speaker: 'GUARD', text: "He's slowing down. I swear to God, everything is—crawling—" },
             { speaker: 'GUARD', text: "The vault. He's heading for the vault. Someone tell the doctor—" },
+            { speaker: 'VANCE', text: "The Vault Guardian is the last thing between you and that door. Send its fire back." },
         ],
     },
 };

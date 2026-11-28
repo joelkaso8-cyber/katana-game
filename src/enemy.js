@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { CONFIG } from './config.js';
 import { Bullet } from './bullet.js';
+import { audio } from './audio.js';
 
 function rectsOverlap(a, b) {
     return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
@@ -327,6 +328,7 @@ export class BossEnemy {
         this.scene = scene;
         this.onShotFired = onShotFired;
         this.type = 'boss';
+        this.kind = 'guardian'; // hovering stage boss; PhantomEnemy sets 'phantom'
         this.name = opts.name ?? CONFIG.BOSS_NAME;
         this.color = opts.tint ?? CONFIG.BOSS_TINT;
         this.width = CONFIG.BOSS_WIDTH;
@@ -439,6 +441,211 @@ export class BossEnemy {
 
     cleanup() {
         if (this.sprite && this.sprite.active) this.sprite.destroy();
+    }
+}
+
+const PHANTOM_ACTIONS = ['dash', 'spread', 'teleport'];
+
+/**
+ * Chronos Phantom (wave 10). Extends BossEnemy so it shares the boss health
+ * events, hit handling and kill path, but it walks the ground with gravity and
+ * platform colliders instead of hovering. Loop:
+ *   stalk -> telegraph (orange) -> one action -> recover -> stalk ...
+ * Actions cycle in order: dash (fast leap with cyan afterimages, contact
+ * damage), spread (three parryable shots, fromBoss: true), teleport (behind the
+ * player, x clamped to the arena, feet snapped to a surface top).
+ * All timers use world time, so slow-mo slows it and hit-stop freezes it.
+ */
+export class PhantomEnemy extends BossEnemy {
+    constructor(scene, x, y, onShotFired, opts = {}) {
+        super(scene, x, y, onShotFired, {
+            ...opts,
+            name: opts.name ?? CONFIG.PHANTOM_NAME,
+            tint: opts.tint ?? CONFIG.PHANTOM_TINT,
+            hp: opts.hp ?? CONFIG.PHANTOM_BASE_HP,
+        });
+        this.kind = 'phantom';
+        this.hovers = false;
+
+        this.width = Math.round(CONFIG.BOSS_WIDTH * CONFIG.PHANTOM_SCALE);
+        this.height = Math.round(CONFIG.BOSS_HEIGHT * CONFIG.PHANTOM_SCALE);
+        const s = this.sprite;
+        s.setSize(this.width, this.height);
+        s.body.setSize(this.width, this.height, true);
+        s.body.setAllowGravity(true);
+        s.body.setMaxVelocity(2000, 2000);
+
+        this.state = 'stalk';
+        this.stateTimer = CONFIG.PHANTOM_STALK_MS;
+        this.actionIndex = 0;
+        this.actionLog = [];
+        this.dashDir = 1;
+        this.ghostTimer = 0;
+        this.ghosts = [];
+    }
+
+    update(_time, delta, player) {
+        if (this.dead) return;
+        const body = this.sprite.body;
+        const dt = this.worldDelta(delta);
+        const now = performance.now();
+
+        if (now < this.flashUntil) this.sprite.setFillStyle(0xffffff);
+        else if (this.state === 'telegraph') this.sprite.setFillStyle(0xffaa22);
+        else this.sprite.setFillStyle(this.color);
+
+        const dx = player.sprite.x - this.sprite.x;
+        this.stateTimer -= dt;
+
+        switch (this.state) {
+            case 'stalk': {
+                this.facing = Math.sign(dx) || this.facing;
+                body.setVelocityX(Math.abs(dx) > 90 ? this.facing * CONFIG.PHANTOM_STALK_SPEED : 0);
+                if (this.stateTimer <= 0) {
+                    this.state = 'telegraph';
+                    this.stateTimer = CONFIG.PHANTOM_TELEGRAPH_MS;
+                }
+                break;
+            }
+            case 'telegraph': {
+                body.setVelocityX(0);
+                this.facing = Math.sign(dx) || this.facing;
+                if (this.stateTimer <= 0) this.performAction(player);
+                break;
+            }
+            case 'dash': {
+                body.setVelocityX(this.dashDir * CONFIG.PHANTOM_DASH_SPEED);
+                this.ghostTimer -= dt;
+                if (this.ghostTimer <= 0) {
+                    this.spawnGhost();
+                    this.ghostTimer = CONFIG.PHANTOM_GHOST_INTERVAL_MS;
+                }
+                if (rectsOverlap(this.getRect(), playerRect(player))) {
+                    player.takeDamage(CONFIG.PHANTOM_DASH_DAMAGE, this.sprite.x);
+                }
+                const hitWall = (this.dashDir < 0 && body.blocked.left) || (this.dashDir > 0 && body.blocked.right);
+                if (this.stateTimer <= 0 || hitWall) this.startRecover();
+                break;
+            }
+            case 'recover': {
+                body.setVelocityX(0);
+                if (this.stateTimer <= 0) {
+                    this.state = 'stalk';
+                    this.stateTimer = CONFIG.PHANTOM_STALK_MS;
+                }
+                break;
+            }
+        }
+    }
+
+    performAction(player) {
+        const action = PHANTOM_ACTIONS[this.actionIndex % PHANTOM_ACTIONS.length];
+        this.actionIndex++;
+        this.actionLog.push(action);
+        if (action === 'dash') {
+            this.state = 'dash';
+            this.stateTimer = CONFIG.PHANTOM_DASH_MS;
+            this.dashDir = Math.sign(player.sprite.x - this.sprite.x) || this.facing;
+            this.facing = this.dashDir;
+            this.ghostTimer = 0;
+            return;
+        }
+        if (action === 'spread') this.fireSpread(player);
+        else this.teleportBehind(player);
+        this.startRecover();
+    }
+
+    startRecover() {
+        this.state = 'recover';
+        this.stateTimer = CONFIG.PHANTOM_RECOVER_MS;
+        this.sprite.body.setVelocityX(0);
+    }
+
+    getRect() {
+        return {
+            x: this.sprite.x - this.width / 2,
+            y: this.sprite.y - this.height / 2,
+            w: this.width,
+            h: this.height,
+        };
+    }
+
+    /** Three shots fanned around the player's position; parries send them back. */
+    fireSpread(player) {
+        const ox = this.sprite.x;
+        const oy = this.sprite.y - this.height * 0.15;
+        const base = Math.atan2(player.sprite.y - oy, player.sprite.x - ox);
+        for (const k of [-1, 0, 1]) {
+            const a = base + k * CONFIG.PHANTOM_SPREAD_ANGLE;
+            const shot = new Bullet(
+                this.scene,
+                ox + Math.cos(a) * 40,
+                oy + Math.sin(a) * 40,
+                Math.cos(a) * CONFIG.PHANTOM_SHOT_SPEED,
+                Math.sin(a) * CONFIG.PHANTOM_SHOT_SPEED,
+                { size: CONFIG.BOSS_SHOT_SIZE, color: CONFIG.PHANTOM_SHOT_COLOR, fromBoss: true }
+            );
+            this.onShotFired?.(shot);
+        }
+    }
+
+    /**
+     * Blinks to PHANTOM_TELEPORT_OFFSET behind the player (opposite their facing).
+     * x is clamped to [margin, WORLD_WIDTH - margin]; the feet land on the highest
+     * surface at or below the player's feet, so it never ends up inside the floor
+     * or a platform. Returns the new { x, y } (centre).
+     */
+    teleportBehind(player) {
+        const behind = player.facing < 0 ? 1 : -1;
+        const targetX = player.sprite.x + behind * CONFIG.PHANTOM_TELEPORT_OFFSET;
+        const m = CONFIG.PHANTOM_TELEPORT_MARGIN;
+        const safeX = Math.max(m, Math.min(targetX, CONFIG.WORLD_WIDTH - m));
+        const feetY = player.sprite.y + CONFIG.PLAYER_HEIGHT / 2;
+        const arena = this.scene.arena;
+        const top = arena ? arena.surfaceTopAt(safeX, feetY) : CONFIG.GROUND_TOP;
+        const y = top - this.height / 2 - 1;
+
+        const vfx = this.scene.vfx;
+        if (vfx) vfx.shardBurst(this.sprite.x, this.sprite.y, this.color, 10);
+        this.sprite.body.reset(safeX, y);
+        if (vfx) vfx.shardBurst(safeX, y, CONFIG.PHANTOM_GHOST_TINT, 10);
+        this.facing = Math.sign(player.sprite.x - safeX) || -behind;
+        audio.playTeleport();
+        return { x: safeX, y };
+    }
+
+    // Cyan copy of the current pose that fades over PHANTOM_GHOST_MS (tweens follow
+    // tweens.timeScale, so the trail slows in slow-mo and freezes in hit-stop).
+    spawnGhost() {
+        const scene = this.scene;
+        const src = this.skin && this.skin.sprite && this.skin.sprite.active ? this.skin.sprite : null;
+        const ghost = src && src.texture.key !== '__MISSING'
+            ? scene.add.image(src.x, src.y, src.texture.key, src.frame.name)
+                .setOrigin(src.originX, src.originY)
+                .setScale(src.scaleX, src.scaleY)
+                .setFlipX(src.flipX)
+                .setTintFill(CONFIG.PHANTOM_GHOST_TINT)
+            : scene.add.rectangle(this.sprite.x, this.sprite.y, this.width, this.height, CONFIG.PHANTOM_GHOST_TINT);
+        ghost.setDepth(9).setAlpha(0.5);
+        this.ghosts.push(ghost);
+        scene.tweens.add({
+            targets: ghost,
+            alpha: 0,
+            duration: CONFIG.PHANTOM_GHOST_MS,
+            onComplete: () => {
+                ghost.destroy();
+                this.ghosts = this.ghosts.filter((g) => g !== ghost);
+            },
+        });
+    }
+
+    cleanup() {
+        for (const g of this.ghosts) {
+            this.scene.tweens.killTweensOf(g);
+            if (g.active) g.destroy();
+        }
+        this.ghosts = [];
+        super.cleanup();
     }
 }
 

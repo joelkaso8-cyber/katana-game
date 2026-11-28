@@ -124,6 +124,20 @@ export class Arena {
     }
 
     /**
+     * Top of the highest standing surface under x at or below `minTop`
+     * (a y value; larger is lower). The floor spans the whole arena, so there is
+     * always an answer; it is GROUND_TOP when nothing else fits.
+     */
+    surfaceTopAt(x, minTop = 0) {
+        let best = CONFIG.GROUND_TOP;
+        for (const s of this.surfaces()) {
+            if (x < s.left || x > s.right || s.top < minTop - 2) continue;
+            if (s.top < best) best = s.top;
+        }
+        return best;
+    }
+
+    /**
      * A random spot on a surface: { x, top }. Half the picks use the floor.
      * `avoid` is a list of x positions (per surface top) to keep `spacing` from.
      */

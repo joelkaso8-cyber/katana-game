@@ -165,6 +165,29 @@ export const CONFIG = {
     BOSS_SHOT_SIZE: 14,
     BOSS_SHOT_COLOR: 0xff3366,
 
+    // Chronos Phantom (wave 10): a grounded boss that cycles dash -> 3-shot spread ->
+    // teleport behind the player. HP = PHANTOM_BASE_HP * (wave number / 10).
+    // Its timers run on world time (slowed in slow-mo, frozen in hit-stop).
+    PHANTOM_NAME: 'CHRONOS PHANTOM',
+    PHANTOM_BASE_HP: 35,
+    PHANTOM_SCALE: 1.3,          // hitbox and sprite, relative to the hover bosses
+    PHANTOM_TINT: 0xa066ff,
+    PHANTOM_STALK_SPEED: 150,
+    PHANTOM_STALK_MS: 1100,
+    PHANTOM_TELEGRAPH_MS: 420,
+    PHANTOM_RECOVER_MS: 600,
+    PHANTOM_DASH_SPEED: 720,
+    PHANTOM_DASH_MS: 380,
+    PHANTOM_DASH_DAMAGE: 25,
+    PHANTOM_GHOST_INTERVAL_MS: 40,
+    PHANTOM_GHOST_MS: 300,
+    PHANTOM_GHOST_TINT: 0x66e0ff,
+    PHANTOM_SPREAD_ANGLE: 0.22,  // radians between the three shots
+    PHANTOM_SHOT_SPEED: 320,
+    PHANTOM_SHOT_COLOR: 0xc080ff,
+    PHANTOM_TELEPORT_OFFSET: 180,
+    PHANTOM_TELEPORT_MARGIN: 100, // teleport x stays in [margin, WORLD_WIDTH - margin]
+
     // Waves: 15 floors in three stages of five, a boss closing each stage.
     // Only the last boss ends the run. `boss` entries override the BOSS_* defaults.
     WAVES: [
@@ -177,7 +200,7 @@ export const CONFIG = {
         { rushers: 2, gunners: 2, drones: 1, turrets: 0 },
         { rushers: 2, gunners: 0, drones: 2, turrets: 1 },
         { rushers: 2, gunners: 2, drones: 1, turrets: 1 },
-        { boss: { name: 'FOUNDRY WARDEN', hp: 30, fireMs: 1700, tint: 0xffb347 } },
+        { boss: { kind: 'phantom', name: 'CHRONOS PHANTOM', tint: 0xa066ff } },
         { rushers: 3, gunners: 2, drones: 2, turrets: 0 },
         { rushers: 3, gunners: 2, drones: 1, turrets: 1 },
         { rushers: 2, gunners: 2, drones: 3, turrets: 1 },
@@ -250,6 +273,27 @@ export const CONFIG = {
     EXPLOSION_LIFT: -300,
     BARREL_CHAIN_MS: 110,
     SHARDS_BOSS_KILL: 10,
+
+    // Weapons, unlocked with Chronos Shards in the menu's Armory (upgrades.js).
+    // damage multiplies blade damage (slash + Arcane Slash), reach the slash width,
+    // cooldown the slash cooldown, knockback the push on grounded enemies,
+    // comboGain the combo added per kill/parry, moveSpeed the run speed.
+    WEAPON_ORDER: ['KATANA', 'HEAVY_CLAYMORE', 'TWIN_DAGGERS'],
+    DEFAULT_WEAPON: 'KATANA',
+    WEAPONS: {
+        KATANA: {
+            id: 'KATANA', name: 'KATANA', cost: 0, blurb: 'Balanced speed, reach and damage.',
+            damage: 1, reach: 1, cooldown: 1, knockback: 1, tint: null, comboGain: 1, moveSpeed: 1,
+        },
+        HEAVY_CLAYMORE: {
+            id: 'HEAVY_CLAYMORE', name: 'HEAVY CLAYMORE', cost: 150, blurb: 'Slow, wide and brutal.',
+            damage: 1.5, reach: 1.4, cooldown: 1.3, knockback: 1.4, tint: 0xff8a5a, comboGain: 1, moveSpeed: 1,
+        },
+        TWIN_DAGGERS: {
+            id: 'TWIN_DAGGERS', name: 'TWIN DAGGERS', cost: 150, blurb: 'Fast cuts, fast feet, fast combos.',
+            damage: 0.65, reach: 0.85, cooldown: 0.5, knockback: 1, tint: 0x66e0ff, comboGain: 2, moveSpeed: 1.15,
+        },
+    },
 
     // Combo and style rank. Kills and parries add one; nothing for COMBO_DECAY_MS
     // or taking damage resets it. Ranks raise kill-shard drops and attack speed.
@@ -350,6 +394,9 @@ export const CONFIG = {
         UPG_DAMAGE: 'neon_katana_upg_damage',
         UPG_SLOWMO: 'neon_katana_upg_slowmo',
         SOUND_MUTED: 'neon_katana_sound_muted',   // 1 = muted (M key)
+        WEAPON_HEAVY_CLAYMORE: 'neon_katana_weapon_heavy_claymore', // 1 = unlocked
+        WEAPON_TWIN_DAGGERS: 'neon_katana_weapon_twin_daggers',     // 1 = unlocked
+        EQUIPPED_WEAPON: 'neon_katana_equipped_weapon',             // a WEAPONS id
     },
 
     // Meta-progression: Chronos Shards earned per run, spent in the menu (upgrades.js).
@@ -373,6 +420,21 @@ export const Storage = {
         }
     },
     setNumber(key, value) {
+        try {
+            window.localStorage.setItem(key, String(value));
+            return true;
+        } catch (_) {
+            return false;
+        }
+    },
+    getString(key) {
+        try {
+            return window.localStorage.getItem(key);
+        } catch (_) {
+            return null;
+        }
+    },
+    setString(key, value) {
         try {
             window.localStorage.setItem(key, String(value));
             return true;
