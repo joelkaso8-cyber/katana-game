@@ -30,7 +30,19 @@ export function installDevTests(game) {
         },
         /** Stops whatever runs and starts a fresh SovGame in `mode` (opts.seed pins the run seed). */
         async start(mode = 'run', opts = {}) {
-            for (const s of game.scene.getScenes(true)) game.scene.stop(s.scene.key);
+            // Under Playwright the menu auto-starts the campaign 'Game' (menu.js). Let every queued or
+            // half-started scene settle first, then stop all of them, not only the running ones: a
+            // 'Game' still booting would otherwise come up beside SovGame and its M handler toggles mute.
+            const sm = game.scene;
+            const settled = () => sm.isBooted && !sm.isProcessing && !sm._pending.length && !sm._start.length && !sm._queue.length
+                && sm.getScenes(false).every((s) => s.sys.settings.status === 0 || s.sys.settings.status >= 5); // none in INIT..CREATING (1-4)
+            for (let calm = 0, t0 = performance.now(); calm < 2 && performance.now() - t0 < 3000; await wait(16)) {
+                calm = settled() ? calm + 1 : 0; // settled on two polls in a row
+            }
+            for (const s of sm.getScenes(false)) {
+                const st = s.sys.settings.status;
+                if (st >= 1 && st <= 7) sm.stop(s.scene.key); // INIT..SLEEPING; PENDING (never started) and SHUTDOWN/DESTROYED skipped
+            }
             await wait(30);
             game.scene.start('SovBoot', { next: 'SovGame', data: { mode, ...opts } });
             await until(() => sov.game() && sov.game().mode === mode && sov.game().simNow > 0);
