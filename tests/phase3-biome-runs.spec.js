@@ -189,6 +189,52 @@ test('Endless Rotation swaps biome after each Warden: ledges, gravity, banner an
     expect(errors).toEqual([]);
 });
 
+test('Endless Rotation: each Warden opens a NEXT portal; entering it moves the run into the next biome', async ({ page }) => {
+    const errors = trackErrors(page);
+    await startBiome(page, 'ENDLESS_ROTATION');
+    await clearWave(page, 2); // to the first Warden
+    await page.waitForFunction(() => window.__NEON.scene.getScene('Game').boss?.isWarden === true, null, { timeout: 10_000 });
+    await page.evaluate(() => {
+        const g = window.__NEON.scene.getScene('Game');
+        g.player.sprite.body.reset(300, 600);
+        g.boss.sprite.body.reset(1500, g.boss.sprite.y);
+        g.boss.invincibleUntil = 0;
+        g.hitEnemy(g.player, g.boss, g.boss.hp + 1, { source: 'slash' });
+        for (let i = 0; i < 5 && g.skillSelectActive; i++) g.chooseSkill(g.skillOffers[0].id);
+    });
+    await page.waitForFunction(() => window.__NEON.scene.getScene('Game').portal !== null, null, { timeout: 5_000 });
+    await page.waitForTimeout(1000);
+    const open = await page.evaluate(() => {
+        const g = window.__NEON.scene.getScene('Game');
+        return { kind: g.portal.kind, label: g.portal.text.text, map: g.biomeMap.id, state: g.waveState, wave: g.currentWave };
+    });
+    // The run waits at the portal: still Neon Rooftops, still wave 3.
+    expect(open).toEqual({ kind: 'next', label: 'TO SUBTERRANEAN REACTOR', map: 'NEON_ROOFTOPS', state: 'portal', wave: 2 });
+    await page.evaluate(() => {
+        const g = window.__NEON.scene.getScene('Game');
+        g.player.sprite.body.reset(g.portal.x, g.portal.y);
+    });
+    await waitWave(page, 3);
+    const after = await page.evaluate(() => {
+        const g = window.__NEON.scene.getScene('Game');
+        return { map: g.biomeMap.id, cycle: g.biomeWave.cycle, portal: g.portal, victory: g.victory };
+    });
+    expect(after).toEqual({ map: 'SUBTERRANEAN_REACTOR', cycle: 1, portal: null, victory: false });
+    expect(errors).toEqual([]);
+});
+
+test('a specific biome opens no portal for its earlier Wardens', async ({ page }) => {
+    const errors = trackErrors(page);
+    await startBiome(page, 'NEON_ROOFTOPS');
+    await clearWave(page, 2);
+    await page.waitForFunction(() => window.__NEON.scene.getScene('Game').boss?.isWarden === true, null, { timeout: 10_000 });
+    await clearWave(page);
+    await waitWave(page, 3);
+    expect(await page.evaluate(() => ({ portal: window.__NEON.scene.getScene('Game').portal, map: window.__NEON.scene.getScene('Game').biomeMap.id })))
+        .toEqual({ portal: null, map: 'NEON_ROOFTOPS' });
+    expect(errors).toEqual([]);
+});
+
 test('story mode is untouched: intro plays, HUD counts 30 waves, campaign waves and stage banner', async ({ page }) => {
     const errors = trackErrors(page);
     await page.addInitScript((k) => localStorage.setItem(k, '1'), INTRO_SEEN); // a seen intro is skippable

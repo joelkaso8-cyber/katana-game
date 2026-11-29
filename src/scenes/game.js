@@ -1908,16 +1908,23 @@ export class GameScene extends Phaser.Scene {
         const runId = this.runId;
         const live = () => runId === this.runId && !this.gameOver && !this.victory;
         const drafts = 1 + (wave.warden ? WARDEN_RULES.bonusPerkDrafts : 0);
-        this.time.delayedCall(CONFIG.WAVE_INTERMISSION_MS, () => {
+        const proceed = () => {
             if (!live()) return;
             let chain = Promise.resolve();
             for (let i = 0; i < drafts; i++) chain = chain.then(() => (live() ? this.offerPerks() : null));
             chain.then(() => {
                 if (!live()) return;
                 this.currentWave += 1;
-                this.spawnWave(this.currentWave);
+                this.spawnWave(this.currentWave); // a new mapId swaps the biome (enterBiome)
             });
-        });
+        };
+        // Endless Rotation: every Warden leaves a portal to the next biome of the rotation.
+        if (wave.warden && this.runConfig.mode === 'endless') {
+            const next = waveAt(this.runConfig, this.currentWave + 1);
+            this.openPortal('next', `TO ${MAPS[next.mapId].name}`, proceed);
+            return;
+        }
+        this.time.delayedCall(CONFIG.WAVE_INTERMISSION_MS, proceed);
     }
 
     /**
