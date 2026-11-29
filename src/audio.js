@@ -29,15 +29,19 @@ export class SoundFX {
             };
         }
 
-        // One-shot: the first click or key anywhere on the page unlocks audio.
+        // The first click, key or touch anywhere on the page unlocks audio. touchstart /
+        // touchend cover older iOS Safari (no pointer events, and it only resumes audio
+        // inside a touch gesture). The listeners stay until the context is really
+        // running, so a context the phone suspends again is resumed on the next tap.
         if (typeof window !== 'undefined' && window.addEventListener) {
+            const events = ['pointerdown', 'touchstart', 'touchend', 'keydown'];
             const onGesture = () => {
                 this.unlock();
-                window.removeEventListener('pointerdown', onGesture, true);
-                window.removeEventListener('keydown', onGesture, true);
+                if (this.ctx && this.ctx.state === 'running') {
+                    for (const ev of events) window.removeEventListener(ev, onGesture, true);
+                }
             };
-            window.addEventListener('pointerdown', onGesture, true);
-            window.addEventListener('keydown', onGesture, true);
+            for (const ev of events) window.addEventListener(ev, onGesture, { capture: true, passive: true });
         }
     }
 

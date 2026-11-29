@@ -11,6 +11,8 @@ html, body {
     overflow: hidden;
     font-family: 'Courier New', monospace;
     color: #c8d0de;
+    /* Phones: no pull-to-refresh / rubber-band scrolling under the game. */
+    overscroll-behavior: none;
 }
 
 #game {
@@ -19,6 +21,12 @@ html, body {
     display: flex;
     align-items: center;
     justify-content: center;
+    /* Touch goes to the game, never to page scroll, zoom, text selection or callouts. */
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
 }
 
 canvas {

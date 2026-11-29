@@ -1,6 +1,9 @@
 import { defineConfig } from 'vite';
 
 export default defineConfig({
+    // Relative asset URLs, so the build runs from any folder (itch.io iframe,
+    // a subfolder on a host, Netlify Drop). Game assets also load by relative path.
+    base: './',
     server: {
         port: 3000,
         strictPort: true,
