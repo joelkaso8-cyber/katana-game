@@ -17,7 +17,8 @@ async function until(fn, ms = 5000) {
 function report(name, checks) {
     const ok = Object.values(checks).every(Boolean);
     const verdict = ok ? 'PASS' : 'FAIL';
-    console.info(`[${name}] ${verdict}`, checks);
+    window.__lastReport = { name, verdict, checks };
+    console.info(`[${name}] ${verdict}`, JSON.stringify(checks));
     return verdict;
 }
 
@@ -60,6 +61,36 @@ export function installDevTests(game) {
             allDead: dummies.every((e) => !e.alive) && g.enemies.count === 0,
             splatter: g.splatter.drawCount >= 5,
             dashRefund100: d.refund === 1 && p.charges === p.stats.dashCharges,
+        });
+    };
+
+    window.__bosstest = async () => {
+        await sov.start('bosstest');
+        const g = sov.game();
+        g.player.godMode = true;
+        const sawIntro = await until(() => g.state === 'BOSS_INTRO', 4000);
+        const hud = game.scene.getScene('SovHud');
+        const banner = !!hud.banner;
+        const bar = !!(await until(() => g.bosses.boss && g.bosses.boss.alive && hud.cache.boss, 1000));
+        // Wait (real time, at most 15 s) for 3 distinct telegraphed attacks.
+        await until(() => g.bosses.telegraphed.size >= 3, 15000);
+        const attacks = [...g.bosses.telegraphed];
+        let killedEvent = null;
+        g.events.once('boss:killed', (e) => { killedEvent = e; });
+        const coresBefore = g.stats.cores;
+        const boss = g.bosses.boss;
+        boss.shield = 0;
+        g.combat.damageEnemy(boss, boss.hp + 1, 'test');
+        const hitstop = g.juice.hitstops.some((h) => h.reason === 'bossKill' && h.ms === 80);
+        const draft = await until(() => g.state === 'PERK_DRAFT' && g.xp.currentDraft && g.xp.currentDraft.highTier, 3000);
+        return report('bosstest', {
+            warningBanner: !!sawIntro && banner,
+            bossHpBar: bar,
+            threeTelegraphs: attacks.length >= 3,
+            bossKilledEvent: !!killedEvent,
+            cores25: g.stats.cores - coresBefore >= 25,
+            hitstop80: hitstop,
+            highTierDraft: !!draft,
         });
     };
 }

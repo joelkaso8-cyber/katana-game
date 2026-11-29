@@ -84,6 +84,7 @@ export class GameStateMachine {
         const back = this.hitstopPrev || STATE.PLAY;
         this.hitstopPrev = null;
         this.set(back);
+        this.flushQueue(); // an overlay requested mid-hitstop (boss kill -> draft) opens now
         return true;
     }
 

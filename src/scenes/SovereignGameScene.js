@@ -4,7 +4,7 @@
 // Frame: input -> hitstop clock -> slow-mo energy -> buffered actions -> sim step
 // (player, enemies, orbs, contacts, fx, combo, directors) -> splatter flush -> camera kick.
 import Phaser from 'phaser';
-import { SOV } from '../data/sovereign.js';
+import { SOV, runScore } from '../data/sovereign.js';
 import { GameStateMachine, STATE } from '../systems/GameStateMachine.js';
 import { InputSystem } from '../systems/InputSystem.js';
 import { JuiceSystem } from '../systems/JuiceSystem.js';
@@ -19,6 +19,10 @@ import { ProjectileSystem } from '../systems/ProjectileSystem.js';
 import { CombatSystem } from '../systems/CombatSystem.js';
 import { PlayerStats } from '../systems/PlayerStats.js';
 import { SovereignPlayer } from '../systems/SovereignPlayer.js';
+import { XpSystem } from '../systems/XpSystem.js';
+import { PerkSystem } from '../systems/PerkSystem.js';
+import { WaveDirector } from '../systems/WaveDirector.js';
+import { BossDirector } from '../systems/BossDirector.js';
 
 export class SovereignGameScene extends Phaser.Scene {
     constructor() {
@@ -65,6 +69,11 @@ export class SovereignGameScene extends Phaser.Scene {
         this.player = new SovereignPlayer(this, SOV.WORLD_W / 2, SOV.WORLD_H / 2, this.playerStats);
         this.juice.drainMult = this.playerStats.slowDrainMult;
         this.splatter.density = this.playerStats.splatter;
+        this.xp = new XpSystem(this, this.pools);
+        this.perks = new PerkSystem(this);
+        this.bosses = new BossDirector(this);
+        // Modes: run (wave 1), bosstest (straight to the wave 5 boss); feeltest/bench have no waves.
+        this.waves = this.mode === 'run' || this.mode === 'bosstest' ? new WaveDirector(this, this.mode === 'bosstest' ? 5 : 1) : null;
         this.cameras.main.startFollow(this.player.sprite, true, SOV.CAMERA_LERP, SOV.CAMERA_LERP);
         this.cameras.main.centerOn(this.player.x, this.player.y);
 
@@ -76,9 +85,11 @@ export class SovereignGameScene extends Phaser.Scene {
         on('input:restart', this.onRestart);
         on('input:mute', () => this.audioSys.toggleMute());
         on('state:change', this.onStateChange);
+        on('wave:start', () => this.splatter.clear());
+        on('wave:end', this.onWaveEnd);
+        on('enemy:killed', (k) => { if (k.type === 'elite') this.awardCores(SOV.CORES.elite); });
         this.events.once('shutdown', this.shutdown, this);
 
-        this.spawnTimer = 0;
         if (!this.scene.isActive('SovHud')) this.scene.launch('SovHud');
         else this.scene.get('SovHud').bind(this);
         this.events.emit('run:start', this.mode);
@@ -91,6 +102,9 @@ export class SovereignGameScene extends Phaser.Scene {
         this.events.off('input:restart');
         this.events.off('input:mute');
         this.events.off('state:change');
+        this.events.off('wave:start');
+        this.events.off('wave:end');
+        this.events.off('enemy:killed');
         this.audioSys.stopAll();
         this.tweens.killAll();
         this.time.removeAllEvents();
@@ -140,6 +154,31 @@ export class SovereignGameScene extends Phaser.Scene {
         return true;
     }
 
+    // ----- Economy -----
+
+    score() { return runScore(this.stats); }
+
+    /**
+     * Adds Cyber Cores to the run (and the save, Phase 4). firstClear: x2 when this wave index
+     * has never been cleared before. Returns the cores actually given.
+     */
+    awardCores(n, firstClear = false) {
+        const wave = this.waves ? this.waves.wave : 0;
+        const mult = firstClear && this.meta && this.meta.isFirstClear(wave) ? SOV.FIRST_CLEAR_MULT : 1;
+        const cores = n * mult;
+        this.stats.cores += cores;
+        if (this.meta) this.meta.addCores(cores);
+        this.audioSys.core();
+        const hud = this.scene.get('SovHud');
+        if (hud && hud.toast) hud.toast(`+${cores} CYBER CORES${mult > 1 ? '  ·  FIRST CLEAR x2' : ''}`, SOV.COLORS.core);
+        return cores;
+    }
+
+    onWaveEnd(wave) {
+        if (wave % SOV.BOSS_EVERY !== 0) this.awardCores(SOV.CORES.waveClear, true);
+        if (this.meta) this.meta.markCleared(wave);
+    }
+
     // ----- Death -----
 
     onPlayerDeath() {
@@ -186,19 +225,11 @@ export class SovereignGameScene extends Phaser.Scene {
             this.fx.update(simDt);
             this.combo.update(this.simNow, simDt);
             this.stats.maxComboKills = this.combo.maxChain;
-            if (this.mode === 'run') this.trickleSpawn(simDt);
+            this.xp.update(simDt);
+            this.bosses.update(simDt, this.simNow);
+            if (this.waves) this.waves.update(simDt);
         }
         this.splatter.flush();
         this.juice.updateCamera(realDt);
-    }
-
-    // shortcut: Phase 1 placeholder spawner, replaced by WaveDirector in Phase 2.
-    trickleSpawn(dt) {
-        this.spawnTimer -= dt;
-        if (this.spawnTimer > 0 || this.enemies.count >= 15) return;
-        this.spawnTimer = 1.2;
-        const a = Math.random() * Math.PI * 2;
-        this.enemies.spawn(Math.random() < 0.7 ? 'rusher' : 'shooter',
-            this.player.x + Math.cos(a) * 700, this.player.y + Math.sin(a) * 700, 1);
     }
 }
