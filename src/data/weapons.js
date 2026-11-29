@@ -92,7 +92,7 @@ export const WEAPONS = {
             trait: 'armorPierce',
             hook: 'onHit',
             description: 'Ignores armour and shields; knockback +60% on armoured foes.',
-            params: { ignoresArmor: true, armoredKnockbackMult: 1.6 },
+            params: { ignoresArmor: true, armoredKnockbackMult: 1.6, armoredTypes: ['turret', 'aegis', 'brute'] },
         },
     },
 };

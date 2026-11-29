@@ -14,7 +14,8 @@ export const ABILITIES = {
         cooldownSec: 8,
         icon: { shape: 'diamond', color: 0xb46aff },
         effectType: 'decoy',
-        params: { durationMs: 3000, aggroRadius: 600, decoyHp: 3, burstRadius: 140, burstDamage: 3, burstKnockback: 320 },
+        // decoyHitGapMs: after a hit the decoy ignores further hits this long (a lunge touches it every frame).
+        params: { durationMs: 3000, aggroRadius: 600, decoyHp: 3, decoyHitGapMs: 300, burstRadius: 140, burstDamage: 3, burstKnockback: 320 },
         hudCooldownRing: true,
     },
     EMP_SHOCKWAVE: {
@@ -24,7 +25,7 @@ export const ABILITIES = {
         cooldownSec: 10,
         icon: { shape: 'ring', color: 0x66e0ff },
         effectType: 'shockwave',
-        params: { maxRadius: 360, expandMs: 450, stunMs: 2000, damage: 1, clearsBullets: true, stripsShields: true },
+        params: { maxRadius: 360, expandMs: 450, stunMs: 2000, damage: 1, clearsBullets: true, stripsShields: true, stunsBosses: false },
         hudCooldownRing: true,
     },
     PHASE_BLINK: {
@@ -45,7 +46,7 @@ export const ABILITIES = {
         cooldownSec: 12,
         icon: { shape: 'spiral', color: 0xff66d2 },
         effectType: 'gravityWell',
-        params: { durationMs: 2500, radius: 260, pullSpeed: 220, placeAhead: 180, collapseDamage: 2 },
+        params: { durationMs: 2500, radius: 260, coreRadius: 14, pullSpeed: 220, placeAhead: 180, collapseDamage: 2 },
         hudCooldownRing: true,
     },
 };
