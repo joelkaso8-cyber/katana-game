@@ -6,13 +6,12 @@ import { firstKeyEvent } from '../keyonce.js';
 import { SOV } from '../data/sovereign.js';
 import { ARMORY_UPGRADES, ARMORY_MAX_LEVEL } from '../data/armory.js';
 import { KATANA_STYLES, STYLE_ORDER } from '../data/katanaStyles.js';
-import { Armory } from '../systems/Armory.js';
+import { Armory, STYLE_KEYS, styleForKey } from '../systems/Armory.js';
 import { audio } from '../audio.js';
 
 const W = SOV.VIEW_W;
 const F = SOV.FONT;
 const hex = (n) => `#${n.toString(16).padStart(6, '0')}`;
-const STYLE_KEYS = ['Z', 'X', 'C', 'V'];
 
 export class ArmoryScene extends Phaser.Scene {
     constructor() {
@@ -101,7 +100,7 @@ export class ArmoryScene extends Phaser.Scene {
         if (event.keyCode === K.ESC) { this.scene.start(this.from === 'SovGameOver' ? 'SovMenu' : this.from); return; }
         const n = event.keyCode - K.ONE;
         if (n >= 0 && n < ARMORY_UPGRADES.length) { this.buy(ARMORY_UPGRADES[n].id); return; }
-        const s = STYLE_KEYS.findIndex((k) => K[k] === event.keyCode);
-        if (s >= 0) this.style(STYLE_ORDER[s]);
+        const key = STYLE_KEYS.find((k) => K[k] === event.keyCode);
+        if (key) this.style(styleForKey(key));
     }
 }

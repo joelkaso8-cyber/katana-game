@@ -11,13 +11,13 @@ export const ABILITIES = {
     shadow_decoy: {
         id: 'shadow_decoy', name: 'SHADOW DECOY', cooldownMs: 8000, targeting: 'self',
         description: 'Drop a neon hologram for 3 s that pulls every enemy, then explodes (150 px).',
-        effects: [{ type: 'decoy', ms: 3000, radius: 150, dmgMult: 2 }],
+        effects: [{ type: 'decoy', ms: 3000, radius: 150, range: 240, dmgMult: 2 }],
         icon: 'sov:ability/shadow_decoy', color: 0xb14dff,
     },
     emp_shockwave: {
         id: 'emp_shockwave', name: 'EMP SHOCKWAVE', cooldownMs: 10000, targeting: 'self',
-        description: '340 px pulse: clears enemy shots, strips shields, stuns non-boss enemies for 2 s.',
-        effects: [{ type: 'emp', radius: 340, stunMs: 2000 }],
+        description: '340 px pulse: clears enemy shots, strips shields, stuns enemies 2 s (mini-bosses 1 s, bosses immune).',
+        effects: [{ type: 'emp', radius: 340, stunMs: 2000, miniBossStunMs: 1000 }],
         icon: 'sov:ability/emp_shockwave', color: 0xffe14a,
     },
     gravity_well: {
@@ -29,5 +29,7 @@ export const ABILITIES = {
 };
 export const ABILITY_ORDER = ['phase_blink', 'shadow_decoy', 'emp_shockwave', 'gravity_well'];
 export const DEFAULT_ABILITY = 'phase_blink';
+/** Ability by id (undefined for an unknown id). */
+export const getAbility = (id) => ABILITIES[id];
 /** Every ability is unlocked from the start (documented decision, spec section 5). */
 export const unlockedAbilities = () => [...ABILITY_ORDER];

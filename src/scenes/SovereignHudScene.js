@@ -220,7 +220,7 @@ export class SovereignHudScene extends Phaser.Scene {
         if (this.touch) this.touch.draw();
     }
 
-    /** Ability icon: full colour + pulse when ready; dimmed with a depleting sweep ring and seconds on cooldown. */
+    /** Ability icon: full colour + pulse when ready; dimmed with a depleting sweep ring and seconds on cooldown; red for 200 ms after a denied cast. */
     drawAbility(game) {
         const a = game.abilities;
         const icon = this.abilIcon;
@@ -229,14 +229,15 @@ export class SovereignHudScene extends Phaser.Scene {
         const g = this.g;
         const left = a.remaining();
         const ready = left <= 0;
-        const c = a.def.color;
-        icon.setVisible(true).setTint(ready ? c : 0x5a6070).setAlpha(ready ? 1 : 0.45);
+        const denied = a.denying();          // 200 ms red flash after a denied cast
+        const c = denied ? 0xff2244 : a.def.color;
+        icon.setVisible(true).setTint(ready || denied ? c : 0x5a6070).setAlpha(ready || denied ? 1 : 0.45);
         g.fillStyle(0x0a0c14, 0.8).fillCircle(ABIL.x, ABIL.y, ABIL.r - 1);
         if (ready) {
             const pulse = 0.55 + 0.45 * Math.sin(performance.now() / 160);
             g.lineStyle(2, c, pulse).strokeCircle(ABIL.x, ABIL.y, ABIL.r);
         } else {
-            g.lineStyle(1, 0x3a4050, 1).strokeCircle(ABIL.x, ABIL.y, ABIL.r);
+            g.lineStyle(1, denied ? c : 0x3a4050, 1).strokeCircle(ABIL.x, ABIL.y, ABIL.r);
             g.lineStyle(2, c, 0.9).beginPath();
             g.arc(ABIL.x, ABIL.y, ABIL.r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (left / a.cooldownMs), false).strokePath();
         }

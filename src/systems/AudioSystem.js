@@ -59,6 +59,8 @@ export class AudioSystem {
     death() { audio.playGameOver(); }
     shrine() { audio.playTeleport(); }
     ui() { audio.playBlip(660, 'triangle'); }
+    /** Soft deny blip (ability not castable). */
+    deny() { audio.tone({ freq: 240, freqEnd: 170, dur: 0.08, type: 'triangle', vol: 0.1 }); }
     toggleMute() { return audio.toggleMute(); }
 
     // ----- Procedural synthwave (Phase 5) -----

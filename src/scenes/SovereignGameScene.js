@@ -163,7 +163,14 @@ export class SovereignGameScene extends Phaser.Scene {
             return p.tryDash(m.x, m.y);
         }
         if (action === 'parry') return p.tryParry();
-        if (action === 'ability') return this.abilities.cast();
+        if (action === 'ability') {
+            // About to come off cooldown: keep the press buffered (no deny). Otherwise cast or
+            // deny once (red flash + soft sound) and consume the press.
+            const left = this.abilities.remaining();
+            if (left > 0 && left <= SOV.INPUT_BUFFER_MS) return false;
+            this.abilities.cast();
+            return true;
+        }
         return true;
     }
 

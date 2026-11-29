@@ -2,7 +2,15 @@
 // and the Katana styles (Twin Cyber-Daggers 75, Heavy Odachi 120). Every purchase saves.
 import { SOV } from '../data/sovereign.js';
 import { ARMORY_UPGRADES, ARMORY_MAX_LEVEL } from '../data/armory.js';
-import { KATANA_STYLES } from '../data/katanaStyles.js';
+import { KATANA_STYLES, STYLE_ORDER } from '../data/katanaStyles.js';
+
+/** Armory weapon slot keys, in STYLE_ORDER (Z neon_katana ... V rail_spear). */
+export const STYLE_KEYS = ['Z', 'X', 'C', 'V'];
+/** Style id bound to an Armory slot key ('Z'..'V', any case), or null. */
+export const styleForKey = (key) => {
+    const i = STYLE_KEYS.indexOf(String(key).toUpperCase());
+    return i >= 0 ? STYLE_ORDER[i] : null;
+};
 
 export class Armory {
     constructor(meta) {

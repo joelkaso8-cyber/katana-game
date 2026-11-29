@@ -30,3 +30,5 @@ export const HEROES = {
 };
 export const HERO_ORDER = ['kairo', 'vex', 'titan09', 'nyx'];
 export const DEFAULT_HERO = 'kairo';
+/** Hero by id (undefined for an unknown id). */
+export const getHero = (id) => HEROES[id];
