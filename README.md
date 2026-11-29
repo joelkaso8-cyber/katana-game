@@ -22,6 +22,7 @@ src/
   main.js               Phaser.Game config (1280x720, Arcade physics, FIT scaling)
   style.css             Page and canvas layout
   config.js             All tuning values (waves, themes, layouts, loot, ranks), storage keys, Storage helper
+  data/                 Pure-data registries (no imports, no functions): characters, weapons, abilities, maps (biomes + loadout biome options), hooks (passive/trait events)
   arena.js              Scrolling world: TileSprite backdrop, floor, walls, per-stage platform layouts and tints
   props.js              Per-wave Chronos Shard pickups, treasure chests and explosive barrels
   perks.js              Run-only perk cards offered after each cleared wave
@@ -148,6 +149,17 @@ tests/
 - **Characters (S, K / HERO / controller Back).** KAZE (default, the original hero), VEX (+25% speed, -15% HP, extra air dash, shadow trail on dashes), TITAN-X (-10% speed, +40% HP, +30% reach, quake stun when landing a double jump), NYX (-35% dash cooldown, every 4th slash chains lightning to up to 3 enemies at 60/40/25%). Unlocks: VEX at 150 lifetime kills, TITAN-X after clearing wave 15, NYX after wave 30, or buy each with shards (300 / 500 / 800).
 - **Late-game enemies and hazards (T).** From wave 11 a quarter of each normal wave's spawns are newer enemies (wave sizes never change): Blink Stalker (shimmers, blinks behind you; dash, jump or kill it mid-shimmer), Swarm Drone (circles overhead; only airborne cuts reach it), Aegis Guard (shield blocks the front 120 degrees; hit it from above or behind), Volt Sniper (laser sight needs line of sight; break it or dash out of the line), Shockwave Brute (ground ring; jump it, a dash alone still gets hit). Districts add hazards on normal waves: jump pads (Orbital Spire), shifting barriers (Data Vault), plasma vents (Chronos Core, Control Room). Boss waves stay clean.
 - **Input fix.** Phaser 3.90 can dispatch one keydown twice when its keyup lands in the same frame; restart, mute, menu and dialogue keys now ignore the replay (`keyonce.js`).
+
+## Loadout expansion, Phase 1: data registries
+
+`src/data/` holds the content for the loadout screen as plain data, so new content is one new entry. Nothing in the game reads it yet; Phase 2 wires it in.
+
+- **characters.js:** Kairo (save ID `KAZE`), Vex, Titan-09 (`TITAN_X`), Nyx. Stats are multipliers over the base hero; passives Flow State, Afterimage, Kinetic Armor, Overclock. Save IDs and unlocks are unchanged.
+- **weapons.js:** Cyber-Katana (`KATANA`), Heavy Nodachi (`HEAVY_CLAYMORE`), Twin Kunai (`TWIN_DAGGERS`), new Plasma Rail-Spear (`RAIL_SPEAR`, 150 shards). Each has a combo chain (hitbox, damage, knockback, parry window per swing) plus the flat multipliers the game reads today.
+- **abilities.js:** Shadow Decoy (8 s), EMP Shockwave (10 s), Phase Blink (7 s), Gravity Well (12 s). The future `src/systems/AbilitySystem.js` maps each `effectType` to its code.
+- **maps.js:** Neon Rooftops, Subterranean Reactor, Sky Temple, Orbital Spire (palette, background layers, ledges, hazards, atmosphere, Biome Warden), plus the loadout Biome options: Campaign (the story run), the four biomes, Endless Rotation.
+- **hooks.js:** the events passives and weapon traits listen to. `onDash` and `onDamaged` exist; `onHit`, `onParry` and `onComboDecay` get emitters in Phase 2.
+- `tests/data-registries.spec.js` checks purity, cross-references, save-ID compatibility, spec stat ordering and that every ledge can be reached.
 
 ## Verify
 
