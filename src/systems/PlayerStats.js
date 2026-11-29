@@ -1,0 +1,54 @@
+// The player's numbers for one run: base values (data/sovereign.js), then the Armory and
+// Katana style (applyMeta at run start), then perks and shrine blessings during the run.
+import { SOV } from '../data/sovereign.js';
+import { KATANA_STYLES } from '../data/katanaStyles.js';
+import { ARMORY_UPGRADES } from '../data/armory.js';
+
+export class PlayerStats {
+    constructor() {
+        this.maxHp = SOV.PLAYER_HP;
+        this.moveSpeed = SOV.MOVE_SPEED;
+        this.slashDamage = SOV.SLASH_DAMAGE;
+        this.dashDamage = SOV.DASH_DAMAGE;
+        this.damageMult = 1;
+        this.slashCooldown = SOV.SLASH_COOLDOWN_MS;
+        this.slashRange = SOV.SLASH_RANGE;
+        this.knockback = SOV.KNOCKBACK;
+        this.critChance = SOV.CRIT_CHANCE;
+        this.critMult = SOV.CRIT_MULT;
+        this.dashCharges = 1;
+        this.dashCooldown = SOV.DASH_COOLDOWN_MS;
+        this.dashWidthMult = SOV.DASH_WIDTH_MULT;
+        this.parryWindow = SOV.PARRY_WINDOW_MS;
+        this.magnet = SOV.XP_MAGNET;
+        this.rerolls = SOV.START_REROLLS;
+        this.slowDrainMult = 1;
+        this.armorBreak = 1;
+        this.splatter = 1;
+        this.style = 'neon_katana';
+    }
+
+    /** Armory levels + selected Katana style (MetaSave data). */
+    applyMeta(meta) {
+        const up = (meta && meta.upgrades) || {};
+        const lvl = (id) => Math.max(0, Math.min(5, Math.floor(up[id] || 0)));
+        const per = (id) => ARMORY_UPGRADES.find((u) => u.id === id).per;
+        this.maxHp += lvl('maxHp') * per('maxHp');
+        this.magnet += lvl('magnetRadius') * per('magnetRadius');
+        this.critChance += lvl('critChance') * per('critChance');
+        this.dashCharges += Math.ceil(lvl('extraDash') / 2);
+        this.rerolls += lvl('startingRerolls');
+        this.slowDrainMult *= 1 - lvl('slowMoMax') * per('slowMoMax');
+        this.splatter += lvl('splatterDensity') * per('splatterDensity');
+        const style = KATANA_STYLES[meta && meta.selectedStyle] ? meta.selectedStyle : 'neon_katana';
+        const s = KATANA_STYLES[style];
+        this.style = style;
+        this.parryWindow += s.parryMs;
+        this.dashWidthMult = s.widthMult * (1 + lvl('dashSlashWidth') * per('dashSlashWidth'));
+        this.knockback = s.knockback;
+        this.damageMult *= s.damageMult;
+        this.slashCooldown *= s.cooldownMult;
+        this.armorBreak = s.armorBreak;
+        return this;
+    }
+}

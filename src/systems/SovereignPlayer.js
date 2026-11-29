@@ -1,0 +1,207 @@
+// The top-down player: 8-way movement (accel/decel from the campaign inventory), slash,
+// Dash-Slash with charges and kill refunds, Parry Riposte, damage with a 0.6 s grace.
+// All timers run on the player's own clock (pNow), which stops during hitstop and
+// overlays and runs at 0.85x in slow-mo, the same blend the campaign uses.
+import { SOV } from '../data/sovereign.js';
+
+export class SovereignPlayer {
+    constructor(scene, x, y, stats) {
+        this.scene = scene;
+        this.stats = stats;
+        this.sprite = scene.add.image(x, y, 'sov_player').setDepth(20);
+        this.w = SOV.PLAYER_W;
+        this.r = SOV.PLAYER_RADIUS;
+        this.vx = 0;
+        this.vy = 0;
+        this.hp = stats.maxHp;
+        this.aim = 0;
+        this.pNow = 0;
+        this.charges = stats.dashCharges;
+        this.rechargeLeft = 0;       // ms until the next charge comes back
+        this.dash = null;
+        this.slashReadyAt = 0;
+        this.parryUntil = 0;
+        this.parryReadyAt = 0;
+        this.parryLanded = false;
+        this.critReadyUntil = 0;
+        this.invulnUntil = 0;
+        this.godMode = false;        // dev tests only
+        this.dead = false;
+        this.lastDash = null;        // { hits, kills, refund } of the last finished dash
+    }
+
+    get x() { return this.sprite.x; }
+    get y() { return this.sprite.y; }
+    get dashing() { return !!this.dash; }
+    get parrying() { return this.pNow < this.parryUntil; }
+    get invulnerable() { return this.godMode || this.pNow < this.invulnUntil || this.dashing; }
+    /** Dash-Slash capsule width: player.w * 0.8 (style and upgrades change the multiplier). */
+    get dashWidth() { return this.w * this.stats.dashWidthMult; }
+
+    /** Dash readiness 0..1 for the HUD (1 = a charge is ready). */
+    dashReadyFraction() {
+        if (this.charges > 0) return 1;
+        return 1 - this.rechargeLeft / this.stats.dashCooldown;
+    }
+
+    // ----- Actions (return true when they happened; false keeps them buffered) -----
+
+    tryAttack() {
+        if (this.dead || this.dashing || this.pNow < this.slashReadyAt) return false;
+        this.slashReadyAt = this.pNow + this.stats.slashCooldown;
+        this.scene.combat.slash(this, this.aim);
+        return true;
+    }
+
+    tryDash(dirX, dirY) {
+        if (this.dead || this.dashing || this.charges <= 0) return false;
+        let dx = dirX;
+        let dy = dirY;
+        if (!dx && !dy) { dx = Math.cos(this.aim); dy = Math.sin(this.aim); }
+        const len = Math.hypot(dx, dy) || 1;
+        this.charges--;
+        if (this.rechargeLeft <= 0) this.rechargeLeft = this.stats.dashCooldown;
+        this.dash = {
+            start: this.pNow, dx: dx / len, dy: dy / len, hit: new Set(), kills: 0,
+            px: this.x, py: this.y, images: 0,
+        };
+        this.aim = Math.atan2(dy, dx);
+        this.scene.audioSys.dash();
+        this.scene.events.emit('player:dash');
+        return true;
+    }
+
+    tryParry() {
+        if (this.dead || this.pNow < this.parryReadyAt) return false;
+        this.parryUntil = this.pNow + this.stats.parryWindow;
+        this.parryReadyAt = this.parryUntil + SOV.PARRY_COOLDOWN_MS;
+        this.parryLanded = false;
+        this.scene.fx.ring(this.x, this.y, SOV.COLORS.player, 0.6, this.stats.parryWindow);
+        return true;
+    }
+
+    /** Called by CombatSystem when a parry catches something. */
+    onParry() {
+        if (this.parryLanded) return;
+        this.parryLanded = true;
+        this.critReadyUntil = this.pNow + SOV.PARRY_CRIT_WINDOW_MS;
+        this.scene.juice.addEnergy(SOV.PARRY_ENERGY);
+        this.scene.juice.hitstop(SOV.HITSTOP_PARRY, 'parry');
+        this.scene.audioSys.parry();
+        this.scene.stats.parries++;
+        this.scene.events.emit('player:parry');
+    }
+
+    /** True once: consumes the guaranteed riposte crit. */
+    takeRiposteCrit() {
+        if (this.pNow < this.critReadyUntil) {
+            this.critReadyUntil = 0;
+            return true;
+        }
+        return false;
+    }
+
+    takeDamage(amount, fromX, fromY) {
+        if (this.dead || this.invulnerable) return false;
+        this.hp = Math.max(0, this.hp - amount);
+        this.invulnUntil = this.pNow + SOV.HURT_GRACE_MS;
+        this.scene.juice.shake(this.x - fromX, this.y - fromY, 12);
+        this.scene.audioSys.hurt();
+        this.scene.events.emit('player:hurt', amount);
+        if (this.hp <= 0) {
+            this.dead = true;
+            this.scene.onPlayerDeath();
+        }
+        return true;
+    }
+
+    heal(amount) {
+        this.hp = Math.min(this.stats.maxHp, this.hp + amount);
+    }
+
+    // ----- Frame -----
+
+    /** realDt: real seconds; scale: player time scale (1, or 0.85 in slow-mo). */
+    update(realDt, scale, input) {
+        const dt = realDt * scale;
+        const ms = dt * 1000;
+        this.pNow += ms;
+        if (this.charges < this.stats.dashCharges) {
+            this.rechargeLeft -= ms;
+            if (this.rechargeLeft <= 0) {
+                this.charges++;
+                this.rechargeLeft = this.charges < this.stats.dashCharges ? this.stats.dashCooldown : 0;
+            }
+        } else this.rechargeLeft = 0;
+        if (this.dead) return;
+
+        const move = input.moveVector();
+        if (input.mouseAiming()) {
+            const m = input.mouseWorld();
+            this.aim = Math.atan2(m.y - this.y, m.x - this.x);
+        } else if (input.touch && input.touch.active) {
+            const t = this.scene.enemies.nearest(this.x, this.y, 320);
+            if (t) this.aim = Math.atan2(t.y - this.y, t.x - this.x);
+            else if (move.x || move.y) this.aim = Math.atan2(move.y, move.x);
+        } else if (move.x || move.y) this.aim = Math.atan2(move.y, move.x);
+
+        const s = this.sprite;
+        if (this.dash) {
+            const d = this.dash;
+            d.px = s.x;
+            d.py = s.y;
+            s.x += d.dx * SOV.DASH_SPEED * dt;
+            s.y += d.dy * SOV.DASH_SPEED * dt;
+            this.clamp();
+            const age = this.pNow - d.start;
+            if (age <= SOV.DASH_ACTIVE_MS + ms) this.scene.combat.dashSweep(this, d, d.px, d.py, s.x, s.y);
+            const every = SOV.DASH_DURATION_MS / SOV.AFTERIMAGES;
+            while (d.images < SOV.AFTERIMAGES && age >= d.images * every) {
+                this.scene.fx.afterimage(s.x, s.y, this.aim, SOV.COLORS.dash);
+                d.images++;
+            }
+            if (age >= SOV.DASH_DURATION_MS) this.endDash();
+        } else {
+            const target = this.stats.moveSpeed;
+            const ax = move.x * target - this.vx;
+            const ay = move.y * target - this.vy;
+            const rate = (move.x || move.y ? SOV.ACCEL : SOV.DECEL) * dt;
+            const len = Math.hypot(ax, ay);
+            if (len <= rate) { this.vx += ax; this.vy += ay; } else { this.vx += (ax / len) * rate; this.vy += (ay / len) * rate; }
+            s.x += this.vx * dt;
+            s.y += this.vy * dt;
+            this.clamp();
+        }
+        s.rotation = this.aim;
+        const blink = this.pNow < this.invulnUntil && !this.dash && Math.floor(this.pNow / 60) % 2;
+        s.setAlpha(blink ? 0.4 : 1);
+    }
+
+    endDash() {
+        const d = this.dash;
+        this.dash = null;
+        this.invulnUntil = Math.max(this.invulnUntil, this.pNow + SOV.DASH_IFRAME_TAIL_MS);
+        // Cooldown refund: >= 3 kills gives the charge back, >= 1 kill halves the wait.
+        let refund = 0;
+        if (d.kills >= 3) refund = SOV.DASH_REFUND_THREE;
+        else if (d.kills >= 1) refund = SOV.DASH_REFUND_ONE;
+        if (refund >= 1) {
+            this.charges = Math.min(this.stats.dashCharges, this.charges + 1);
+            this.rechargeLeft = this.charges < this.stats.dashCharges ? this.stats.dashCooldown : 0;
+        } else if (refund > 0) {
+            this.rechargeLeft -= this.stats.dashCooldown * refund;
+            if (this.rechargeLeft <= 0) {
+                this.charges = Math.min(this.stats.dashCharges, this.charges + 1);
+                this.rechargeLeft = this.charges < this.stats.dashCharges ? this.stats.dashCooldown : 0;
+            }
+        }
+        this.lastDash = { hits: d.hit.size, kills: d.kills, refund };
+        this.scene.events.emit('player:dashEnd', this.lastDash);
+    }
+
+    clamp() {
+        const s = this.sprite;
+        s.x = Math.max(this.r, Math.min(SOV.WORLD_W - this.r, s.x));
+        s.y = Math.max(this.r, Math.min(SOV.WORLD_H - this.r, s.y));
+    }
+}
