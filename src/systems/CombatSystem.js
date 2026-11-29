@@ -164,6 +164,7 @@ export class CombatSystem {
                 if (parrying && d2 <= (SOV.PARRY_RADIUS + o.r) ** 2) {
                     s.projectiles.reflect(o);
                     s.audioSys.reflect();
+                    s.events.emit('projectile:reflected', o);
                     p.onParry();
                 } else if (d2 <= (p.r + o.r - 3) ** 2 && p.takeDamage(o.damage, o.x, o.y)) {
                     s.projectiles.kill(o);

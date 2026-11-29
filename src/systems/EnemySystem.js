@@ -31,6 +31,8 @@ export class EnemySystem {
             telegraphUntil: 0, isBoss: !!extra.isBoss, flashUntil: 0,
         });
         e.maxShield = e.shield;
+        const curse = this.scene.shrines && this.scene.shrines.curse;
+        if (curse && curse.onSpawn) curse.onSpawn(e);
         e.setDepth(extra.isBoss ? 12 : 10).setScale(1).setAlpha(1);
         this.list.push(e);
         return e;

@@ -23,6 +23,7 @@ import { XpSystem } from '../systems/XpSystem.js';
 import { PerkSystem } from '../systems/PerkSystem.js';
 import { WaveDirector } from '../systems/WaveDirector.js';
 import { BossDirector } from '../systems/BossDirector.js';
+import { ShrineSystem } from '../systems/ShrineSystem.js';
 
 export class SovereignGameScene extends Phaser.Scene {
     constructor() {
@@ -72,6 +73,7 @@ export class SovereignGameScene extends Phaser.Scene {
         this.xp = new XpSystem(this, this.pools);
         this.perks = new PerkSystem(this);
         this.bosses = new BossDirector(this);
+        this.shrines = new ShrineSystem(this);
         // Modes: run (wave 1), bosstest (straight to the wave 5 boss); feeltest/bench have no waves.
         this.waves = this.mode === 'run' || this.mode === 'bosstest' ? new WaveDirector(this, this.mode === 'bosstest' ? 5 : 1) : null;
         this.cameras.main.startFollow(this.player.sprite, true, SOV.CAMERA_LERP, SOV.CAMERA_LERP);
@@ -227,6 +229,8 @@ export class SovereignGameScene extends Phaser.Scene {
             this.stats.maxComboKills = this.combo.maxChain;
             this.xp.update(simDt);
             this.bosses.update(simDt, this.simNow);
+            this.perks.update();
+            this.shrines.update(simDt);
             if (this.waves) this.waves.update(simDt);
         }
         this.splatter.flush();

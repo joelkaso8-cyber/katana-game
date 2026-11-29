@@ -63,7 +63,7 @@ export class SovereignPlayer {
         if (this.rechargeLeft <= 0) this.rechargeLeft = this.stats.dashCooldown;
         this.dash = {
             start: this.pNow, dx: dx / len, dy: dy / len, hit: new Set(), kills: 0,
-            px: this.x, py: this.y, images: 0,
+            px: this.x, py: this.y, sx: this.x, sy: this.y, images: 0,
         };
         this.aim = Math.atan2(dy, dx);
         this.scene.audioSys.dash();
@@ -195,7 +195,7 @@ export class SovereignPlayer {
                 this.rechargeLeft = this.charges < this.stats.dashCharges ? this.stats.dashCooldown : 0;
             }
         }
-        this.lastDash = { hits: d.hit.size, kills: d.kills, refund };
+        this.lastDash = { hits: d.hit.size, kills: d.kills, refund, x0: d.sx, y0: d.sy, x1: this.x, y1: this.y, dx: d.dx, dy: d.dy };
         this.scene.events.emit('player:dashEnd', this.lastDash);
     }
 

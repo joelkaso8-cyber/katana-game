@@ -67,7 +67,7 @@ Settings and saves live under new keys (`neon_sovereign_v1_*`), so the campaign'
 - [x] **Phase 1 — FEEL**: scenes, state machine, 120 ms input buffer, Dash-Slash, Parry Riposte, JuiceSystem,
       SplatterManager, RestartSystem, AudioSystem, `__feeltest` PASS
 - [x] **Phase 2 — DENSITY**: PoolManager, WaveDirector, BossDirector (3 bosses), XpSystem + PERK_DRAFT, `__bosstest` PASS
-- [ ] **Phase 3 — BUILD-CRAFT**: `src/data/perks.js` (20+ perks, 4 archetypes, 6+ mythics), PerkSystem, ShrineSystem
+- [x] **Phase 3 — BUILD-CRAFT**: `src/data/perks.js` (20+ perks, 4 archetypes, 6+ mythics), PerkSystem, ShrineSystem
 - [ ] **Phase 4 — META**: MetaSave, Armory + ArmoryScene, 3 Katana styles, PlayerStats.applyMeta
 - [ ] **Phase 5 — POLISH**: synthwave AudioSystem, TouchControls, SettingsSystem, HUD clarity, perf + leak audit, final docs
 
@@ -78,3 +78,4 @@ Settings and saves live under new keys (`neon_sovereign_v1_*`), so the campaign'
   `phase-r` double-jump test flaked once under full parallel load; passes 15/15 alone (timing test, campaign untouched).
 - 2026-11-29: Phase 2 done. `__bosstest` PASS (8/8 repeats), `tests/sovereign-phase2.spec.js` (5 tests), full suite 204/204.
   PerkSystem ships stat perks here; Phase 3 adds hook perks, mythics and shrines on top.
+- 2026-11-29: Phase 3 done. 24 perks (6 per archetype), 7 mythics, shrines; `tests/sovereign-phase3.spec.js` (7 tests), suite 211/211.
