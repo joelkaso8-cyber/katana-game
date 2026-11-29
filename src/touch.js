@@ -23,11 +23,12 @@ export const TOUCH_BUTTONS = [
     { id: 'slash',  label: 'SLASH', x: 1018, y: 640, r: 58, color: 0xffdd66 },
     { id: 'dash',   label: 'DASH',  x: 1036, y: 500, r: 46, color: 0xb46aff },
     { id: 'slowmo', label: 'SLOW',  x: 1170, y: 448, r: 44, color: 0x66ff88 },
+    { id: 'ability', label: 'ABILITY', x: 880, y: 560, r: 44, color: 0xff66d2 },
 ];
 
 /** An all-false input state (what the Player sees with no finger down). */
 export function emptyTouchState() {
-    return { left: false, right: false, down: false, jump: false, slash: false, dash: false, slowmo: false };
+    return { left: false, right: false, down: false, jump: false, slash: false, dash: false, slowmo: false, ability: false };
 }
 
 function urlFlag() {
@@ -160,7 +161,7 @@ export class TouchControls {
             }
         }
         this.taps.length = 0;
-        if (next.left || next.right || next.down || next.jump || next.slash || next.dash || next.slowmo) {
+        if (Object.values(next).some(Boolean)) {
             this.lastTouchAt = performance.now();
         }
         const faded = live && performance.now() - this.lastTouchAt > TOUCH_IDLE_MS;

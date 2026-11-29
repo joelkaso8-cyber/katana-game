@@ -13,6 +13,28 @@ const END_CARD_ACHIEVEMENTS = ['phantomBlade', 'neonLegend'];
 const BAR_W = 200;
 const BAR_H = 12;
 const MONO = { fontFamily: CONFIG.UI_FONT };
+// HUD ability ring (Phase 2): radius, stroke, gap from the bars, centre height.
+const ABILITY_RING = { r: 24, stroke: 4, gap: 24, y: 82 };
+
+/** The ability icon (abilities.js icon.shape) drawn with plain shapes. */
+function drawAbilityIcon(g, shape, x, y, s, color) {
+    g.lineStyle(3, color, 1);
+    g.fillStyle(color, 1);
+    if (shape === 'diamond') {
+        g.strokePoints([{ x, y: y - s }, { x: x + s, y }, { x, y: y + s }, { x: x - s, y }], true);
+    } else if (shape === 'ring') {
+        g.strokeCircle(x, y, s);
+        g.fillCircle(x, y, s * 0.3);
+    } else if (shape === 'chevron') {
+        g.strokePoints([{ x: x - s * 0.6, y: y - s }, { x: x + s * 0.4, y }, { x: x - s * 0.6, y: y + s }], false);
+        g.strokePoints([{ x: x, y: y - s }, { x: x + s, y }, { x: x, y: y + s }], false);
+    } else {
+        // spiral (and any new shape until it gets its own drawing)
+        const pts = [];
+        for (let a = 0; a <= Math.PI * 4; a += 0.3) pts.push({ x: x + Math.cos(a) * s * (a / (Math.PI * 4)), y: y + Math.sin(a) * s * (a / (Math.PI * 4)) });
+        g.strokePoints(pts, false);
+    }
+}
 const D = CONFIG.DIALOGUE;
 
 // Dialogue box geometry
@@ -96,6 +118,8 @@ export class UIScene extends Phaser.Scene {
             this.p2DashFill = this.add.rectangle(x2, 94, BAR_W, BAR_H, CONFIG.COOP_P2_TINT).setOrigin(0, 0.5);
             this.p2Status = this.add.text(x2, 108, '', { ...MONO, fontSize: '11px', fontStyle: 'bold', color: '#ff6677' });
         }
+
+        this.buildAbilityRing();
 
         // Level + XP toward the next level
         this.levelText = this.add.text(36, 170, 'LV 1', { ...MONO, fontSize: '12px', color: '#8899aa' });
@@ -191,7 +215,7 @@ export class UIScene extends Phaser.Scene {
             .text(
                 CONFIG.ARENA_WIDTH / 2,
                 CONFIG.ARENA_HEIGHT - 12,
-                'A/D Move  ·  SPACE Jump/Wall-Jump  ·  S Drop  ·  SHIFT/RMB Dash  ·  J/LMB Slash/Parry  ·  E Slow-Mo  ·  R Restart',
+                'A/D Move  ·  SPACE Jump/Wall-Jump  ·  S Drop  ·  SHIFT/RMB Dash  ·  J/LMB Slash/Parry  ·  E Slow-Mo  ·  Q Ability  ·  R Restart',
                 { ...MONO, fontSize: '12px', color: '#7a8496' }
             )
             .setOrigin(0.5, 1);
@@ -269,6 +293,8 @@ export class UIScene extends Phaser.Scene {
         this.dashFill.scaleX = dashPct;
         this.dashFill.setFillStyle(dashPct >= 1 ? 0x66e0ff : 0x4a5262);
 
+        this.updateAbilityRing();
+
         const focusPct = this.timeController.slowmoEnergy / (this.timeController.maxEnergy || 100);
         this.focusFill.scaleX = focusPct;
         this.focusFill.setFillStyle(
@@ -293,6 +319,49 @@ export class UIScene extends Phaser.Scene {
             this.updateRadar();
             this.refreshRecordHUD();
         }
+    }
+
+    // ----- Active ability (Phase 2): cooldown ring, icon from abilities.js -----
+
+    /** Ring right of the bars (past Player 2's bars in co-op). Hidden without an ability. */
+    buildAbilityRing() {
+        const ctl = this.player && this.player.abilityCtl;
+        this.abilityRing = null;
+        if (!ctl) return;
+        const def = ctl.def;
+        const x = 36 + BAR_W + (this.player2 ? BAR_W + 28 : 0) + ABILITY_RING.gap + ABILITY_RING.r;
+        const y = ABILITY_RING.y;
+        const g = this.add.graphics();
+        const icon = this.add.graphics();
+        drawAbilityIcon(icon, def.icon.shape, x, y, ABILITY_RING.r * 0.5, def.icon.color);
+        const key = this.add.text(x + ABILITY_RING.r + 6, y, 'Q', { ...MONO, fontSize: '11px', fontStyle: 'bold', color: '#e0e6f0' })
+            .setOrigin(0, 0.5);
+        const name = this.add.text(x, y + ABILITY_RING.r + 8, def.name, { ...MONO, fontSize: '10px', color: '#8899aa' })
+            .setOrigin(0.5, 0);
+        const charges = this.add.text(x - ABILITY_RING.r + 2, y - ABILITY_RING.r + 2, '', { ...MONO, fontSize: '10px', fontStyle: 'bold', color: '#ffdd66' })
+            .setOrigin(0.5);
+        this.abilityRing = { g, icon, key, name, charges, x, y, color: def.icon.color, def };
+    }
+
+    updateAbilityRing() {
+        const r = this.abilityRing;
+        if (!r) return;
+        const sys = this.player.abilities;
+        const pct = sys.progress('ability');
+        const ready = sys.canUse('ability');
+        const R = ABILITY_RING.r;
+        r.g.clear();
+        r.g.fillStyle(0x0d0f14, 0.75).fillCircle(r.x, r.y, R);
+        r.g.lineStyle(ABILITY_RING.stroke, 0x2a3242, 1).strokeCircle(r.x, r.y, R);
+        if (pct > 0) {
+            r.g.lineStyle(ABILITY_RING.stroke, ready ? r.color : 0x6a7282, 1);
+            r.g.beginPath();
+            r.g.arc(r.x, r.y, R, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct, false);
+            r.g.strokePath();
+        }
+        r.icon.setAlpha(ready ? 1 : 0.4);
+        const n = sys.charges('ability');
+        r.charges.setText(sys.slots.ability && sys.slots.ability.maxCharges > 1 ? `${n}` : '');
     }
 
     updateComboHUD() {
