@@ -336,6 +336,20 @@ export class MenuScene extends Phaser.Scene {
         this.input.on('pointerup', this.onPointerUp, this);
         this.events.once('shutdown', this.cleanup, this);
         this.refresh();
+        this.resumeCoopLobby();
+    }
+
+    /**
+     * Back from a finished co-op run (R or the end card): registry 'coop' is still set,
+     * so reopen the lobby with Player 2 joined on the same controller and SPACE / Start
+     * begins co-op again. A solo start clears 'coop', so solo runs return to the plain menu.
+     */
+    resumeCoopLobby() {
+        const coop = this.registry.get('coop');
+        if (!coop || !Number.isInteger(coop.p2Pad)) return;
+        if (!this.openCoop()) return;
+        this.coopP2 = coop.p2Pad;
+        this.refreshCoop(); // drops Player 2 again if that controller was unplugged
     }
 
     buildRow(upgrade, i) {
