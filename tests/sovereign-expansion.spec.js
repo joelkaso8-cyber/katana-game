@@ -272,18 +272,23 @@ test('GRAVITY WELL: a 2.5 s singularity at the aim point pulls enemies in, then 
         g.abilities.cast();
         const w = g.abilities.well;
         const life = w.until - g.simNow;
-        const e = g.enemies.spawn('dummy', w.x, w.y + 200, 1, { hp: 10000 });
+        // Pull and collapse are checked on separate dummies. `e` starts 240 px out (inside the 260 px
+        // pull radius) and, pulled ~80 px, still ends outside the 130 px collapse radius; `core` sits inside it.
+        const e = g.enemies.spawn('dummy', w.x, w.y + 240, 1, { hp: 10000 });
+        const core = g.enemies.spawn('dummy', w.x + 60, w.y, 1, { hp: 10000 });
         // 300 ms of game (sim) time, not wall time: a hitch under parallel test load must not shorten the pull.
         const s0 = g.simNow;
         while (g.simNow - s0 < 300) await new Promise((res) => setTimeout(res, 16));
-        const pulled = 200 - Math.hypot(e.x - w.x, e.y - w.y);
+        const pulled = 240 - Math.hypot(e.x - w.x, e.y - w.y);
+        const pulledEndDist = Math.hypot(e.x - w.x, e.y - w.y);
         w.until = g.simNow;
         await new Promise((res) => setTimeout(res, 80));
-        return { life, dx: w.x - p.x, pulled, gone: g.abilities.well === null, hit: e.hp < 10000 };
+        return { life, dx: w.x - p.x, pulled, pulledEndDist, gone: g.abilities.well === null, hit: core.hp < 10000 };
     });
     expect(r.life).toBe(2500);
     expect(r.dx).toBeGreaterThan(150);
-    expect(r.pulled).toBeGreaterThan(30);
+    expect(r.pulled).toBeGreaterThan(60); // 260 px/s over 300 ms of sim time is ~78 px
+    expect(r.pulledEndDist).toBeGreaterThan(130); // the pulled dummy stays outside the collapse radius
     expect(r).toMatchObject({ gone: true, hit: true });
 });
 
