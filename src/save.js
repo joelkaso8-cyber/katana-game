@@ -387,22 +387,30 @@ export function finishRun(run = {}) {
     save.mastery[weapon] = m;
     const rankAfter = masteryRank(m.kills);
 
+    // Biome runs (Phase 3, mode 'biome' / 'endless') bank Mastery and career totals,
+    // but their waves are not campaign floors: no Run Archive entry, no best wave
+    // (which unlocks characters). No mode means the campaign (older callers).
+    const campaign = !run.mode || run.mode === 'campaign';
     let entry = null;
     if (RUN_RESULTS.includes(run.result)) {
-        entry = normalizeRun({ ...run, at: run.at ?? Date.now(), weapon, heat });
-        save.archive = [entry, ...(save.archive || [])].slice(0, CONFIG.ARCHIVE_MAX);
+        if (campaign) {
+            entry = normalizeRun({ ...run, at: run.at ?? Date.now(), weapon, heat });
+            save.archive = [entry, ...(save.archive || [])].slice(0, CONFIG.ARCHIVE_MAX);
+        }
         const c = getCareer(save);
         c.runs += 1;
-        if (entry.result === 'victory') c.victories += 1;
-        if (entry.trueEnding) c.trueEndings += 1;
+        if (run.result === 'victory') c.victories += 1;
+        if (entry && entry.trueEnding) c.trueEndings += 1;
         c.kills += kills;
         save.career = c;
     }
 
     // Highest wave completed (a lost wave doesn't count; a victory completes the last).
-    const reached = Math.min(CONFIG.WAVES.length, Math.max(1, count(run.wave) || 1));
-    const completed = run.result === 'victory' ? reached : reached - 1;
-    save.bestWave = Math.max(save.bestWave ?? 0, completed);
+    if (campaign) {
+        const reached = Math.min(CONFIG.WAVES.length, Math.max(1, count(run.wave) || 1));
+        const completed = run.result === 'victory' ? reached : reached - 1;
+        save.bestWave = Math.max(save.bestWave ?? 0, completed);
+    }
 
     const goal = ACHIEVEMENTS.bladeMaster.goal;
     const bestKills = Math.max(0, ...Object.values(save.mastery).map((x) => x.kills));

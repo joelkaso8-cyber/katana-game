@@ -309,7 +309,8 @@ export class UIScene extends Phaser.Scene {
             const g = this.gameScene;
             const stage = g.arena ? `  ·  ${g.arena.theme.name}` : '';
             const heat = g.heat > 0 ? `  ·  HEAT ${g.heat}` : '';
-            this.waveText.setText(`WAVE ${g.currentWave + 1} / ${CONFIG.WAVES.length}${stage}${heat}`);
+            const wave = typeof g.waveLabel === 'function' ? g.waveLabel() : `WAVE ${g.currentWave + 1} / ${CONFIG.WAVES.length}`;
+            this.waveText.setText(`${wave}${stage}${heat}`);
             const hz = g.hazards && g.hazards.label;
             this.hazardText.setText(hz ? `HAZARD · ${hz}` : '');
             this.timerText.setText(formatTime(g.runTime));
@@ -568,11 +569,12 @@ export class UIScene extends Phaser.Scene {
         if (events) events.on('stage-start', this.showStageBanner, this);
     }
 
-    showStageBanner({ index, name }) {
+    showStageBanner({ index, name, title }) {
         if (!this.stageName || !this.stageName.active) return;
         const parts = [this.stageTitle, this.stageName];
         this.tweens.killTweensOf(parts);
-        this.stageTitle.setText(`STAGE ${index + 1} / ${CONFIG.THEMES.length}`);
+        // Biome runs pass their own title (BIOME / CYCLE n); the campaign counts stages.
+        this.stageTitle.setText(title ?? `STAGE ${index + 1} / ${CONFIG.THEMES.length}`);
         this.stageName.setText(name);
         parts.forEach((o) => o.setAlpha(0));
         this.tweens.add({ targets: parts, alpha: 1, duration: 260, hold: 1300, yoyo: true });
@@ -1341,6 +1343,13 @@ export class UIScene extends Phaser.Scene {
                 prompt: 'Press R to begin again  ·  spend Shards',
             });
             this.trueEndingShown = true;
+            return;
+        }
+        if (stats.biomeClear) {
+            this.renderEndCard('BIOME CLEAR', '#66ffcc', stats, {
+                subtitle: `${stats.biomeClear} is secured. The exit portal held.`,
+                prompt: 'Press R to Restart  ·  spend Shards',
+            });
             return;
         }
         this.renderEndCard('STAGE CLEAR', '#66ffaa', stats, {

@@ -47,8 +47,14 @@ async function runWith(page, { character = 'KAZE', weapon = 'KATANA', ability, b
         for (const [k, val] of Object.entries(v)) localStorage.setItem(k, val);
     }, values);
     await page.goto('/');
-    await page.waitForFunction(() => window.__NEON?.scene?.getScene('UI')?.dialogueVisible === true, null, { timeout: 10_000 });
-    await page.keyboard.press('Tab');
+    // Campaign runs open with the intro dialogue (TAB skips it). Biome runs have no
+    // story since Phase 3, so they go straight to wave 1.
+    await page.waitForFunction(() => {
+        const g = window.__NEON?.scene?.getScene('Game');
+        return window.__NEON?.scene?.getScene('UI')?.dialogueVisible === true
+            || !!(g && g.biomeRun && g.waveState === 'active');
+    }, null, { timeout: 10_000 });
+    if (await page.evaluate(() => window.__NEON.scene.getScene('UI').dialogueVisible === true)) await page.keyboard.press('Tab');
     await page.waitForFunction(() => {
         const g = window.__NEON.scene.getScene('Game');
         return g.dialogueActive === false && g.runTime > 0 && g.waveState === 'active' && g.enemies.length >= 2;

@@ -23,6 +23,9 @@ import { HookBus } from '../systems/HookBus.js';
 import { AbilityController } from '../systems/AbilitySystem.js';
 import { getLoadout, resolveRunConfig } from '../loadout.js';
 import { MAPS } from '../data/maps.js';
+import { WARDEN_RULES } from '../data/biomeWaves.js';
+import { isBiomeRun, waveAt, wardenFor } from '../systems/BiomeWaves.js';
+import { createWarden } from '../wardens.js';
 import { ARCHETYPE_CLASSES } from '../archetypes.js';
 import { Hazards } from '../hazards.js';
 import { Arena } from '../arena.js';
@@ -100,6 +103,9 @@ export class GameScene extends Phaser.Scene {
             character: picked.characterId, weapon: picked.weaponId, ability: picked.abilityId, biome: picked.biomeId,
         } : getLoadout());
         this.biomeMap = this.runConfig.mapId ? MAPS[this.runConfig.mapId] : null;
+        // Biome runs read their waves from data/biomeWaves.js (systems/BiomeWaves.js).
+        this.biomeRun = isBiomeRun(this.runConfig);
+        this.biomeWave = null;   // the current biome wave (waveAt result)
         // Hooks (src/data/hooks.js) go out on this scene's emitter as 'hook:<name>'.
         this.hooks = new HookBus(this.events);
         this.decoys = [];        // live Shadow Decoys (nearestPlayer prefers them)
@@ -293,8 +299,10 @@ export class GameScene extends Phaser.Scene {
             gameScene: this,
         });
 
+        // Biome runs (Phase 3) have no story: no intro, no radio, no outro.
         this.time.delayedCall(0, () => {
-            this.playIntro().then(() => this.spawnWave(0));
+            if (this.biomeRun) this.spawnWave(0);
+            else this.playIntro().then(() => this.spawnWave(0));
         });
 
         // Skins follow hitboxes after Arcade's own post-update, so they never lag a frame.
@@ -1127,7 +1135,8 @@ export class GameScene extends Phaser.Scene {
             this.events.emit('boss-defeated');
             if (enemy === this.boss) this.boss = null;
             if (enemy.kind === 'vance') this.onVanceDefeated();
-            if (this.currentWave >= CONFIG.WAVES.length - 1) this.triggerVictory();
+            // Campaign only: biome runs end through their exit portal (updateWaves).
+            if (!this.biomeRun && this.currentWave >= CONFIG.WAVES.length - 1) this.triggerVictory();
         }
 
         const xp = (CONFIG.XP_REWARDS[enemy.type] ?? 0) * (enemy.elite ? CONFIG.ELITE_XP_MULT : 1);
@@ -1607,7 +1616,9 @@ export class GameScene extends Phaser.Scene {
 
             const onShot = (shot) => this.bullets.push(shot);
             let boss;
-            if (phantom) {
+            if (opts.warden) {
+                boss = createWarden(this, x, y, onShot, opts);
+            } else if (phantom) {
                 const hp = CONFIG.PHANTOM_BASE_HP * ((waveIndex + 1) / 10);
                 boss = new PhantomEnemy(this, x, y, onShot, { ...opts, hp });
             } else if (vance) {
@@ -1640,7 +1651,56 @@ export class GameScene extends Phaser.Scene {
         });
     }
 
+    /** HUD wave line: campaign "WAVE n / 30", finite biome "WAVE n / 9", Endless "WAVE n · CYCLE c". */
+    waveLabel() {
+        const n = this.currentWave + 1;
+        if (!this.biomeRun) return `WAVE ${n} / ${CONFIG.WAVES.length}`;
+        const w = this.biomeWave;
+        if (w && w.total === null) return `WAVE ${n}  ·  CYCLE ${w.cycle + 1}`;
+        return `WAVE ${n} / ${w ? w.total : '?'}`;
+    }
+
+    /** Swaps in another biome mid-run (Endless Rotation): ledges, palette, gravity, banner. */
+    enterBiome(mapId) {
+        const map = MAPS[mapId];
+        this.biomeMap = map;
+        this.arena.applyMap(map);
+        for (const pl of this.players) pl.setBiomeGravity(map.atmosphere.gravityScale);
+        this.events.emit('stage-start', { index: 0, name: map.name, title: this.biomeWave ? `CYCLE ${this.biomeWave.cycle + 1}` : 'BIOME' });
+    }
+
+    /**
+     * Biome waves (Phase 3): from systems/BiomeWaves.js instead of CONFIG.WAVES.
+     * Same spawner, props, bounties and markers; no district hazards, no archetype
+     * mixing (biome waves name their archetypes), a Warden instead of stage bosses.
+     */
+    spawnBiomeWave(waveIndex) {
+        this.waveState = 'spawning';
+        const wave = waveAt(this.runConfig, waveIndex);
+        const prevMap = this.biomeMap ? this.biomeMap.id : null;
+        this.biomeWave = wave;
+        if (wave.mapId !== prevMap) this.enterBiome(wave.mapId);
+        else if (waveIndex === 0) this.events.emit('stage-start', { index: 0, name: this.biomeMap.name, title: 'BIOME' });
+        if (this.coop) this.revivePlayers();
+        this.props.spawnForWave(waveIndex, wave.warden, this.arena, this.focusX());
+        this.startBounty(waveIndex);
+        this.hazards.setup(waveIndex, true, this.focusX()); // no campaign district hazards
+        if (wave.warden) {
+            const def = wardenFor(wave);
+            this.spawnBoss({ warden: def, kind: def.base === 'phantom' ? 'phantom' : undefined, name: def.name, tint: def.tint, hp: def.hp }, waveIndex);
+            return;
+        }
+        const queue = [];
+        for (const [type, n] of Object.entries(wave.enemies)) for (let i = 0; i < n; i++) queue.push(type);
+        Phaser.Utils.Array.Shuffle(queue);
+        this.spawnQueue(queue, waveIndex);
+    }
+
     spawnWave(waveIndex) {
+        if (this.biomeRun) {
+            this.spawnBiomeWave(waveIndex);
+            return;
+        }
         this.waveState = 'spawning';
         const wave = CONFIG.WAVES[waveIndex];
 
@@ -1668,7 +1728,11 @@ export class GameScene extends Phaser.Scene {
         for (let i = 0; i < (wave.turrets ?? 0); i++) queue.push('turret');
         Phaser.Utils.Array.Shuffle(queue);
         this.mixArchetypes(queue, waveIndex);
+        this.spawnQueue(queue, waveIndex);
+    }
 
+    /** Telegraphs then spawns every enemy type in `queue` (shared by campaign and biome waves). */
+    spawnQueue(queue, waveIndex) {
         const taken = [];
         let pending = queue.length;
         queue.forEach((type, i) => {
@@ -1719,9 +1783,14 @@ export class GameScene extends Phaser.Scene {
         });
     }
 
-    /** Elite chance for a wave: the wave's own chance plus Heat SWARM, still capped. */
+    /**
+     * Elite chance for a wave: the wave's own chance plus Heat SWARM, still capped.
+     * Biome waves carry their own `elite`, plus the biome's spawnRules bonus.
+     */
     eliteChance(waveIndex) {
-        const base = eliteChanceFor(waveIndex);
+        const bonus = this.biomeRun && this.biomeMap && this.biomeMap.spawnRules ? this.biomeMap.spawnRules.eliteChanceBonus : 0;
+        const base = this.biomeRun ? (this.biomeWave ? this.biomeWave.elite : 0) + (this.biomeWave && this.biomeWave.elite > 0 ? bonus : 0)
+            : eliteChanceFor(waveIndex);
         if (base <= 0) return 0;
         return Math.min(CONFIG.ELITE_CHANCE_MAX, base + this.heatMods.eliteBonus);
     }
@@ -1792,6 +1861,10 @@ export class GameScene extends Phaser.Scene {
 
         this.waveState = 'intermission';
         this.endBounty();
+        if (this.biomeRun) {
+            this.advanceBiomeRun();
+            return;
+        }
         if (this.currentWave >= CONFIG.WAVES.length - 1) {
             this.triggerVictory();
             return;
@@ -1809,6 +1882,32 @@ export class GameScene extends Phaser.Scene {
                     this.currentWave = nextWaveIndex;
                     this.spawnWave(nextWaveIndex);
                 });
+        });
+    }
+
+    /**
+     * A biome wave is cleared. The last wave of a finite run ends it; otherwise a
+     * beat, perk cards (plus WARDEN_RULES.bonusPerkDrafts after a Warden), then the
+     * next wave. No radio comms.
+     */
+    advanceBiomeRun() {
+        const wave = this.biomeWave;
+        if (wave.last) {
+            this.triggerVictory();
+            return;
+        }
+        const runId = this.runId;
+        const live = () => runId === this.runId && !this.gameOver && !this.victory;
+        const drafts = 1 + (wave.warden ? WARDEN_RULES.bonusPerkDrafts : 0);
+        this.time.delayedCall(CONFIG.WAVE_INTERMISSION_MS, () => {
+            if (!live()) return;
+            let chain = Promise.resolve();
+            for (let i = 0; i < drafts; i++) chain = chain.then(() => (live() ? this.offerPerks() : null));
+            chain.then(() => {
+                if (!live()) return;
+                this.currentWave += 1;
+                this.spawnWave(this.currentWave);
+            });
         });
     }
 
@@ -1831,6 +1930,7 @@ export class GameScene extends Phaser.Scene {
             weapon: this.weapon.id,
             trueEnding: this.trueEnding,
             cleared: result === 'victory' && this.vanceDefeated,
+            mode: this.runConfig.mode, // biome runs skip the campaign archive and best wave
         });
         this.announceAchievements(this.runSummary.achievements);
         return this.runSummary;
@@ -1907,8 +2007,11 @@ export class GameScene extends Phaser.Scene {
         for (const b of this.bullets) b.destroy();
 
         const runId = this.runId;
-        this.playOutro()
-            .then(() => (this.trueEnding && runId === this.runId ? this.playScript(TRUE_ENDING) : null))
+        // Biome runs have no story outro, and their clear time is not a campaign record.
+        const story = this.biomeRun
+            ? Promise.resolve()
+            : this.playOutro().then(() => (this.trueEnding && runId === this.runId ? this.playScript(TRUE_ENDING) : null));
+        story
             .then(() => {
                 if (runId !== this.runId) return;
                 audio.playVictory();
@@ -1917,7 +2020,7 @@ export class GameScene extends Phaser.Scene {
                 let isNewBestTime = false;
                 let isNewMaxCombo = false;
 
-                if (rec.bestTime === null || this.runTime < rec.bestTime) {
+                if (!this.biomeRun && (rec.bestTime === null || this.runTime < rec.bestTime)) {
                     isNewBestTime = true;
                     rec.bestTime = this.runTime;
                     Storage.setNumber(CONFIG.STORAGE_KEYS.BEST_TIME, this.runTime);
@@ -1940,6 +2043,7 @@ export class GameScene extends Phaser.Scene {
                     shardsEarned: this.shardsEarned,
                     shardsTotal: this.shards,
                     trueEnding: this.trueEnding,
+                    biomeClear: this.biomeRun && this.biomeMap ? this.biomeMap.name : null,
                     heat: this.heat,
                     heatUnlocked: this.heatUnlocked,
                     weapon: this.weapon.name,
