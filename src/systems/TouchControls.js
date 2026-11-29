@@ -1,5 +1,5 @@
 // Neon Sovereign touch controls, drawn in the HUD scene: a floating virtual thumbstick on the
-// left half of the screen and SLASH / DASH / PARRY / SLOW buttons on the right, plus a small
+// left half of the screen and SLASH / DASH / PARRY / SLOW / ABILITY buttons on the right, plus a small
 // pause button. Positions keep clear of the phone's safe-area insets (notch, home bar).
 // On by Settings 'Touch Controls': On, Off, or Auto (= touch-first device or ?touch=1, the
 // campaign's touchControlsEnabled()). Several fingers work at once (input.activePointers 4).
@@ -47,6 +47,7 @@ export class TouchControls {
             { id: 'dash', label: 'DASH', x: rx - 200, y: by - 52, r: 50, color: 0xb46aff },
             { id: 'parry', label: 'PARRY', x: rx - 60, y: by - 200, r: 46, color: 0x66e0ff },
             { id: 'slowmo', label: 'SLOW', x: rx - 180, y: by - 170, r: 42, color: 0x66ff88 },
+            { id: 'ability', label: 'ABILITY', x: rx - 300, y: by - 150, r: 40, color: 0xff2a6d },
             { id: 'pause', label: 'II', x: rx - 24, y: 150 + inset.top, r: 24, color: 0x7a8496 },
         ];
         this.leftLimit = W / 2;

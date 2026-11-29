@@ -3,9 +3,13 @@
 // fields -> defaults for what is broken, plus a single console.warn. It never migrates a
 // different version silently. Saves happen on wave clear, elite/boss kill (cores), purchase,
 // style change and run end. Blocked storage keeps working in memory.
+// Loadout keys selectedHero / selectedAbility were added later (additive, same version 1): a
+// save without them silently gets the defaults and keeps everything else.
 import { SOV } from '../data/sovereign.js';
 import { ARMORY_UPGRADES } from '../data/armory.js';
 import { KATANA_STYLES } from '../data/katanaStyles.js';
+import { HEROES, DEFAULT_HERO } from '../data/sovereignHeroes.js';
+import { ABILITIES, DEFAULT_ABILITY } from '../data/sovereignAbilities.js';
 
 export const META_KEY = 'neon_sovereign_v1_meta';
 
@@ -16,6 +20,8 @@ export function defaultMeta() {
         upgrades: Object.fromEntries(ARMORY_UPGRADES.map((u) => [u.id, 0])),
         unlockedStyles: ['neon_katana'],
         selectedStyle: 'neon_katana',
+        selectedHero: DEFAULT_HERO,
+        selectedAbility: DEFAULT_ABILITY,
         clearedWaves: [],
         highScore: 0,
         lastRunSummary: null,
@@ -68,6 +74,9 @@ export class MetaSave {
         if (!d.unlockedStyles.includes('neon_katana')) d.unlockedStyles.unshift('neon_katana');
         if (KATANA_STYLES[parsed.selectedStyle] && d.unlockedStyles.includes(parsed.selectedStyle)) d.selectedStyle = parsed.selectedStyle;
         else repaired = true;
+        // Additive loadout keys: absent = legacy save (defaults, no warning); present but unknown = repaired.
+        if ('selectedHero' in parsed) { if (HEROES[parsed.selectedHero]) d.selectedHero = parsed.selectedHero; else repaired = true; }
+        if ('selectedAbility' in parsed) { if (ABILITIES[parsed.selectedAbility]) d.selectedAbility = parsed.selectedAbility; else repaired = true; }
         const up = parsed.upgrades && typeof parsed.upgrades === 'object' ? parsed.upgrades : null;
         if (!up) repaired = true;
         for (const id of Object.keys(d.upgrades)) {
@@ -103,6 +112,29 @@ export class MetaSave {
         if (!this.isFirstClear(wave)) return;
         this.data.clearedWaves.push(wave);
         this.save();
+    }
+
+    /** Loadout setters (main menu): validated, saved at once. Return false for unknown ids. */
+    selectHero(id) {
+        if (!HEROES[id]) return false;
+        this.data.selectedHero = id;
+        this.save();
+        return true;
+    }
+
+    selectAbility(id) {
+        if (!ABILITIES[id]) return false;
+        this.data.selectedAbility = id;
+        this.save();
+        return true;
+    }
+
+    /** Selects an owned style (buying happens in the Armory). */
+    selectStyle(id) {
+        if (!KATANA_STYLES[id] || !this.data.unlockedStyles.includes(id)) return false;
+        this.data.selectedStyle = id;
+        this.save();
+        return true;
     }
 
     recordRun(summary, score) {

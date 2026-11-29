@@ -52,8 +52,13 @@ test('HITSTOP buffers a slash and runs it when the hitstop ends', async ({ page 
         const during = g.state;
         const ready = g.player.slashReadyAt;
         g.input_.press('attack');
+        // Hold the hitstop open while looking, so slow frames under parallel test load can't end it early.
+        g.fsm.hitstopUntil = Infinity;
         await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
         const stillBuffered = g.player.slashReadyAt === ready && g.input_.buffer.length === 1;
+        // End it now with the press still fresh (inside INPUT_BUFFER_MS): it must run on the next frame.
+        for (const e of g.input_.buffer) e.t = performance.now();
+        g.fsm.hitstopUntil = performance.now();
         await new Promise((res) => setTimeout(res, 140));
         return { during, stillBuffered, after: g.state, slashed: g.player.slashReadyAt > ready };
     });

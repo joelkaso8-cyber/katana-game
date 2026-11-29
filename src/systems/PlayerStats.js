@@ -1,8 +1,10 @@
-// The player's numbers for one run: base values (data/sovereign.js), then the Armory and
-// Katana style (applyMeta at run start), then perks and shrine blessings during the run.
+// The player's numbers for one run: base values (data/sovereign.js), then the Armory, the
+// Katana style and the hero (applyMeta at run start), then perks and shrine blessings during the run.
 import { SOV } from '../data/sovereign.js';
 import { KATANA_STYLES } from '../data/katanaStyles.js';
 import { ARMORY_UPGRADES } from '../data/armory.js';
+import { HEROES, DEFAULT_HERO } from '../data/sovereignHeroes.js';
+import { ABILITIES, DEFAULT_ABILITY } from '../data/sovereignAbilities.js';
 
 export class PlayerStats {
     constructor() {
@@ -26,6 +28,10 @@ export class PlayerStats {
         this.armorBreak = 1;
         this.splatter = 1;
         this.style = 'neon_katana';
+        this.hero = DEFAULT_HERO;
+        this.ability = DEFAULT_ABILITY;
+        this.slowMoGainMult = 1;      // kill / parry slow-mo energy
+        this.rankCrit = null;         // { rankGate, critDmgMult }: hero passive, CombatSystem checks the rank
     }
 
     /** Armory levels + selected Katana style (MetaSave data). */
@@ -49,6 +55,21 @@ export class PlayerStats {
         this.damageMult *= s.damageMult;
         this.slashCooldown *= s.cooldownMult;
         this.armorBreak = s.armorBreak;
+        this.slashRange *= s.rangeMult || 1;
+        // Hero: multipliers on top of the Armory and style.
+        const hero = HEROES[meta && meta.selectedHero] || HEROES[DEFAULT_HERO];
+        const h = hero.stats;
+        this.hero = hero.id;
+        this.maxHp = Math.round(this.maxHp * h.hpMult);
+        this.moveSpeed *= h.speedMult;
+        this.critMult *= h.critDmgMult;
+        this.dashCharges += h.dashCharges;
+        this.knockback *= h.knockbackMult;
+        this.armorBreak *= h.armorBreakMult;
+        this.parryWindow += h.parryWindowMs;
+        this.slowMoGainMult = h.slowMoGainMult;
+        this.rankCrit = hero.passives.find((x) => x.rankGate) || null;
+        this.ability = ABILITIES[meta && meta.selectedAbility] ? meta.selectedAbility : DEFAULT_ABILITY;
         return this;
     }
 }

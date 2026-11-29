@@ -3,7 +3,7 @@
 // Animation key = 'sov:' + texture key: the campaign already owns the global animations
 // 'player-idle', 'player-run', 'player-hit' and 'player-death' (sprites.js, its rifle-hero
 // sheets), so un-prefixed keys would silently play the campaign's art here, or break it.
-import { PLAYER_ANIMS, PLAYER_STYLES, playerKey } from '../systems/PixelArtFactory.js';
+import { PLAYER_ANIMS, PLAYER_STYLES, HERO_IDS, playerKey } from '../systems/PixelArtFactory.js';
 
 // Per player action: frame rate and repeat (-1 = loop, 0 = play once and hold the last frame).
 const PLAYER_TIMING = {
@@ -31,18 +31,21 @@ export const animKey = (textureKey) => `sov:${textureKey}`;
 
 /** Every texture strip that gets an animation, and the animation keys registered for them. */
 export const TEXTURE_KEYS = [
-    ...PLAYER_STYLES.flatMap((s) => Object.keys(PLAYER_ANIMS).map((a) => playerKey(a, s))),
+    ...HERO_IDS.flatMap((h) => PLAYER_STYLES.flatMap((s) => Object.keys(PLAYER_ANIMS).map((a) => playerKey(a, s, h)))),
     ...OTHER.map((o) => o[0]),
 ];
 export const ANIMATION_KEYS = TEXTURE_KEYS.map(animKey);
 
 export function registerAnimations(anims) {
     const add = (key, frames, frameRate, repeat) => {
-        if (anims.exists(animKey(key))) return;
+        // Hero sheets are generated on demand: only textures that exist get their animation now.
+        if (anims.exists(animKey(key)) || !anims.textureManager.exists(key)) return;
         anims.create({ key: animKey(key), frames: anims.generateFrameNumbers(key, { start: 0, end: frames - 1 }), frameRate, repeat });
     };
-    for (const style of PLAYER_STYLES) {
-        for (const [anim, n] of Object.entries(PLAYER_ANIMS)) add(playerKey(anim, style), n, ...PLAYER_TIMING[anim]);
+    for (const hero of HERO_IDS) {
+        for (const style of PLAYER_STYLES) {
+            for (const [anim, n] of Object.entries(PLAYER_ANIMS)) add(playerKey(anim, style, hero), n, ...PLAYER_TIMING[anim]);
+        }
     }
     for (const o of OTHER) add(...o);
 }

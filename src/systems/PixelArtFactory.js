@@ -4,7 +4,8 @@
 // anims.generateFrameNumbers works). No image files, no network.
 //
 //   PixelArtFactory.use(scene.textures)
-//   PixelArtFactory.generatePlayer('katana' | 'twin' | 'odachi')
+//   PixelArtFactory.generatePlayer('katana' | 'twin' | 'odachi' | 'spear', hero)  (64 x 64)
+//   PixelArtFactory.generateWeaponIcons()  -> 'weapon-<style id>'
 //   PixelArtFactory.generateEnemy('rusher' | 'shooter' | 'shielded')
 //   PixelArtFactory.generateBoss('chrono_enforcer' | 'volt_behemoth' | 'crimson_samurai')
 //   PixelArtFactory.generateBackgroundLayers()  -> ['bg-skyline', 'bg-bridges', 'bg-near', 'bg-floor']
@@ -15,16 +16,25 @@ export const PALETTE = {
     bgDeep: '#0a0a1a', bgMid: '#141430', silhouette: '#1a1a3e', silhouetteLight: '#2a2a5e',
     neonCyan: '#00f0ff', neonPink: '#ff2a6d', neonYellow: '#ffe14a', neonPurple: '#b14dff',
     skin: '#ffd9c2', shadow: '#08081a', blade: '#e8f6ff',
+    // Hero accents and the rail-spear shaft. Pure white is reserved for the Dash-Slash smear core.
+    neonAqua: '#00ffff', neonMagenta: '#ff00ff', neonAmber: '#ffaa00', neonEmerald: '#2bffb0', neonViolet: '#9900ff', white: '#ffffff',
 };
 const P = PALETTE;
 
 /** Katana style ids (save data) -> pixel-art style names. */
-export const STYLE_ART = { neon_katana: 'katana', twin_daggers: 'twin', heavy_odachi: 'odachi' };
-export const PLAYER_STYLES = ['katana', 'twin', 'odachi'];
+export const STYLE_ART = { neon_katana: 'katana', twin_daggers: 'twin', heavy_odachi: 'odachi', rail_spear: 'spear' };
+export const PLAYER_STYLES = ['katana', 'twin', 'odachi', 'spear'];
+/** Player frame size (px); drawn at scale 1. */
+export const PLAYER_FRAME = 64;
 /** Animation name -> frame count. */
 export const PLAYER_ANIMS = { idle: 4, run: 6, slash: 4, 'dash-slash': 4, parry: 2, hit: 3, death: 3 };
-/** Texture / animation key of a player animation in a style ('player-idle', 'player-idle-twin', ...). */
-export const playerKey = (anim, style = 'katana') => (style === 'katana' ? `player-${anim}` : `player-${anim}-${style}`);
+/**
+ * Texture / animation key of a player animation for a weapon style and hero. KAIRO keeps the
+ * original keys ('player-idle', 'player-idle-twin'); other heroes add a suffix ('player-idle-vex',
+ * 'player-idle-twin-nyx').
+ */
+export const playerKey = (anim, style = 'katana', hero = 'kairo') =>
+    `player-${anim}${style === 'katana' ? '' : `-${style}`}${hero === 'kairo' ? '' : `-${hero}`}`;
 
 // ----- Pixel grid -----
 
@@ -189,6 +199,27 @@ class Grid {
         return this;
     }
 
+    /** Top-left light: solid, non-neon pixels with an empty pixel above or to the left take `hex`. */
+    rimLight(hex, t = 0.55) {
+        const { w, h } = this;
+        const empty = (x, y) => x < 0 || y < 0 || this.rgba[(y * w + x) * 4 + 3] < 120;
+        const [r, g, b] = rgb(hex);
+        const lit = [];
+        for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+                const i = y * w + x;
+                if (!this.solid[i] || this.emit[i] || this.rgba[i * 4 + 3] < 120) continue;
+                if (empty(x, y - 1) || empty(x - 1, y)) lit.push(i * 4);
+            }
+        }
+        for (const k of lit) {
+            this.rgba[k] += (r - this.rgba[k]) * t;
+            this.rgba[k + 1] += (g - this.rgba[k + 1]) * t;
+            this.rgba[k + 2] += (b - this.rgba[k + 2]) * t;
+        }
+        return this;
+    }
+
     blit(img, ox) {
         for (let y = 0; y < this.h; y++) {
             const row = (y * img.width + ox) * 4;
@@ -200,12 +231,28 @@ class Grid {
 const NEON = { emit: true };
 const GLASS = (a) => ({ emit: true, solid: false, a });
 
-// ----- Player -----
+// ----- Player heroes (64 x 64, drawn at scale 1: the same 64 px on screen as the old 32 px at 2x) -----
+//
+// One rig, four silhouettes (hero) x four weapons. Light comes from the top-left: no full dark
+// outline, instead solid edges that face up or left get a rim of the hero accent (Grid.rimLight).
+// Pure #ffffff appears only in the Dash-Slash smear frame, so that frame keeps the brightest
+// pixel of the whole atlas.
 
+/** Hero silhouettes (data/sovereignHeroes.js `silhouette`). */
+const HERO_ART = {
+    kairo: { accent: P.neonAqua, head: 'kasa', body: 'haori', legs: 'hakama', trail: 'scarf' },
+    vex: { accent: P.neonMagenta, head: 'hood', body: 'sleek', legs: 'slim', trail: 'hoodtail' },
+    titan09: { accent: P.neonAmber, head: 'helm', body: 'plate', legs: 'boots', trail: 'none' },
+    nyx: { accent: P.neonEmerald, accent2: P.neonCyan, head: 'cowl', body: 'cloak', legs: 'cloak', trail: 'hem' },
+};
+export const HERO_IDS = Object.keys(HERO_ART);
+
+/** Weapon art per style (STYLE_ART names). */
 const STYLE_DEF = {
-    katana: { tint: P.neonCyan, len: 13, thick: 1, stance: 0, twin: false },
-    twin: { tint: P.neonPink, len: 6, thick: 1, stance: 0, twin: true },
-    odachi: { tint: P.neonPurple, len: 19, thick: 2, stance: 2, twin: false },
+    katana: { tint: P.neonCyan, len: 26, thick: 1, stance: 0, twin: false },
+    twin: { tint: P.neonPink, len: 13, thick: 1, stance: 0, twin: true },
+    odachi: { tint: P.neonPurple, len: 38, thick: 2, stance: 3, twin: false },
+    spear: { tint: P.neonCyan, shaft: P.neonViolet, len: 46, thick: 1, stance: 2, spear: true },
 };
 
 function playerPose(anim, f) {
@@ -221,101 +268,244 @@ function playerPose(anim, f) {
     }
 }
 
-function drawBlade(g, s, hx, hy, deg, len) {
-    const end = g.ray(hx, hy, deg, len, P.blade, NEON, s.thick);
+const TONE = { hi: P.silhouetteLight, mid: mix(P.silhouette, P.silhouetteLight, 0.5), lo: P.silhouette, deep: P.shadow };
+
+/** A limb `w` px thick (parallel lines). */
+function limb(g, x0, y0, x1, y1, col, w) {
+    for (let i = 0; i < w; i++) g.line(x0 + i, y0, x1 + i, y1, col);
+}
+
+/** Polygon fill (even-odd scanline) for cloaks, hats and plates. */
+function poly(g, pts, col, o) {
+    const ys = pts.map((p) => p.y);
+    for (let y = Math.floor(Math.min(...ys)); y <= Math.ceil(Math.max(...ys)); y++) {
+        const xs = [];
+        for (let i = 0; i < pts.length; i++) {
+            const a = pts[i];
+            const b = pts[(i + 1) % pts.length];
+            if ((a.y <= y && b.y > y) || (b.y <= y && a.y > y)) xs.push(a.x + ((y - a.y) / (b.y - a.y)) * (b.x - a.x));
+        }
+        xs.sort((m, n) => m - n);
+        for (let k = 0; k + 1 < xs.length; k += 2) for (let x = Math.round(xs[k]); x <= Math.round(xs[k + 1]); x++) g.set(x, y, col, o);
+    }
+}
+
+/** Blade (or spear) from the hand along `deg`: hilt + tsuba behind, edge highlight, weapon-tint tip. */
+function drawWeapon(g, s, hx, hy, deg) {
+    if (s.spear) {
+        g.ray(hx, hy, deg + 180, 12, s.shaft, {}, 2);                    // butt of the shaft
+        const neck = g.ray(hx, hy, deg, s.len - 10, s.shaft, {}, 2);
+        g.ray(neck.x, neck.y, deg, 10, s.tint, NEON, 2);                   // plasma tip
+        g.set(neck.x, neck.y, P.blade, NEON);
+        return neck;
+    }
+    g.ray(hx, hy, deg + 180, 5, P.shadow, {}, 2);                          // grip
+    const gx = Math.cos(rad(deg + 90)) * 2;
+    const gy = Math.sin(rad(deg + 90)) * 2;
+    g.line(hx - gx, hy - gy, hx + gx, hy + gy, P.neonYellow);              // tsuba
+    const end = g.ray(hx, hy, deg, s.len, P.blade, NEON, s.thick);
+    g.ray(hx + Math.cos(rad(deg - 90)), hy + Math.sin(rad(deg - 90)), deg, s.len - 3, mix(P.blade, s.tint, 0.5), NEON); // edge
     g.set(end.x, end.y, s.tint, NEON);
-    g.ray(hx, hy, deg + 180, 2, P.shadow); // hilt
     return end;
 }
 
-function drawPlayer(g, style, anim, f) {
+function drawLegs(g, h, s, p, hipX, hipY) {
+    const legs = [0, 1].map((k) => {
+        if (p.step < 0) return { x: hipX + (k ? 9 + s.stance * 2 : -9 - s.stance * 2), knee: hipX + (k ? 8 : -4), lift: 0 };
+        const ph = ((p.step + k * 3) / 6) * Math.PI * 2;
+        const x = hipX + 2 + Math.round(Math.sin(ph) * 9);
+        return { x, knee: Math.round((hipX + x) / 2 + 2), lift: Math.max(0, Math.round(Math.cos(ph) * 4)) };
+    });
+    if (h.legs === 'cloak') {
+        // Cloak drape hides the legs; only boot tips show under the hem.
+        legs.forEach((leg) => g.rect(leg.x - 2, 59 - leg.lift, 5, 2, TONE.deep));
+        return;
+    }
+    const w = h.legs === 'boots' ? 5 : h.legs === 'slim' ? 3 : 4;
+    legs.forEach((leg, k) => {
+        const col = k ? TONE.hi : TONE.lo;   // back leg in shadow
+        const kneeY = hipY + 10;
+        limb(g, hipX - 2 + k * 3, hipY, leg.knee, kneeY, col, w);
+        limb(g, leg.knee, kneeY, leg.x, 58 - leg.lift, k ? TONE.mid : TONE.lo, w - 1);
+        if (h.legs === 'boots') {
+            g.rect(leg.x - 2, 56 - leg.lift, 8, 4, TONE.mid);
+            g.rect(leg.x - 1, 57 - leg.lift, 6, 1, h.accent, NEON);
+        } else g.rect(leg.x - 1, 59 - leg.lift, w + 2, 2, TONE.deep);
+    });
+    if (h.legs === 'hakama') {
+        // Wide hakama skirt over the thighs, two tones.
+        poly(g, [{ x: hipX - 6, y: hipY - 1 }, { x: hipX + 8, y: hipY - 1 }, { x: hipX + 12, y: hipY + 11 }, { x: hipX - 10, y: hipY + 11 }], TONE.lo);
+        poly(g, [{ x: hipX, y: hipY - 1 }, { x: hipX + 8, y: hipY - 1 }, { x: hipX + 12, y: hipY + 11 }, { x: hipX + 2, y: hipY + 11 }], TONE.mid);
+    }
+}
+
+function drawTrail(g, h, p, x, y, L) {
+    if (h.trail === 'scarf') {
+        // Multi-segment scarf: every segment sways on its own phase, accent near the neck.
+        for (let i = 0; i < 14; i++) {
+            const sx = x - i * 2 + L;
+            const sy = y + Math.round(Math.sin((i + p.scarf) * 0.8) * (i / 4)) + (p.run ? 0 : Math.round(i / 3));
+            const col = i < 3 ? h.accent : mix(h.accent, P.neonPurple, i / 16);
+            g.rect(sx, sy, 2, 2, col, NEON);
+        }
+    } else if (h.trail === 'hoodtail') {
+        for (let i = 0; i < 10; i++) {
+            const sx = x - 2 - i * 2 + L;
+            const sy = y - 4 + Math.round(Math.sin((i + p.scarf) * 0.9) * (i / 5)) + (p.run ? 0 : i);
+            g.rect(sx, sy, 2, i < 6 ? 2 : 1, i < 8 ? TONE.lo : h.accent, i < 8 ? {} : NEON);
+        }
+    }
+}
+
+function drawTorso(g, h, p, hipX, hipY, bob, L) {
+    const tx = hipX - 6 + Math.round(L / 2);
+    const ty = 22 + bob;
+    if (h.body === 'cloak') {
+        // Full cloak from the shoulders to the shins, hem fluttering; at most 8 px out from the body.
+        const flutter = Math.round(Math.sin(p.scarf * 0.9) * 2);
+        poly(g, [{ x: tx + 1, y: ty - 1 }, { x: tx + 12, y: ty - 1 }, { x: tx + 17, y: 57 }, { x: tx - 6 + flutter, y: 57 + (flutter & 1) }], TONE.lo);
+        poly(g, [{ x: tx + 6, y: ty }, { x: tx + 12, y: ty }, { x: tx + 17, y: 57 }, { x: tx + 7, y: 57 }], TONE.mid);
+        g.line(tx + 7, ty + 2, tx + 9, 56, TONE.hi);
+        g.line(tx - 5 + flutter, 56, tx + 16, 56, h.accent, NEON);           // glowing hem
+        return { tx, ty, tw: 13, shX: tx + 11, shY: ty + 3 };
+    }
+    const tw = h.body === 'plate' ? 15 : h.body === 'sleek' ? 10 : 13;
+    // Three tones: shadowed back panel, mid body, lit front panel.
+    g.rect(tx, ty, tw, 19, TONE.mid);
+    g.rect(tx, ty, 3, 19, TONE.lo);
+    g.rect(tx + tw - 4, ty + 2, 4, 15, TONE.hi);
+    if (h.body === 'haori') {
+        // Layered haori: outer coat tails past the hips, crossed collar in the accent.
+        g.rect(tx - 3, ty + 12, 4, 12, TONE.lo);
+        g.rect(tx + tw - 2, ty + 14, 3, 8, TONE.mid);
+        g.line(tx + 3, ty + 1, tx + tw - 2, ty + 10, h.accent, NEON);
+        g.line(tx + tw - 3, ty + 1, tx + 6, ty + 8, mix(h.accent, P.silhouetteLight, 0.5));
+        g.rect(tx, ty + 15, tw, 2, TONE.deep);                                 // obi
+    } else if (h.body === 'sleek') {
+        g.line(tx - 2, ty, tx + tw + 2, ty - 2, TONE.hi);                       // sharp shoulder line
+        g.line(tx + 2, ty + 4, tx + 2, ty + 17, h.accent, NEON);
+    } else if (h.body === 'plate') {
+        // Pauldrons: 5 px past the torso on each side.
+        g.ellipse(tx - 2, ty + 2, 5, 4, TONE.mid);
+        g.ellipse(tx + tw + 2, ty + 2, 5, 4, TONE.hi);
+        g.set(tx + tw + 2, ty + 1, h.accent, NEON);
+        g.set(tx - 2, ty + 1, h.accent, NEON);
+        g.rect(tx + 2, ty + 7, tw - 4, 2, h.accent, NEON);                     // chest bar
+    }
+    return { tx, ty, tw, shX: tx + tw - 2, shY: ty + 3 };
+}
+
+function drawHead(g, h, p, hx, hy) {
+    const visor = p.visor ? mix(h.accent, P.blade, 0.4) : h.accent;
+    if (h.head === 'kasa') {
+        g.rect(hx - 4, hy - 2, 9, 8, TONE.lo);                                 // face under the hat
+        g.rect(hx + 1, hy + 1, 5, 2, visor, NEON);                             // visor slit
+        // Conical cyber-kasa, brim 26 px wide, three tones.
+        for (let r = 0; r < 8; r++) {
+            const half = 2 + Math.round(r * 1.6);
+            g.rect(hx - half, hy - 10 + r, half * 2 + 1, 1, r < 3 ? TONE.hi : r < 6 ? TONE.mid : TONE.lo);
+        }
+        g.line(hx - 13, hy - 2, hx + 13, hy - 2, mix(h.accent, P.silhouetteLight, 0.6)); // brim edge
+    } else if (h.head === 'hood') {
+        g.disc(hx, hy, 6, TONE.lo);
+        g.ellipse(hx - 2, hy - 3, 5, 4, TONE.mid);
+        g.line(hx - 5, hy - 6, hx - 10, hy - 2, TONE.lo);                      // hood point
+        g.rect(hx + 1, hy, 5, 2, visor, NEON);
+        g.rect(hx + 2, hy + 2, 3, 1, mix(visor, P.silhouette, 0.4), NEON);
+    } else if (h.head === 'helm') {
+        g.rect(hx - 6, hy - 7, 12, 12, TONE.mid);
+        g.rect(hx - 6, hy - 7, 12, 3, TONE.hi);
+        g.rect(hx - 6, hy - 4, 3, 9, TONE.lo);
+        g.rect(hx - 4, hy - 1, 11, 2, visor, NEON);                            // visor bar
+        g.rect(hx - 2, hy + 4, 8, 2, TONE.lo);                                 // chin guard
+    } else {
+        g.disc(hx, hy, 6, TONE.lo);
+        g.ellipse(hx - 1, hy - 2, 5, 5, TONE.mid);
+        g.rect(hx + 1, hy, 3, 1, visor, NEON);                                 // split visor:
+        g.rect(hx + 4, hy, 3, 1, h.accent2 || h.accent, NEON);                 // emerald | cyan
+    }
+}
+
+function drawHero(g, heroId, style, anim, f) {
+    const h = HERO_ART[heroId];
     const s = STYLE_DEF[style];
     const p = playerPose(anim, f);
-    if (p.death !== undefined) return drawPlayerDeath(g, s, p.death);
-    const bob = p.bob;
-    const L = p.lean;
-    const hipX = 15 + Math.round(L / 2);
-    const hipY = 21 + bob;
-    // Legs (back leg darker). Run: feet swing on a sine; standing: a stance.
-    const legs = [0, 1].map((k) => {
-        if (p.step < 0) return { x: hipX + (k ? 3 + s.stance : -2 - s.stance), lift: 0 };
-        const ph = ((p.step + k * 3) / 6) * Math.PI * 2;
-        return { x: hipX + 1 + Math.round(Math.sin(ph) * 4), lift: Math.max(0, Math.round(Math.cos(ph) * 2)) };
-    });
-    legs.forEach((leg, k) => {
-        const col = k ? P.silhouetteLight : P.silhouette;
-        g.line(hipX + k, hipY, leg.x, 29 - leg.lift, col, {}, 2);
-        g.rect(leg.x - 1 + (k ? 1 : 0), 30 - leg.lift, 3, 1, P.shadow);
-    });
-    // Scarf trailing back (neon, waving).
-    for (let i = 0; i < 8; i++) {
-        const sx = hipX - 1 + L - i;
-        const sy = 13 + bob + Math.round(Math.sin((i + p.scarf) * 0.9) * (i / 3)) + (p.run ? 0 : Math.round(i / 3));
-        g.set(sx, sy, i < 2 ? s.tint : mix(s.tint, P.neonPurple, i / 10), NEON);
-    }
-    // Torso: long coat with a neon trim line.
-    const tx = hipX - 2 + Math.round(L / 2);
-    g.rect(tx, 13 + bob, 6, 9, P.silhouetteLight);
-    g.rect(tx - 1, 19 + bob, 2, 4, P.silhouette); // coat tail
-    g.line(tx + 1, 14 + bob, tx + 4, 20 + bob, s.tint, NEON);
-    // Head: dark hair, skin face, visor.
-    const hx = hipX + 1 + L;
-    const hy = 9 + bob;
-    g.disc(hx, hy, 3, P.silhouette);
-    g.rect(hx, hy - 1, 3, 3, P.skin);
-    g.rect(hx, hy - 1, 4, 1, p.visor ? P.blade : s.tint, NEON);
-    g.set(hx - 3, hy - 3, P.silhouetteLight); // topknot
-    // Arm + blade(s).
-    const shX = tx + 4;
-    const shY = 15 + bob;
-    const hand = { x: shX + Math.cos(rad(p.arm)) * 3, y: shY + Math.sin(rad(p.arm)) * 3 + 1 };
-    g.line(shX, shY, hand.x, hand.y, P.silhouette, {}, 2);
-    g.set(hand.x, hand.y, P.skin);
+    if (p.death !== undefined) return drawHeroDeath(g, h, s, p.death);
+    const bob = p.bob * 2;
+    const L = p.lean * 2;
+    const hipX = 30 + Math.round(L / 2);
+    const hipY = 40 + bob;
+    drawTrail(g, h, p, hipX - 2, 25 + bob, L);
+    drawLegs(g, h, s, p, hipX, hipY);
+    const t = drawTorso(g, h, p, hipX, hipY, bob, L);
+    const hx = hipX + 2 + L;
+    const hy = 15 + bob;
+    drawHead(g, h, p, hx, hy);
+    // Blade arm forward (weight on the back leg in the stance).
+    const hand = { x: t.shX + Math.cos(rad(p.arm)) * 7, y: t.shY + Math.sin(rad(p.arm)) * 7 + 1 };
+    limb(g, t.shX, t.shY, hand.x, hand.y, TONE.lo, 3);
+    g.rect(hand.x - 1, hand.y - 1, 3, 3, P.skin);
     if (p.guard) {
-        drawBlade(g, s, hx + 3, 22 + bob, -90, s.len);
-        if (s.twin) drawBlade(g, s, hx + 5, 22 + bob, -70, s.len);
+        drawWeapon(g, s, hx + 6, 44 + bob, -90);
+        if (s.twin) drawWeapon(g, s, hx + 10, 44 + bob, -70);
     } else {
-        drawBlade(g, s, hand.x, hand.y, p.arm, s.len);
-        if (s.twin) drawBlade(g, s, tx, 17 + bob, 180 - p.arm, s.len); // mirrored off-hand dagger
+        drawWeapon(g, s, hand.x, hand.y, p.arm);
+        if (s.twin) drawWeapon(g, s, t.tx, 34 + bob, 180 - p.arm);
     }
     if (p.smear) {
-        g.arc(shX, shY, s.len - 2, s.len + 2, -125, 70, P.blade, GLASS(230));
-        g.arc(shX, shY, s.len + 2, s.len + 3, -125, 70, s.tint, GLASS(220));
+        g.arc(t.shX, t.shY, s.len - 4, s.len + 4, -125, 70, P.blade, GLASS(230));
+        g.arc(t.shX, t.shY, s.len + 4, s.len + 6, -125, 70, s.tint, GLASS(220));
     }
     if (p.dashSmear) {
-        // The brightest frame in the game: a full-width blade smear and speed streaks.
-        g.ellipse(17, 16, 15, 10, P.blade, GLASS(255));
-        g.arc(14, 17, 9, 15, -70, 70, s.tint, GLASS(255));
-        for (let y = 6; y < 28; y += 2) g.line(0, y, 6 + (y % 6), y, s.tint, GLASS(230));
+        // The brightest frame in the game: a full-width blade smear, a pure white core, speed streaks.
+        g.ellipse(34, 32, 30, 20, P.blade, GLASS(255));
+        g.ellipse(36, 32, 16, 8, P.white, GLASS(255));
+        g.arc(28, 34, 18, 30, -70, 70, s.tint, GLASS(255));
+        for (let y = 12; y < 56; y += 4) g.line(0, y, 12 + (y % 12), y, s.tint, GLASS(230));
     } else if (p.streak) {
-        for (let y = 10; y < 26; y += 3) g.line(0, y, 4 + (y % 5), y, s.tint, GLASS(160));
+        for (let y = 20; y < 52; y += 6) g.line(0, y, 8 + (y % 10), y, s.tint, GLASS(160));
     }
     if (p.flash) {
-        g.line(hx + 3, 4 + bob, hx + 3, 20 + bob, P.blade, GLASS(255));
-        g.line(hx - 3, 12 + bob, hx + 9, 12 + bob, P.blade, GLASS(255));
-        for (const [dx, dy] of [[-4, -4], [4, -4], [-4, 4], [4, 4]]) g.set(hx + 3 + dx, 12 + bob + dy, s.tint, NEON);
+        g.line(hx + 6, 8 + bob, hx + 6, 40 + bob, P.blade, GLASS(255));
+        g.line(hx - 6, 24 + bob, hx + 18, 24 + bob, P.blade, GLASS(255));
+        for (const [dx, dy] of [[-8, -8], [8, -8], [-8, 8], [8, 8]]) g.set(hx + 6 + dx, 24 + bob + dy, s.tint, NEON);
     }
-    g.finish();
+    g.finish(false);
+    g.rimLight(h.accent);
     if (p.white) g.tintSolids('#ffffff', p.white);
 }
 
-function drawPlayerDeath(g, s, f) {
+function drawHeroDeath(g, h, s, f) {
     if (f < 2) {
-        const drop = f ? 5 : 2;
-        g.line(13, 22 + drop, 11, 30, P.silhouette, {}, 2);
-        g.line(17, 22 + drop, 20, 30, P.silhouetteLight, {}, 2);
-        g.rect(12 - f * 2, 13 + drop, 6, 9 - drop / 2, P.silhouetteLight);
-        g.disc(14 - f * 3, 10 + drop, 3, P.silhouette);
-        g.rect(15 - f * 3, 9 + drop, 2, 2, P.skin);
-        g.ray(19, 20 + drop, 40 + f * 30, s.len, P.blade, NEON);
+        const drop = f ? 10 : 4;
+        limb(g, 26, 44 + drop, 22, 60, TONE.lo, 4);
+        limb(g, 34, 44 + drop, 40, 60, TONE.hi, 4);
+        g.rect(24 - f * 4, 26 + drop, 13, 18 - drop / 2, TONE.mid);
+        g.disc(28 - f * 6, 20 + drop, 6, TONE.lo);
+        g.rect(30 - f * 6, 19 + drop, 4, 2, h.accent, NEON);
+        g.ray(38, 40 + drop, 40 + f * 30, s.len, s.spear ? s.shaft : P.blade, NEON);
     } else {
-        g.rect(6, 26, 14, 4, P.silhouetteLight);   // lying body
-        g.rect(4, 28, 4, 2, P.silhouette);         // legs
-        g.disc(22, 27, 3, P.silhouette);
-        g.rect(22, 26, 2, 2, P.skin);
-        g.line(24, 30, 24 + s.len, 30, P.blade, NEON); // dropped blade
-        g.line(6, 25, 18, 25, s.tint, GLASS(200)); // fading trim
+        g.rect(12, 52, 28, 8, TONE.mid);    // lying body
+        g.rect(8, 56, 8, 4, TONE.lo);       // legs
+        g.disc(44, 55, 6, TONE.lo);
+        g.rect(44, 53, 4, 2, h.accent, NEON);
+        g.line(48, 61, 48 + s.len, 61, s.spear ? s.shaft : P.blade, NEON); // dropped weapon
+        g.line(12, 50, 36, 50, h.accent, GLASS(200)); // fading trim
     }
+    g.finish(false);
+    g.rimLight(h.accent);
+}
+
+/** Armory thumbnail of a weapon: the weapon laid diagonally across 64 x 64. */
+function drawWeaponIcon(g, style) {
+    const s = STYLE_DEF[style];
+    const len = Math.min(s.len, 40);
+    const k = s.spear ? 1 : len / s.len;
+    const t = { ...s, len: Math.round(s.len * k) };
+    if (s.twin) {
+        drawWeapon(g, t, 18, 46, -45);
+        drawWeapon(g, t, 30, 52, -45);
+    } else drawWeapon(g, s.spear ? { ...s, len: 48 } : t, s.spear ? 12 : 14, s.spear ? 54 : 50, -45);
     g.finish();
 }
 
@@ -620,8 +810,7 @@ function wetFloor(w, h) {
 
 // ----- Texture registration -----
 
-// Rim colours: the hero reads cyan, everything hostile reads magenta.
-const RIM_PLAYER = P.neonCyan;
+// Rim colour of everything hostile (heroes get a top-left accent rim instead, see drawHero).
 const RIM_ENEMY = P.neonPink;
 
 export const PixelArtFactory = {
@@ -651,9 +840,16 @@ export const PixelArtFactory = {
         return key;
     },
 
-    generatePlayer(style) {
+    generatePlayer(style, hero = 'kairo') {
         if (!STYLE_DEF[style]) throw new Error(`unknown player style ${style}`);
-        return Object.entries(PLAYER_ANIMS).map(([anim, n]) => this.strip(playerKey(anim, style), 32, 32, n, (g, i) => drawPlayer(g, style, anim, i), RIM_PLAYER));
+        if (!HERO_ART[hero]) throw new Error(`unknown hero ${hero}`);
+        const F = PLAYER_FRAME;
+        return Object.entries(PLAYER_ANIMS).map(([anim, n]) => this.strip(playerKey(anim, style, hero), F, F, n, (g, i) => drawHero(g, hero, style, anim, i)));
+    },
+
+    /** Armory thumbnails: 'weapon-<style id>' (64 x 64). */
+    generateWeaponIcons() {
+        return Object.entries(STYLE_ART).map(([id, art]) => this.strip(`weapon-${id}`, 64, 64, 1, (g) => drawWeaponIcon(g, art)));
     },
 
     generateEnemy(kind) {
@@ -699,9 +895,14 @@ export const PixelArtFactory = {
         return layers.map((l) => l[0]);
     },
 
-    /** Everything the mode uses. */
-    generateAll() {
-        for (const s of PLAYER_STYLES) this.generatePlayer(s);
+    /**
+     * Everything the mode needs at boot. Player sheets: KAIRO in every weapon (the original keys);
+     * other heroes are drawn on demand (SovereignPlayer -> generatePlayer, ~6 ms a set), since a
+     * run uses one hero and one weapon and all 16 sets would hold ~7 MB of textures.
+     */
+    generateAll(heroes = ['kairo']) {
+        for (const h of heroes) for (const s of PLAYER_STYLES) this.generatePlayer(s, h);
+        this.generateWeaponIcons();
         for (const e of ['rusher', 'shooter', 'shielded']) this.generateEnemy(e);
         for (const b of ['chrono_enforcer', 'volt_behemoth', 'crimson_samurai']) this.generateBoss(b);
         return this.generateBackgroundLayers();

@@ -1,13 +1,20 @@
-// 'SovMenu': Neon Sovereign hub. PLAY, ARMORY, SETTINGS, HIGH SCORE, BACK (to the campaign menu).
-// Keyboard: up/down + Enter, or the hotkeys shown on each button; mouse / touch tap.
+// 'SovMenu': Neon Sovereign hub. Loadout row (HERO / WEAPON / ABILITY), then PLAY, ARMORY,
+// SETTINGS, HIGH SCORE, BACK (to the campaign menu).
+// Keyboard: up/down + Enter, or the hotkeys shown on each button; 1 / 2 / 3 cycle the loadout
+// (left / right half of a box cycles back / forward with the mouse). Each pick saves at once.
 // SETTINGS and HIGH SCORE open a panel on top (ESC closes; settings rows cycle with 1-5 or a tap).
 import Phaser from 'phaser';
+import { firstKeyEvent } from '../keyonce.js';
 import { SOV } from '../data/sovereign.js';
 import { audio } from '../audio.js';
 import { SETTING_OPTIONS, SETTING_LABELS } from '../systems/SettingsSystem.js';
+import { HEROES, HERO_ORDER } from '../data/sovereignHeroes.js';
+import { KATANA_STYLES, STYLE_ORDER } from '../data/katanaStyles.js';
+import { ABILITIES, unlockedAbilities } from '../data/sovereignAbilities.js';
 
 const W = SOV.VIEW_W;
 const F = SOV.FONT;
+const hex = (n) => `#${n.toString(16).padStart(6, '0')}`;
 
 export class MainMenuScene extends Phaser.Scene {
     constructor() {
@@ -30,6 +37,7 @@ export class MainMenuScene extends Phaser.Scene {
             { label: 'HIGH SCORE', key: 'H', run: () => this.openScores() },
             { label: 'BACK TO CAMPAIGN', key: 'ESC', run: () => this.back() },
         ];
+        this.buildLoadout();
         this.buildButtons();
         this.refreshInfo();
         this.input.keyboard.on('keydown', this.onKey, this);
@@ -39,8 +47,8 @@ export class MainMenuScene extends Phaser.Scene {
     buildButtons() {
         this.focus = 0;
         this.buttons = this.items.map((it, i) => {
-            const y = 300 + i * 66;
-            const r = this.add.rectangle(W / 2, y, 380, 50, 0x11151d).setStrokeStyle(2, 0x66e0ff).setInteractive({ useHandCursor: true });
+            const y = 350 + i * 58;
+            const r = this.add.rectangle(W / 2, y, 380, 46, 0x11151d).setStrokeStyle(2, 0x66e0ff).setInteractive({ useHandCursor: true });
             this.add.text(W / 2, y, it.label, { fontFamily: F, fontSize: '22px', fontStyle: 'bold', color: '#66e0ff' }).setOrigin(0.5);
             this.add.text(W / 2 + 175, y, it.key, { fontFamily: F, fontSize: '11px', color: SOV.COLORS.dim }).setOrigin(1, 0.5);
             r.on('pointerover', () => this.setFocus(i));
@@ -48,6 +56,74 @@ export class MainMenuScene extends Phaser.Scene {
             return r;
         });
         this.setFocus(0);
+    }
+
+    // ----- Loadout -----
+
+    /** Options per slot: every hero, owned weapons only, unlocked abilities. */
+    loadoutOptions(slot) {
+        const meta = this.registry.get('sovMeta');
+        if (slot === 'hero') return HERO_ORDER;
+        if (slot === 'style') return STYLE_ORDER.filter((id) => !meta || meta.data.unlockedStyles.includes(id));
+        return unlockedAbilities();
+    }
+
+    selected(slot) {
+        const d = this.registry.get('sovMeta')?.data;
+        if (slot === 'hero') return d?.selectedHero || HERO_ORDER[0];
+        if (slot === 'style') return d?.selectedStyle || STYLE_ORDER[0];
+        return d?.selectedAbility || unlockedAbilities()[0];
+    }
+
+    buildLoadout() {
+        this.slots = ['hero', 'style', 'ability'].map((slot, i) => {
+            const x = W / 2 + (i - 1) * 360;
+            const y = 272;
+            const box = this.add.rectangle(x, y, 340, 64, 0x0d111b).setStrokeStyle(1, 0x2f3f7a).setInteractive({ useHandCursor: true });
+            box.on('pointerdown', (p) => { if (!p.rightButtonDown() && !this.panel) this.cycle(slot, p.x < x ? -1 : 1); });
+            const label = this.add.text(x - 160, y - 26, `${i + 1}  ${slot === 'style' ? 'WEAPON' : slot.toUpperCase()}`, { fontFamily: F, fontSize: '11px', color: SOV.COLORS.dim });
+            this.add.text(x - 160, y + 2, '<', { fontFamily: F, fontSize: '18px', color: SOV.COLORS.dim }).setOrigin(0, 0.5);
+            this.add.text(x + 160, y + 2, '>', { fontFamily: F, fontSize: '18px', color: SOV.COLORS.dim }).setOrigin(1, 0.5);
+            const name = this.add.text(x, y - 4, '', { fontFamily: F, fontSize: '18px', fontStyle: 'bold', color: '#ffffff' }).setOrigin(0.5);
+            const sub = this.add.text(x, y + 18, '', { fontFamily: F, fontSize: '11px', color: '#9aa3b5', align: 'center', wordWrap: { width: 300 } }).setOrigin(0.5);
+            return { slot, box, label, name, sub };
+        });
+        this.refreshLoadout();
+    }
+
+    refreshLoadout() {
+        for (const s of this.slots) {
+            const id = this.selected(s.slot);
+            if (s.slot === 'hero') {
+                const h = HEROES[id];
+                s.name.setText(h.name).setColor(hex(h.accent));
+                s.sub.setText(`${h.archetype} · ${h.passives[0].description}`);
+            } else if (s.slot === 'style') {
+                const k = KATANA_STYLES[id];
+                s.name.setText(k.name).setColor(hex(k.color));
+                s.sub.setText(`${this.loadoutOptions('style').length} owned · buy more in the ARMORY`);
+            } else {
+                const a = ABILITIES[id];
+                s.name.setText(`${a.name}  ${a.cooldownMs / 1000}s`).setColor(hex(a.color));
+                s.sub.setText('F / pad Y / touch ABILITY');
+            }
+        }
+    }
+
+    /** Steps a loadout slot by `dir` through its options and saves it. */
+    cycle(slot, dir = 1) {
+        const meta = this.registry.get('sovMeta');
+        const opts = this.loadoutOptions(slot);
+        const i = opts.indexOf(this.selected(slot));
+        const next = opts[(i + dir + opts.length) % opts.length];
+        if (meta) {
+            if (slot === 'hero') meta.selectHero(next);
+            else if (slot === 'style') meta.selectStyle(next);
+            else meta.selectAbility(next);
+        }
+        audio.playBlip(660, 'triangle');
+        this.refreshLoadout();
+        return next;
     }
 
     setFocus(i) {
@@ -123,6 +199,7 @@ export class MainMenuScene extends Phaser.Scene {
     }
 
     onKey(event) {
+        if (!firstKeyEvent(event, 'sovmenu')) return; // Phaser replayed this press in a slow frame
         const K = Phaser.Input.Keyboard.KeyCodes;
         audio.unlock();
         if (this.panel) {
@@ -133,6 +210,8 @@ export class MainMenuScene extends Phaser.Scene {
             }
             return;
         }
+        const slot = event.keyCode - K.ONE;
+        if (slot >= 0 && slot < 3) { this.cycle(['hero', 'style', 'ability'][slot], 1); return; }
         if (event.keyCode === K.UP) this.setFocus(this.focus - 1);
         else if (event.keyCode === K.DOWN) this.setFocus(this.focus + 1);
         else if (event.keyCode === K.ENTER) this.items[this.focus].run();
@@ -142,8 +221,9 @@ export class MainMenuScene extends Phaser.Scene {
         }
     }
 
+    /** Starts a run with the three loadout picks (also already saved in MetaSave). */
     play() {
-        this.scene.start('SovGame', { mode: 'run' });
+        this.scene.start('SovGame', { mode: 'run', loadout: { hero: this.selected('hero'), style: this.selected('style'), ability: this.selected('ability') } });
     }
 
     back() {

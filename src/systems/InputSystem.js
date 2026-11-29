@@ -7,13 +7,14 @@
 // reroll, card picks, slow-mo) are emitted at once as 'input:<name>' scene events.
 //
 // Desktop: WASD / arrows move, Space or left click slash, Shift or right click dash, E parry,
-// Q slow-mo (tap toggles, hold = while held), Tab reroll, Esc pause, R restart, M mute.
+// F ability, Q slow-mo (tap toggles, hold = while held), Tab reroll, Esc pause, R restart, M mute.
+// Pad: A/X slash, B dash, RB parry, Y ability, triggers/LB slow-mo, Start pause, Back reroll.
 import Phaser from 'phaser';
 import { pads } from '../gamepad.js';
 import { firstKeyEvent } from '../keyonce.js';
 import { SOV } from '../data/sovereign.js';
 
-const BUFFERED = new Set(['attack', 'dash', 'parry']);
+const BUFFERED = new Set(['attack', 'dash', 'parry', 'ability']);
 
 export class InputSystem {
     constructor(scene) {
@@ -66,6 +67,7 @@ export class InputSystem {
             case K.SPACE: this.press('attack'); break;
             case K.SHIFT: this.press('dash'); break;
             case K.E: this.press('parry'); break;
+            case K.F: this.press('ability'); break;
             case K.Q: this.press('slowmoDown'); break;
             case K.TAB: this.press('reroll'); break;
             case K.ESC: case K.P: this.press('pause'); break;
@@ -118,7 +120,8 @@ export class InputSystem {
         for (const i of pads.indices()) {
             if (pads.pressed(i, 'x') || pads.pressed(i, 'a')) this.press('attack');
             if (pads.pressed(i, 'b')) this.press('dash');
-            if (pads.pressed(i, 'rb') || pads.pressed(i, 'y')) this.press('parry');
+            if (pads.pressed(i, 'rb')) this.press('parry');
+            if (pads.pressed(i, 'y')) this.press('ability');
             if (pads.pressed(i, 'start')) this.press('pause');
             if (pads.pressed(i, 'back')) this.press('reroll');
         }

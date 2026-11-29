@@ -1,7 +1,45 @@
-// 'SovGameOver': run summary (score, wave, kills, combo, Cyber Cores earned), RETRY (R / Enter),
-// ARMORY (A) and MENU (Esc).
+// 'SovGameOver': run summary (score, wave, kills, combo, Cyber Cores earned), the "next unlock"
+// line, RETRY (R / Enter), ARMORY (A) and MENU (Esc).
 import Phaser from 'phaser';
+import { firstKeyEvent } from '../keyonce.js';
 import { SOV, runScore } from '../data/sovereign.js';
+import { KATANA_STYLES, STYLE_ORDER } from '../data/katanaStyles.js';
+import { ARMORY_UPGRADES, ARMORY_MAX_LEVEL } from '../data/armory.js';
+
+export const ALL_UNLOCKED_TEXT = 'ALL ARMORY UPGRADES UNLOCKED — PURSUE HIGH SCORES';
+
+/**
+ * The cheapest thing left to buy: an unowned weapon or the next level of an Armory upgrade.
+ * A tie goes to the weapon. Tolerates a missing or broken save (treated as empty).
+ * Returns { kind, id, name, cost, cores } or null when everything is owned and maxed.
+ */
+export function nextUnlock(data) {
+    const d = data && typeof data === 'object' ? data : {};
+    const owned = Array.isArray(d.unlockedStyles) ? d.unlockedStyles : [];
+    const ups = d.upgrades && typeof d.upgrades === 'object' ? d.upgrades : {};
+    const cores = Number.isFinite(d.cores) ? d.cores : 0;
+    let weapon = null;
+    for (const id of STYLE_ORDER) {
+        const s = KATANA_STYLES[id];
+        if (s.cost <= 0 || owned.includes(id)) continue;
+        if (!weapon || s.cost < weapon.cost) weapon = { kind: 'weapon', id, name: s.name, cost: s.cost, cores };
+    }
+    let upgrade = null;
+    for (const u of ARMORY_UPGRADES) {
+        const lvl = Number.isInteger(ups[u.id]) ? ups[u.id] : 0;
+        if (lvl >= ARMORY_MAX_LEVEL) continue;
+        const cost = SOV.UPGRADE_COSTS[lvl];
+        if (!upgrade || cost < upgrade.cost) upgrade = { kind: 'upgrade', id: u.id, name: u.name, cost, cores };
+    }
+    if (weapon && upgrade) return upgrade.cost < weapon.cost ? upgrade : weapon;
+    return weapon || upgrade;
+}
+
+/** The retention line text for a save. */
+export function nextUnlockText(data) {
+    const n = nextUnlock(data);
+    return n ? `NEXT UNLOCK: ${n.name} — ${n.cores}/${n.cost} CYBER CORES` : ALL_UNLOCKED_TEXT;
+}
 
 const W = SOV.VIEW_W;
 const F = SOV.FONT;
@@ -37,6 +75,13 @@ export class GameOverScene extends Phaser.Scene {
                 fontFamily: F, fontSize: '18px', fontStyle: 'bold', color: k.startsWith('CYBER') ? '#ffb84d' : '#ffffff',
             }).setOrigin(1, 0);
         });
+        // One more run: the cheapest next unlock, above the buttons.
+        const meta = this.registry.get('sovMeta');
+        const next = nextUnlock(meta ? meta.data : null);
+        this.nextLine = this.add.text(W / 2, 498, nextUnlockText(meta ? meta.data : null), {
+            fontFamily: F, fontSize: '18px', fontStyle: 'bold', color: next && next.cores >= next.cost ? '#6dffb0' : '#ffb84d',
+        }).setOrigin(0.5);
+        this.tweens.add({ targets: this.nextLine, alpha: 0.55, yoyo: true, repeat: -1, duration: 700 });
         this.actions = [
             { label: 'RETRY  (R)', run: () => this.scene.start('SovGame', { mode: 'run' }) },
             { label: 'ARMORY  (A)', run: () => this.scene.start('SovArmory', { from: 'SovMenu' }) },
@@ -56,6 +101,7 @@ export class GameOverScene extends Phaser.Scene {
     ready() { return performance.now() - this.openedAt > 350; } // a key mashed at death can't skip the summary
 
     onKey(event) {
+        if (!firstKeyEvent(event, 'sovgameover')) return; // Phaser replayed this press in a slow frame
         if (!this.ready()) return;
         const K = Phaser.Input.Keyboard.KeyCodes;
         if (event.keyCode === K.R || event.keyCode === K.ENTER || event.keyCode === K.SPACE) this.actions[0].run();

@@ -19,7 +19,8 @@ test('fresh save: v1 defaults, no warning', async ({ page }) => {
     expect(d).toEqual({
         version: 1, cores: 0,
         upgrades: { maxHp: 0, magnetRadius: 0, critChance: 0, extraDash: 0, dashSlashWidth: 0, startingRerolls: 0, slowMoMax: 0, splatterDensity: 0 },
-        unlockedStyles: ['neon_katana'], selectedStyle: 'neon_katana', clearedWaves: [], highScore: 0, lastRunSummary: null,
+        unlockedStyles: ['neon_katana'], selectedStyle: 'neon_katana', selectedHero: 'kairo', selectedAbility: 'phase_blink',
+        clearedWaves: [], highScore: 0, lastRunSummary: null,
     });
     expect(warns).toEqual([]);
 });

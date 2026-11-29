@@ -3,16 +3,20 @@
 // All timers run on the player's own clock (pNow), which stops during hitstop and
 // overlays and runs at 0.85x in slow-mo, the same blend the campaign uses.
 import { SOV } from '../data/sovereign.js';
-import { STYLE_ART, playerKey } from './PixelArtFactory.js';
-import { animKey } from '../anim/Animations.js';
+import { STYLE_ART, playerKey, PixelArtFactory } from './PixelArtFactory.js';
+import { animKey, registerAnimations } from '../anim/Animations.js';
 
 export class SovereignPlayer {
     constructor(scene, x, y, stats) {
         this.scene = scene;
         this.stats = stats;
         this.art = STYLE_ART[stats.style] || 'katana';
-        // 32 px pixel-art frames drawn at 2x; the hit circle (r 14) is unchanged.
-        this.sprite = scene.add.sprite(x, y, playerKey('idle', this.art)).setScale(2).setDepth(20);
+        this.hero = stats.hero || 'kairo';
+        // This hero / weapon sheet set is drawn on first use (no-op when it exists).
+        PixelArtFactory.use(scene.textures).generatePlayer(this.art, this.hero);
+        registerAnimations(scene.anims);
+        // 64 px pixel-art frames at scale 1 (the same 64 px as the old 32 px at 2x); the hit circle (r 14) is unchanged.
+        this.sprite = scene.add.sprite(x, y, playerKey('idle', this.art, this.hero)).setScale(1).setDepth(20);
         this.slashAnimUntil = 0;
         this.hitAnimUntil = 0;
         this.w = SOV.PLAYER_W;
@@ -37,6 +41,10 @@ export class SovereignPlayer {
     }
 
     get x() { return this.sprite.x; }
+    /** Hit circle radius (unchanged by the 64 px art). */
+    get hitboxRadius() { return this.r; }
+    /** On-screen sprite size in world px (frame size x scale). */
+    get renderSize() { return this.sprite.frame.width * this.sprite.scaleX; }
     get y() { return this.sprite.y; }
     get dashing() { return !!this.dash; }
     get parrying() { return this.pNow < this.parryUntil; }
@@ -92,7 +100,7 @@ export class SovereignPlayer {
         if (this.parryLanded) return;
         this.parryLanded = true;
         this.critReadyUntil = this.pNow + SOV.PARRY_CRIT_WINDOW_MS;
-        this.scene.juice.addEnergy(SOV.PARRY_ENERGY);
+        this.scene.juice.addEnergy(SOV.PARRY_ENERGY * this.stats.slowMoGainMult);
         this.scene.juice.hitstop(SOV.HITSTOP_PARRY, 'parry');
         this.scene.audioSys.parry();
         this.scene.stats.parries++;
@@ -197,7 +205,7 @@ export class SovereignPlayer {
                     : this.parrying ? 'parry'
                         : this.pNow < this.slashAnimUntil ? 'slash'
                             : Math.hypot(this.vx, this.vy) > 40 ? 'run' : 'idle';
-        const key = animKey(playerKey(a, this.art));
+        const key = animKey(playerKey(a, this.art, this.hero));
         const anims = this.sprite.anims;
         if (anims.currentAnim && anims.currentAnim.key === key) return;
         if (this.scene.anims.exists(key)) this.sprite.play(key);

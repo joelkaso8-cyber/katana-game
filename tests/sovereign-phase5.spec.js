@@ -146,13 +146,14 @@ test('HUD clarity: no two HUD elements overlap, boss bar and curse timer include
                 out.push({ k, x: b.x, y: b.y, w: b.width, h: b.height });
             }
             out.push({ k: 'hpbar', x: 16, y: 16, w: 260, h: 16 }, { k: 'slowbar', x: 16, y: 38, w: 260, h: 10 },
-                { k: 'dash', x: 16, y: 54, w: 60, h: 16 }, { k: 'bossbar', x: 360, y: 80, w: 560, h: 18 });
+                { k: 'dash', x: 16, y: 54, w: 60, h: 16 }, { k: 'bossbar', x: 360, y: 80, w: 560, h: 18 },
+                { k: 'ability', x: 288, y: 16, w: 36, h: 36 });
             if (hud.touch) for (const b of hud.touch.buttons) out.push({ k: `btn-${b.id}`, x: b.x - b.r, y: b.y - b.r, w: b.r * 2, h: b.r * 2 });
             return out;
         });
         const hit = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
         const overlaps = [];
-        for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) if (hit(boxes[i], boxes[j]) && `${boxes[i].k}/${boxes[j].k}` !== 'hp/hpbar') overlaps.push(`${boxes[i].k}/${boxes[j].k}`);
+        for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) if (hit(boxes[i], boxes[j]) && !['hp/hpbar', 'abil/ability'].includes(`${boxes[i].k}/${boxes[j].k}`)) overlaps.push(`${boxes[i].k}/${boxes[j].k}`);
         expect(overlaps, url).toEqual([]);
         for (const b of boxes) {
             expect(b.x, b.k).toBeGreaterThanOrEqual(0);

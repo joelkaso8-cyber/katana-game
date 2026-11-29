@@ -60,17 +60,22 @@ test('pixel art: player, enemy, boss and all 4 background textures exist', async
     expect(missing).toEqual([]);
 });
 
-test('pixel art: every animation key in Animations.js is registered', async ({ page }) => {
+test('pixel art: every animation key in Animations.js is registered once its sheet exists', async ({ page }) => {
     await bootSovereign(page, 'feeltest');
     const r = await page.evaluate(async () => {
-        const { ANIMATION_KEYS } = await import('/src/anim/Animations.js');
+        const { ANIMATION_KEYS, registerAnimations } = await import('/src/anim/Animations.js');
+        const { PixelArtFactory, PLAYER_STYLES, HERO_IDS } = await import('/src/systems/PixelArtFactory.js');
+        // Boot draws KAIRO; other heroes are drawn when a run picks them. Draw them all here.
+        PixelArtFactory.use(window.__NEON.textures);
+        for (const h of HERO_IDS) for (const s of PLAYER_STYLES) PixelArtFactory.generatePlayer(s, h);
+        registerAnimations(window.__NEON.anims);
         return { n: ANIMATION_KEYS.length, missing: ANIMATION_KEYS.filter((k) => !window.__NEON.anims.exists(k)) };
     });
-    expect(r.n).toBe(33); // 3 styles x 7 player anims + 12 enemy / boss anims
+    expect(r.n).toBe(124); // 4 heroes x 4 weapons x 7 player anims + 12 enemy / boss anims
     expect(r.missing).toEqual([]);
 });
 
-test('pixel art: all three player styles generate without error', async ({ page }) => {
+test('pixel art: all four player weapon styles generate without error', async ({ page }) => {
     await bootSovereign(page, 'feeltest');
     const r = await page.evaluate(async () => {
         const { PixelArtFactory, PLAYER_STYLES } = await import('/src/systems/PixelArtFactory.js');
@@ -83,7 +88,7 @@ test('pixel art: all three player styles generate without error', async ({ page 
         }
         return out;
     });
-    expect(r).toEqual({ katana: 7, twin: 7, odachi: 7 });
+    expect(r).toEqual({ katana: 7, twin: 7, odachi: 7, spear: 7 });
 });
 
 test('pixel art: ~2 s of gameplay holds actualFps >= 50', async ({ page }) => {

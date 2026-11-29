@@ -29,6 +29,15 @@ export class CombatSystem {
 
     get player() { return this.scene.player; }
 
+    /** Hero passive (KAIRO): crit damage x critDmgMult while the combo rank is at or above rankGate. */
+    rankCritMult() {
+        const rc = this.player.stats.rankCrit;
+        if (!rc) return 1;
+        const r = this.scene.combo.rank();
+        const ranks = SOV.COMBO_RANKS.map((x) => x.rank);
+        return r && ranks.indexOf(r.rank) >= ranks.indexOf(rc.rankGate) ? rc.critDmgMult : 1;
+    }
+
     /** Applies one hit. Returns { damage, crit, killed }. */
     damageEnemy(e, base, source, dirX = 0, dirY = 0) {
         if (!e.alive) return { damage: 0, crit: false, killed: false };
@@ -36,7 +45,7 @@ export class CombatSystem {
         const st = p.stats;
         const ctx = {
             enemy: e, source, base, damage: base * st.damageMult,
-            critChance: st.critChance, critMult: st.critMult, crit: false,
+            critChance: st.critChance, critMult: st.critMult * this.rankCritMult(), crit: false,
             armorBreak: st.armorBreak, knockback: st.knockback, dirX, dirY,
         };
         if (source === 'slash' || source === 'dash') ctx.crit = p.takeRiposteCrit();
@@ -81,7 +90,7 @@ export class CombatSystem {
         const color = e.isBoss ? 0xffffff : (SOV.ENEMY_TYPES[e.type] || SOV.ENEMY_TYPES.rusher).color;
         s.splatter.splat(e.x, e.y, color, e.isBoss ? 4 : e.type === 'elite' ? 2 : 1, Math.hypot(dirX, dirY) ? Math.atan2(dirY, dirX) : null);
         s.fx.burst(e.x, e.y, color, e.isBoss ? 40 : 14, e.isBoss ? 520 : 340, 460);
-        s.juice.addEnergy(SOV.SLOWMO_KILL);
+        s.juice.addEnergy(SOV.SLOWMO_KILL * this.player.stats.slowMoGainMult);
         s.combo.addKill(s.simNow);
         s.stats.kills++;
         if (e.type === 'elite') s.stats.elitesKilled++;

@@ -27,6 +27,7 @@ import { ShrineSystem } from '../systems/ShrineSystem.js';
 import { RainSystem } from '../systems/RainSystem.js';
 import { PerfGuard } from '../systems/PerfGuard.js';
 import { ArenaRenderer } from '../systems/ArenaRenderer.js';
+import { SovereignAbilitySystem } from '../systems/SovereignAbilitySystem.js';
 
 export class SovereignGameScene extends Phaser.Scene {
     constructor() {
@@ -35,6 +36,7 @@ export class SovereignGameScene extends Phaser.Scene {
 
     init(data) {
         this.mode = (data && data.mode) || 'run';
+        this.requestedLoadout = (data && data.loadout) || null; // what the menu's PLAY asked for
     }
 
     get state() { return this.fsm.state; }
@@ -70,6 +72,12 @@ export class SovereignGameScene extends Phaser.Scene {
         this.playerStats = new PlayerStats();
         if (this.meta) this.playerStats.applyMeta(this.meta.data);
         this.player = new SovereignPlayer(this, SOV.WORLD_W / 2, SOV.WORLD_H / 2, this.playerStats);
+        // Loadout (hero / weapon / ability) comes from MetaSave via PlayerStats; PLAY's request must agree.
+        this.loadout = { hero: this.playerStats.hero, style: this.playerStats.style, ability: this.playerStats.ability };
+        const want = this.requestedLoadout;
+        this.loadoutMismatch = !!want && ['hero', 'style', 'ability'].some((k) => want[k] !== this.loadout[k]);
+        if (this.loadoutMismatch) console.warn('[SovGame] loadout does not match MetaSave', want, this.loadout);
+        this.abilities = new SovereignAbilitySystem(this, this.playerStats.ability);
         this.juice.drainMult = this.playerStats.slowDrainMult;
         this.splatter.density = this.playerStats.splatter;
         this.xp = new XpSystem(this, this.pools);
@@ -155,6 +163,7 @@ export class SovereignGameScene extends Phaser.Scene {
             return p.tryDash(m.x, m.y);
         }
         if (action === 'parry') return p.tryParry();
+        if (action === 'ability') return this.abilities.cast();
         return true;
     }
 
@@ -225,7 +234,8 @@ export class SovereignGameScene extends Phaser.Scene {
             this.simNow += simDt * 1000;
             const pScale = fsm.is(STATE.SLOWMO) ? SOV.SLOWMO_PLAYER : fsm.is(STATE.DEAD) ? 0 : 1;
             this.player.update(realDt, pScale, this.input_);
-            this.enemies.update(simDt, this.simNow, this.player);
+            this.enemies.update(simDt, this.simNow, this.abilities.target(this.player));
+            this.abilities.update(simDt);
             this.projectiles.update(simDt);
             this.combat.update();
             this.fx.update(simDt);

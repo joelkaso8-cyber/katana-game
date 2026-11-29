@@ -148,7 +148,7 @@ export const SOV = {
 
     // Meta
     UPGRADE_COSTS: [15, 30, 60, 110, 180],
-    STYLE_COSTS: { neon_katana: 0, twin_daggers: 75, heavy_odachi: 120 },
+    STYLE_COSTS: { neon_katana: 0, twin_daggers: 75, heavy_odachi: 120, rail_spear: 150 },
 
     FONT: '"Courier New", monospace',
     COLORS: {

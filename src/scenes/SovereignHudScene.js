@@ -1,7 +1,7 @@
 // 'SovHud': the HUD and every overlay of a Neon Sovereign run, unzoomed above 'SovGame'.
 // Minimal cyberpunk HUD: thin monospace text, white with neon accents, angled bars, a soft
 // screen vignette. Layout (1280 x 720, no overlaps):
-//   top-left    angled HP · SLOW · DASH diamonds · LV/XP text (x 16-300,  y 14-92)
+//   top-left    angled HP · SLOW · DASH diamonds · LV/XP text (x 16-300,  y 14-92), ability icon (x 288-324, y 14-54)
 //   top-centre  WAVE / enemies, boss name + HP/armor bar (x 360-920, y 12-100), curse timer y 112
 //   top-right   SCORE · CORES · combo rank             (x 980-1264, y 14-120)
 //   left column perk badges + names                     (x 16-260,  y 110-560)
@@ -19,6 +19,7 @@ const F = SOV.FONT;
 const HF = 'Consolas, "Lucida Console", "Courier New", monospace'; // thin HUD face
 const CYAN = 0x00f0ff;
 const MAGENTA = 0xff2a6d;
+const ABIL = { x: 306, y: 34, r: 18 }; // ability icon centre and sweep-ring radius
 const hex = (n) => `#${n.toString(16).padStart(6, '0')}`;
 
 export class SovereignHudScene extends Phaser.Scene {
@@ -43,8 +44,10 @@ export class SovereignHudScene extends Phaser.Scene {
             cores: txt(W - 16, 38, 12, '#ffc979', 1),
             rank: txt(W - 16, 58, 38, '#ffffff', 1),
             kpm: txt(W - 16, 104, 11, '#7a8496', 1),
+            abil: txt(ABIL.x, ABIL.y - 7, 12, '#ffffff', 0.5),
             perks: this.add.text(36, 112, '', { fontFamily: HF, fontSize: '11px', color: '#c8d0de', lineSpacing: 8 }),
         };
+        this.abilIcon = this.add.image(ABIL.x, ABIL.y, '__DEFAULT').setVisible(false);
         this.hint = this.add.text(W / 2, H - 10, 'WASD move  ·  SPACE / click slash  ·  SHIFT / right click Dash-Slash  ·  E parry  ·  Q slow-mo  ·  TAB reroll  ·  ESC pause  ·  R restart', {
             fontFamily: HF, fontSize: '11px', color: SOV.COLORS.dim,
         }).setOrigin(0.5, 1);
@@ -163,6 +166,7 @@ export class SovereignHudScene extends Phaser.Scene {
                 g.arc(cx, 62, 9, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p.dashReadyFraction()).strokePath();
             }
         }
+        this.drawAbility(game);
         const xp = game.xp;
         this.set('lv', xp ? `LV ${xp.level}  ${xp.xp}/${xpForLevel(xp.level)}  ·  REROLL ${xp.rerolls}` : '');
         // Wave: white title between two short neon rules
@@ -214,6 +218,29 @@ export class SovereignHudScene extends Phaser.Scene {
         }
         this.vignette.setVisible(game.fsm.is(STATE.SLOWMO));
         if (this.touch) this.touch.draw();
+    }
+
+    /** Ability icon: full colour + pulse when ready; dimmed with a depleting sweep ring and seconds on cooldown. */
+    drawAbility(game) {
+        const a = game.abilities;
+        const icon = this.abilIcon;
+        if (!a) { icon.setVisible(false); this.set('abil', ''); return; }
+        if (icon.texture.key !== a.def.icon) icon.setTexture(a.def.icon);
+        const g = this.g;
+        const left = a.remaining();
+        const ready = left <= 0;
+        const c = a.def.color;
+        icon.setVisible(true).setTint(ready ? c : 0x5a6070).setAlpha(ready ? 1 : 0.45);
+        g.fillStyle(0x0a0c14, 0.8).fillCircle(ABIL.x, ABIL.y, ABIL.r - 1);
+        if (ready) {
+            const pulse = 0.55 + 0.45 * Math.sin(performance.now() / 160);
+            g.lineStyle(2, c, pulse).strokeCircle(ABIL.x, ABIL.y, ABIL.r);
+        } else {
+            g.lineStyle(1, 0x3a4050, 1).strokeCircle(ABIL.x, ABIL.y, ABIL.r);
+            g.lineStyle(2, c, 0.9).beginPath();
+            g.arc(ABIL.x, ABIL.y, ABIL.r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (left / a.cooldownMs), false).strokePath();
+        }
+        this.set('abil', ready ? '' : `${Math.ceil(left / 1000)}`);
     }
 
     // ----- Overlays -----

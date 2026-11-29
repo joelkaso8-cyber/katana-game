@@ -123,5 +123,29 @@ export function generateSovereignTextures(scene) {
         g.lineStyle(2, 0xffffff, 0.9);
         g.strokeCircle(36, 36, 10);
     });
+    // Ability icons (white, tinted by the HUD): 'sov:ability/<id>', 32 x 32.
+    make(scene, 'sov:ability/phase_blink', 32, 32, (g) => {
+        g.lineStyle(3, 0xffffff, 1);
+        for (const x of [7, 15]) g.strokePoints([{ x, y: 8 }, { x: x + 8, y: 16 }, { x, y: 24 }], false);
+        g.fillStyle(0xffffff, 0.6).fillRect(3, 15, 4, 2);
+    });
+    make(scene, 'sov:ability/shadow_decoy', 32, 32, (g) => {
+        g.lineStyle(2, 0xffffff, 0.45).strokeCircle(12, 10, 4).strokeRect(8, 15, 8, 11);
+        g.lineStyle(2, 0xffffff, 1).strokeCircle(20, 10, 4).strokeRect(16, 15, 8, 11);
+    });
+    make(scene, 'sov:ability/emp_shockwave', 32, 32, (g) => {
+        g.lineStyle(2, 0xffffff, 0.5).strokeCircle(16, 16, 13);
+        g.lineStyle(2, 0xffffff, 0.8).strokeCircle(16, 16, 8);
+        g.fillStyle(0xffffff, 1).fillPoints([{ x: 18, y: 6 }, { x: 11, y: 17 }, { x: 16, y: 17 }, { x: 14, y: 26 }, { x: 21, y: 14 }, { x: 16, y: 14 }], true);
+    });
+    make(scene, 'sov:ability/gravity_well', 32, 32, (g) => {
+        for (let i = 0; i < 3; i++) {
+            g.lineStyle(2, 0xffffff, 0.4 + i * 0.3);
+            g.beginPath();
+            g.arc(16, 16, 13 - i * 4, i * 2, i * 2 + Math.PI * 1.4, false);
+            g.strokePath();
+        }
+        g.fillStyle(0xffffff, 1).fillCircle(16, 16, 2.5);
+    });
     make(scene, 'sov_scan', 4, 4, (g) => { g.fillStyle(0x000000, 0.45); g.fillRect(0, 0, 4, 2); });
 }
