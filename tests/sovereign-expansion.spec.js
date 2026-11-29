@@ -273,7 +273,9 @@ test('GRAVITY WELL: a 2.5 s singularity at the aim point pulls enemies in, then 
         const w = g.abilities.well;
         const life = w.until - g.simNow;
         const e = g.enemies.spawn('dummy', w.x, w.y + 200, 1, { hp: 10000 });
-        await new Promise((res) => setTimeout(res, 300));
+        // 300 ms of game (sim) time, not wall time: a hitch under parallel test load must not shorten the pull.
+        const s0 = g.simNow;
+        while (g.simNow - s0 < 300) await new Promise((res) => setTimeout(res, 16));
         const pulled = 200 - Math.hypot(e.x - w.x, e.y - w.y);
         w.until = g.simNow;
         await new Promise((res) => setTimeout(res, 80));

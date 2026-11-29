@@ -1,11 +1,90 @@
 // Endless waves. Non-boss wave N: quota 60 + 10N kills, a steady 15-30 enemies on screen
 // (13 + 2N, capped 30), and once 40% of the quota is down a horde burst tops the arena up
-// to 60-100 (60 + 4N, capped 100). Mix 60% rushers, 30% shooters, 10% Shielded Elites;
-// HP x(1 + 0.15N), speed x(1 + 0.05N) capped 1.6. Never more than 100 active.
-// Every 5th wave is a boss wave (BossDirector). Events: wave:start, wave:end.
+// to 60-100 (60 + 4N, capped 100). HP x(1 + 0.15N), speed x(1 + 0.05N) capped 1.6.
+// Never more than MAX_ACTIVE_ENEMIES pool slots (mini-bosses cost 3). Every 5th wave is a boss
+// wave (BossDirector). Events: wave:start, wave:end, wave:burst, wave:miniboss.
+//
+// Composition (getWaveComposition, seeded): who may spawn, the mini-boss and the full spawn plan
+// with its elite rolls, all from createRng(runSeed + wave * 7919), so the same seed always gives
+// the same wave.
+//   1-2   rusher / shooter (plus the original Shielded Elite at 10%)
+//   3     + swarm packs (4-6)
+//   4     + splitter mini-boss at 60% of the quota
+//   5     full boss (no mini-boss)
+//   6     + stalker, brute mini-boss
+//   7     + sniper, splitter mini-boss
+//   8+    full mix; mini-boss alternates brute (even) / splitter (odd); never on a boss wave
+// Elite modifiers: getEliteChance(wave) = wave < 5 ? 0 : min(0.30, 0.10 + (wave - 5) * 0.03).
+//
+// A wave resolves only when its quota is met AND its mini-boss and every clone it split into are
+// dead (tracked by handle + uid, so a recycled pool object never counts twice or stalls the wave).
+// Clean transition (lastTransition): no live enemies or pending spawns from the old wave, every
+// enemy pool slot released, no projectiles or ground hazards left.
 import { SOV } from '../data/sovereign.js';
+import { createRng, waveSeed, rngPick, rngInt } from './Rng.js';
+
+const ELITE_IDS = Object.keys(SOV.ELITES);
+
+// Spawn weights per pick (a swarm pick spawns a whole pack, so its weight is low).
+const WEIGHTS = [
+    [2, { rusher: 0.6, shooter: 0.3, elite: 0.1 }],
+    [4, { rusher: 0.52, shooter: 0.3, elite: 0.1, swarm: 0.06 }],
+    [6, { rusher: 0.42, shooter: 0.24, elite: 0.1, swarm: 0.07, stalker: 0.17 }],
+    [7, { rusher: 0.36, shooter: 0.2, elite: 0.1, swarm: 0.07, stalker: 0.14, sniper: 0.13 }],
+    [Infinity, { rusher: 0.3, shooter: 0.18, elite: 0.1, swarm: 0.08, stalker: 0.17, sniper: 0.17 }],
+];
+
+/** Spawn weights of wave N ({} on a boss wave). */
+export function waveWeights(n) {
+    if (isBossWave(n)) return {};
+    return { ...WEIGHTS.find(([max]) => n <= max)[1] };
+}
+
+export const isBossWave = (n) => n > 0 && n % SOV.BOSS_EVERY === 0;
+
+/** Mini-boss of wave N, or null (none before wave 4, none on wave 5, never on a boss wave). */
+export function miniBossFor(n) {
+    if (isBossWave(n)) return null;
+    if (n === 4) return 'splitter';
+    if (n >= 6) return n % 2 === 0 ? 'brute' : 'splitter';
+    return null;
+}
+
+/** Elite-modifier chance of wave N. */
+export const getEliteChance = (wave) => (wave < SOV.ELITE_START_WAVE ? 0
+    : Math.min(SOV.ELITE_CAP, SOV.ELITE_BASE_CHANCE + (wave - SOV.ELITE_START_WAVE) * SOV.ELITE_STEP));
 
 export class WaveDirector {
+    static getEliteChance(wave) { return getEliteChance(wave); }
+
+    /**
+     * Pure and seeded: { wave, seed, isBossWave, enemies, weights, miniBoss, midWaveProgress, quota,
+     * eliteChance, plan }. plan is the spawn order: [{ type, count, elites: [mod | null per member] }].
+     */
+    static getWaveComposition(wave, { seed = 0 } = {}) {
+        const boss = isBossWave(wave);
+        const weights = waveWeights(wave);
+        const quota = 60 + wave * 10;
+        const s = waveSeed(seed, wave);
+        const rng = createRng(s);
+        const eliteChance = getEliteChance(wave);
+        const plan = [];
+        for (let n = 0; !boss && n < quota;) {
+            const type = rngPick(rng, weights);
+            const def = SOV.ENEMIES[type];
+            const count = def && def.packMin ? rngInt(rng, def.packMin, def.packMax) : 1;
+            const elites = [];
+            for (let i = 0; i < count; i++) elites.push(rng() < eliteChance ? ELITE_IDS[Math.floor(rng() * ELITE_IDS.length)] : null);
+            plan.push({ type, count, elites });
+            n += count;
+        }
+        const miniBoss = miniBossFor(wave);
+        return {
+            wave, seed: s, isBossWave: boss, enemies: Object.keys(weights), weights, miniBoss,
+            midWaveProgress: miniBoss ? SOV.MINIBOSS_PROGRESS : null, quota, eliteChance, plan,
+        };
+    }
+
     constructor(scene, startWave = 1) {
         this.scene = scene;
         this.wave = startWave - 1;
@@ -16,23 +95,51 @@ export class WaveDirector {
         this.killed = 0;
         this.burstDone = false;
         this.spawnCd = 0;
+        this.runSeed = (scene.runSeed || 0) >>> 0;
+        this.seedStreams(startWave);
+        this.comp = null;
+        this.planIdx = 0;
+        this.mini = null;         // { type, at, spawned, handles: Map(enemy -> uid) }
+        this.lastTransition = null;
         scene.events.on('enemy:killed', this.onKill, this);
         scene.events.once('shutdown', () => scene.events.off('enemy:killed', this.onKill, this));
     }
 
-    get isBossWave() { return this.wave > 0 && this.wave % SOV.BOSS_EVERY === 0; }
+    get isBossWave() { return isBossWave(this.wave); }
     target() { return Math.min(30, 13 + this.wave * 2); }
     burstSize() { return Math.min(100, 60 + this.wave * 4); }
+
+    /** Wave-local streams: picks beyond the plan, and spawn points (kept apart from composition). */
+    seedStreams(wave) {
+        const s = waveSeed(this.runSeed, wave);
+        this.rng = createRng(s ^ 0x2545f491);
+        this.posRng = createRng(s ^ 0x9e3779b9);
+    }
 
     statusText() {
         if (this.phase === 'break') return 'GET READY';
         if (this.isBossWave) return 'BOSS WAVE';
-        return `${this.killed}/${this.quota} KILLS  ·  ${this.scene.enemies.count} ACTIVE`;
+        const mini = this.mini && this.mini.handles.size ? '  ·  MINI-BOSS' : '';
+        return `${this.killed}/${this.quota} KILLS  ·  ${this.scene.enemies.count} ACTIVE${mini}`;
     }
 
-    onKill({ type }) {
+    onKill({ enemy, type }) {
         if (this.phase === 'fight' && type !== 'dummy') this.killed++;
+        const m = this.mini;
+        if (!m || !m.handles.has(enemy)) return;
+        m.handles.delete(enemy);
+        // A splitter's clones exist by now (EnemySystem.onKilled runs before the event).
+        for (const c of enemy.clones || []) if (c.alive && c.parentUid === enemy.uid) m.handles.set(c, c.uid);
     }
+
+    /** Drops handles whose enemy is gone or whose pool object was reused. */
+    pruneMini() {
+        const m = this.mini;
+        if (!m) return;
+        for (const [e, uid] of m.handles) if (!e.alive || e.uid !== uid) m.handles.delete(e);
+    }
+
+    get miniPending() { return !!this.mini && (!this.mini.spawned || this.mini.handles.size > 0); }
 
     startWave() {
         this.wave++;
@@ -40,39 +147,97 @@ export class WaveDirector {
         this.killed = 0;
         this.spawned = 0;
         this.burstDone = false;
-        this.quota = 60 + this.wave * 10;
+        this.comp = WaveDirector.getWaveComposition(this.wave, { seed: this.runSeed });
+        this.planIdx = 0;
+        this.seedStreams(this.wave);
+        this.quota = this.comp.quota;
+        this.mini = this.comp.miniBoss ? { type: this.comp.miniBoss, at: this.comp.midWaveProgress, spawned: false, handles: new Map() } : null;
         const s = this.scene;
         s.stats.waveReached = this.wave;
         s.events.emit('wave:start', this.wave);
         if (this.isBossWave) s.bosses.begin(this.wave);
     }
 
+    /** Ends the wave with a clean slate (see the leak definition above) and records it. */
     endWave() {
+        const s = this.scene;
+        const cancelled = this.mini && !this.mini.spawned ? 1 : 0;
+        for (const e of [...s.enemies.list]) s.combat.kill(e, 'waveClear');
+        s.projectiles.clear();
+        s.enemies.clearHazards();
+        this.mini = null;
+        const t = {
+            wave: this.wave, liveEnemies: s.enemies.count, slots: s.enemies.slots,
+            poolActive: s.pools.count ? s.pools.count('enemies') : 0, pendingSpawns: 0, cancelledSpawns: cancelled,
+            projectiles: s.projectiles.list.length, hazards: s.enemies.hazards.length,
+        };
+        t.clean = !t.liveEnemies && !t.slots && !t.poolActive && !t.projectiles && !t.hazards;
+        this.lastTransition = t;
         this.phase = 'break';
         this.breakLeft = SOV.WAVE_BREAK_MS;
-        this.scene.events.emit('wave:end', this.wave);
+        s.events.emit('wave:end', this.wave);
     }
 
-    spawnOne(type) {
-        const s = this.scene;
-        const p = s.player;
+    /** A spawn point 620-840 px from the player inside the arena, or null. */
+    spawnPoint() {
+        const p = this.scene.player;
         for (let tries = 0; tries < 6; tries++) {
-            const a = Math.random() * Math.PI * 2;
-            const d = 620 + Math.random() * 220;
+            const a = this.posRng() * Math.PI * 2;
+            const d = 620 + this.posRng() * 220;
             const x = p.x + Math.cos(a) * d;
             const y = p.y + Math.sin(a) * d;
             if (x < 40 || y < 40 || x > SOV.WORLD_W - 40 || y > SOV.WORLD_H - 40) continue;
-            const e = s.enemies.spawn(type, x, y, this.wave);
-            if (e) this.spawned++;
-            return e;
+            return { x, y };
         }
         return null;
     }
 
+    /** Free room under MAX_ACTIVE_ENEMIES, in pool slots. */
+    room() { return SOV.MAX_ACTIVE_ENEMIES - this.scene.enemies.slots; }
+
+    /** Spawns one enemy of `type` (legacy helper; the plan path is nextSpawn). */
+    spawnOne(type, elite = null) {
+        const pt = this.spawnPoint();
+        if (!pt || this.room() < 1) return null;
+        const e = this.scene.enemies.spawn(type, pt.x, pt.y, this.wave, elite ? { elite } : {});
+        if (e) this.spawned++;
+        return e;
+    }
+
+    /** Weighted pick for the current wave (seeded wave stream). */
     pickType() {
-        const r = Math.random();
-        const T = SOV.ENEMY_TYPES;
-        return r < T.rusher.mix ? 'rusher' : r < T.rusher.mix + T.shooter.mix ? 'shooter' : 'elite';
+        return rngPick(this.rng, waveWeights(this.wave));
+    }
+
+    /** Spawns the next plan entry (a single or a pack). Returns how many enemies appeared. */
+    nextSpawn() {
+        const entry = (this.comp && this.comp.plan[this.planIdx]) || { type: this.pickType(), count: 1, elites: [null] };
+        let n = 0;
+        if (entry.count > 1) {
+            const pt = this.spawnPoint();
+            if (!pt || this.room() < entry.count) return 0;
+            n = this.scene.enemies.spawnPack(entry.type, pt.x, pt.y, this.wave, entry.count, entry.elites).length;
+            this.spawned += n;
+        } else if (this.spawnOne(entry.type, entry.elites[0])) n = 1;
+        if (n > 0) this.planIdx++;
+        return n;
+    }
+
+    /** The wave's mini-boss joins once its progress mark is passed and 3 slots are free. */
+    spawnMini() {
+        const m = this.mini;
+        const cost = SOV.ENEMIES[m.type].poolCost;
+        if (this.room() < cost) return;
+        const pt = this.spawnPoint();
+        if (!pt) return;
+        const e = this.scene.enemies.spawn(m.type, pt.x, pt.y, this.wave);
+        if (!e) return;
+        m.spawned = true;
+        m.handles.set(e, e.uid);
+        const s = this.scene;
+        s.events.emit('wave:miniboss', { type: m.type, wave: this.wave, enemy: e });
+        const hud = s.scene && s.scene.get ? s.scene.get('SovHud') : null;
+        if (hud && hud.toast) hud.toast(`MINI-BOSS  ·  ${m.type.toUpperCase()} INBOUND`, 0xff3355);
     }
 
     /** dt: sim seconds. */
@@ -87,22 +252,26 @@ export class WaveDirector {
             if (s.bosses.done) this.endWave();
             return;
         }
-        const active = s.enemies.count;
-        const left = this.quota - this.spawned;
+        this.pruneMini();
+        if (this.mini && !this.mini.spawned && this.killed >= this.quota * this.mini.at) this.spawnMini();
+        const active = s.enemies.slots;
         if (!this.burstDone && this.killed >= this.quota * 0.4) {
             this.burstDone = true;
-            const n = Math.min(left, this.burstSize() - active, SOV.MAX_ACTIVE_ENEMIES - active);
-            for (let i = 0; i < n; i++) this.spawnOne(this.pickType());
+            const want = Math.min(this.quota - this.spawned, this.burstSize() - active, SOV.MAX_ACTIVE_ENEMIES - active);
+            let n = 0;
+            while (n < want) {
+                const got = this.nextSpawn();
+                if (!got) break;
+                n += got;
+            }
             s.events.emit('wave:burst', n);
         }
         this.spawnCd -= dt;
-        if (this.spawnCd <= 0 && active < this.target() && this.spawned < this.quota) {
+        if (this.spawnCd <= 0 && s.enemies.slots < this.target() && this.spawned < this.quota) {
             this.spawnCd = 0.25;
-            for (let i = 0; i < 3 && s.enemies.count < this.target() && this.spawned < this.quota; i++) this.spawnOne(this.pickType());
+            for (let i = 0; i < 3 && s.enemies.slots < this.target() && this.spawned < this.quota; i++) if (!this.nextSpawn()) break;
         }
-        if (this.killed >= this.quota || (this.spawned >= this.quota && active === 0)) {
-            for (const e of [...s.enemies.list]) s.combat.kill(e, 'waveClear');
-            this.endWave();
-        }
+        if (this.miniPending) return;
+        if (this.killed >= this.quota || (this.spawned >= this.quota && s.enemies.count === 0)) this.endWave();
     }
 }

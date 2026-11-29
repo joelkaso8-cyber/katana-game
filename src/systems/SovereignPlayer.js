@@ -23,6 +23,8 @@ export class SovereignPlayer {
         this.r = SOV.PLAYER_RADIUS;
         this.vx = 0;
         this.vy = 0;
+        this.kbx = 0;                // knockback velocity (brute slam), decays like the enemies'
+        this.kby = 0;
         this.hp = stats.maxHp;
         this.aim = 0;
         this.pNow = 0;
@@ -137,6 +139,12 @@ export class SovereignPlayer {
         return true;
     }
 
+    /** Knockback along (ux, uy) (unit vector) with `force` px/s (brute slam: 220). */
+    knock(ux, uy, force) {
+        this.kbx += ux * force;
+        this.kby += uy * force;
+    }
+
     heal(amount) {
         this.hp = Math.min(this.stats.maxHp, this.hp + amount);
     }
@@ -193,10 +201,13 @@ export class SovereignPlayer {
             const rate = (move.x || move.y ? SOV.ACCEL : SOV.DECEL) * dt;
             const len = Math.hypot(ax, ay);
             if (len <= rate) { this.vx += ax; this.vy += ay; } else { this.vx += (ax / len) * rate; this.vy += (ay / len) * rate; }
-            s.x += this.vx * dt;
-            s.y += this.vy * dt;
+            s.x += (this.vx + this.kbx) * dt;
+            s.y += (this.vy + this.kby) * dt;
             this.clamp();
         }
+        const kd = Math.pow(0.002, dt);
+        this.kbx *= kd;
+        this.kby *= kd;
         s.setFlipX(Math.cos(this.aim) < 0);
         this.animate();
         const blink = this.pNow < this.invulnUntil && !this.dash && Math.floor(this.pNow / 60) % 2;

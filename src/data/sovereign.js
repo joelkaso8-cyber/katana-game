@@ -110,6 +110,51 @@ export const SOV = {
         elite:   { hpMult: 2.5, speed: 85,  radius: 22, color: 0xffc94d, mix: 0.1, shield: 50 },
         dummy:   { hpMult: 1.0, speed: 0,   radius: 15, color: 0x8899aa, mix: 0 },
     },
+    // Phase 2 archetypes (authoritative numbers). speedMult is x rusher speed (150). hp is the
+    // base before wave scaling (waveHpMult). score / cores are per kill (x1.5 for elites).
+    // Mini-bosses (miniBoss) take poolCost 3 enemy slots, never share a wave with a full boss,
+    // and take 1 s EMP stuns (bosses are immune).
+    ENEMIES: {
+        stalker: {
+            hp: 60, speedMult: 1.30, damage: 8, radius: 12, color: 0x2bffb0, poolCost: 1,
+            telegraphMs: 500, invulnTailMs: 150, blinkDist: 140, attackMs: 200, recoveryMs: 200, cooldownMs: 2500,
+            score: 50, cores: 3,
+        },
+        sniper: {
+            hp: 45, speedMult: 0.60, damage: 22, pierce: 1, radius: 12, color: 0xffe14a, poolCost: 1,
+            rangeMin: 400, rangeMax: 600, chargeMs: 800, sightlineMinMs: 400, recoveryMs: 1200, strafeMs: 1600, railSpeed: 1100,
+            score: 80, cores: 5,
+        },
+        swarm: {
+            hp: 15, speedMult: 1.60, damage: 6, radius: 8, color: 0xff7a3d, poolCost: 1,
+            packMin: 4, packMax: 6, telegraphMs: 250, lungeDist: 100, lungeMs: 110, recoveryMs: 150, cooldownMs: 700, triggerRange: 130,
+            score: 15, cores: 1,
+        },
+        brute: {
+            hp: 400, speedMult: 0.70, radius: 26, color: 0xff3355, miniBoss: true, poolCost: 3, kbMult: 0.25,
+            windupMs: 900, slamRadius: 280, slamExpandMs: 400, damage: 18, knockback: 220, shakeMs: 200, recoveryMs: 800, cooldownMs: 4000, triggerRange: 230,
+            score: 500, cores: 25,
+        },
+        splitter: {
+            hp: 300, speedMult: 1.10, damage: 12, radius: 22, color: 0x9900ff, miniBoss: true, poolCost: 3, kbMult: 0.25,
+            recoveryMs: 300,
+            clone: { count: 2, hp: 120, scale: 0.75, dmgMult: 0.5, immuneMs: 200 },
+            score: 400, cores: 20,
+        },
+    },
+    // Elite modifiers on normal enemies (never mini-bosses or bosses): rolled per spawn with the
+    // wave's seeded RNG at getEliteChance(wave) = wave < 5 ? 0 : min(0.30, 0.10 + (wave - 5) * 0.03).
+    ELITES: {
+        swift: { speedMult: 1.30, color: 0x00f0ff },
+        armored: { hpMult: 1.50, speedMult: 0.80, color: 0xffaa00 },
+        shielded: { shieldFrac: 0.30, regenMs: 5000, color: 0x66e0ff },
+    },
+    ELITE_REWARD_MULT: 1.5,
+    ELITE_START_WAVE: 5,
+    ELITE_BASE_CHANCE: 0.10,
+    ELITE_STEP: 0.03,
+    ELITE_CAP: 0.30,
+    MINIBOSS_PROGRESS: 0.6,     // mini-boss joins once 60% of the wave quota is killed
     SHIELD_BLOCK: 0.5,          // shield armor blocks 50% damage until broken
     WAVE_HP_STEP: 0.15,         // HP mult = 1 + N * 0.15
     WAVE_SPEED_STEP: 0.05,      // speed mult = 1 + N * 0.05, capped
@@ -132,7 +177,7 @@ export const SOV = {
 
     // XP
     XP_MAGNET: 120,
-    XP_DROP: { normal: 1, elite: 3, boss: 15 },
+    XP_DROP: { normal: 1, elite: 3, miniBoss: 8, boss: 15 },
     CHIME_WINDOW_MS: 400,
     CHIME_MAX_SEMITONES: 12,
     START_REROLLS: 1,
@@ -171,6 +216,13 @@ export const SOV = {
     },
 };
 
+/** Definition of any enemy type: Phase 2 archetypes (ENEMIES) or the originals (ENEMY_TYPES). */
+export const enemyDef = (type) => SOV.ENEMIES[type] || SOV.ENEMY_TYPES[type] || SOV.ENEMY_TYPES.rusher;
+/** Move speed (px/s, before wave scaling) of a type: ENEMIES use speedMult x rusher speed. */
+export const enemyBaseSpeed = (type) => {
+    const d = SOV.ENEMIES[type];
+    return d ? d.speedMult * SOV.ENEMY_TYPES.rusher.speed : (SOV.ENEMY_TYPES[type] || SOV.ENEMY_TYPES.rusher).speed;
+};
 /** Wave N enemy HP multiplier. */
 export const waveHpMult = (n) => 1 + n * SOV.WAVE_HP_STEP;
 /** Wave N enemy speed multiplier (capped). */
@@ -188,8 +240,8 @@ export function bossStatsFor(n) {
         armor: SOV.BOSS_ARMOR * (1 + i * SOV.BOSS_ARMOR_STEP),
     };
 }
-/** Run score from the run stats. */
+/** Run score from the run stats (bonusScore: Phase 2 archetypes and elites above the flat kill score). */
 export function runScore(s) {
     return (s.kills * SOV.SCORE.kill) + (s.elitesKilled * SOV.SCORE.elite) + (s.bossesKilled * SOV.SCORE.boss)
-        + (s.waveReached * SOV.SCORE.wave) + (s.maxComboKills * SOV.SCORE.combo);
+        + (s.waveReached * SOV.SCORE.wave) + (s.maxComboKills * SOV.SCORE.combo) + (s.bonusScore || 0);
 }

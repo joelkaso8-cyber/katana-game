@@ -41,11 +41,11 @@ export class PerkSystem {
     roll(n, highTier = false) {
         const out = [];
         if (highTier) for (const m of this.availableMythics()) if (out.length < n) out.push({ kind: 'mythic', mythic: m });
-        const bag = PERKS.filter((p) => (highTier ? p.tier === 3 : p.tier <= 2 || Math.random() < 0.25));
+        const bag = PERKS.filter((p) => (highTier ? p.tier === 3 : p.tier <= 2 || this.scene.rng() < 0.25));
         while (out.length < n && bag.length) {
             // Tier 1-2 weighting: tier 1 twice as likely as tier 2 in normal drafts.
             const weights = bag.map((p) => (highTier ? 1 : p.tier === 1 ? 2 : 1));
-            let r = Math.random() * weights.reduce((a, b) => a + b, 0);
+            let r = this.scene.rng() * weights.reduce((a, b) => a + b, 0);
             let i = 0;
             while ((r -= weights[i]) > 0) i++;
             out.push({ kind: 'perk', perk: bag.splice(i, 1)[0] });
@@ -163,7 +163,7 @@ export class PerkSystem {
         const reserve = this.count('chrono_reserve');
         if (reserve) s.juice.addEnergy(0.05 * reserve);
         const stat = this.count('volt_static');
-        if (stat && source !== 'static' && Math.random() < 0.2 * stat) this.blast(x, y, 130, 25, 0xfff04d, 'static');
+        if (stat && source !== 'static' && this.scene.rng() < 0.2 * stat) this.blast(x, y, 130, 25, 0xfff04d, 'static');
         const nova = this.count('crimson_nova');
         if (nova && (type === 'elite' || isBoss)) {
             s.player.heal(10 * nova);
@@ -191,7 +191,7 @@ export class PerkSystem {
         const bolts = this.count('void_bolts');
         for (let i = 0; i < bolts * 2; i++) {
             const t = this.enemiesNear(d.x1, d.y1, 500).sort((a, b) => ((a.x - d.x1) ** 2 + (a.y - d.y1) ** 2) - ((b.x - d.x1) ** 2 + (b.y - d.y1) ** 2))[i];
-            const ang = t ? Math.atan2(t.y - d.y1, t.x - d.x1) : Math.random() * Math.PI * 2;
+            const ang = t ? Math.atan2(t.y - d.y1, t.x - d.x1) : this.scene.rng() * Math.PI * 2;
             s.projectiles.fire(d.x1, d.y1, Math.cos(ang) * 600, Math.sin(ang) * 600, { owner: 'player', damage: 15 });
         }
         if (this.mythics.has('phantom_army')) this.phantoms.push({ at: s.simNow + 300, d });

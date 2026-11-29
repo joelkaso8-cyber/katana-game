@@ -3,8 +3,11 @@
 //   shield / boss armor blocks 50% until broken (armor takes damage x armorBreak)
 //   contact 10 · enemy orb 12 · Parry Riposte: reflect orbs 2x, stun melee 0.8 s
 // Hooks for perks: 'combat:prehit' (mutable ctx before damage), 'combat:hit' (after),
-// 'enemy:killed' ({ enemy, source, x, y }).
-import { SOV } from '../data/sovereign.js';
+// 'enemy:killed' ({ enemy, source, x, y, type, isBoss, isMiniBoss, score, cores, loud }).
+// Phase 2: immune enemies (stalker shimmer tail, fresh splitter clones) take no damage; melee
+// archetypes hit for their own contact damage; a numeric `pierce` lets a reflected rail pass
+// through that many extra enemies; kills pay per-type score / cores (x1.5 for elites).
+import { SOV, enemyDef } from '../data/sovereign.js';
 
 const ARC_HALF = (SOV.SLASH_ARC_DEG / 2) * (Math.PI / 180);
 
@@ -38,9 +41,12 @@ export class CombatSystem {
         return r && ranks.indexOf(r.rank) >= ranks.indexOf(rc.rankGate) ? rc.critDmgMult : 1;
     }
 
-    /** Applies one hit. Returns { damage, crit, killed }. */
+    /** Applies one hit. Returns { damage, crit, killed } (damage 0 while the enemy is immune). */
     damageEnemy(e, base, source, dirX = 0, dirY = 0) {
         if (!e.alive) return { damage: 0, crit: false, killed: false };
+        const now = this.scene.simNow;
+        if (now >= (e.immuneFrom || 0) && now < (e.immuneUntil || 0)) return { damage: 0, crit: false, killed: false, immune: true };
+        e.lastHitAt = now;
         const p = this.player;
         const st = p.stats;
         const ctx = {
@@ -50,7 +56,7 @@ export class CombatSystem {
         };
         if (source === 'slash' || source === 'dash') ctx.crit = p.takeRiposteCrit();
         this.scene.events.emit('combat:prehit', ctx);
-        if (!ctx.crit) ctx.crit = Math.random() < ctx.critChance;
+        if (!ctx.crit) ctx.crit = this.scene.rng() < ctx.critChance;
         let dmg = ctx.damage * (ctx.crit ? ctx.critMult : 1);
         if (e.shield > 0) {
             e.shield = Math.max(0, e.shield - dmg * ctx.armorBreak);
@@ -66,8 +72,9 @@ export class CombatSystem {
         e.flashUntil = this.scene.simNow + 60;
         const len = Math.hypot(dirX, dirY);
         if (len && !e.isBoss && e.type !== 'dummy') {
-            e.kbx += (dirX / len) * ctx.knockback;
-            e.kby += (dirY / len) * ctx.knockback;
+            const kb = ctx.knockback * (e.kbMult || 1);
+            e.kbx += (dirX / len) * kb;
+            e.kby += (dirY / len) * kb;
         }
         this.scene.fx.burst(e.x, e.y, ctx.crit ? SOV.COLORS.crit : SOV.COLORS.slash, ctx.crit ? 10 : 5, 300, 240);
         this.scene.juice.shake(dirX || 1, dirY, ctx.crit ? 9 : 5);
@@ -82,18 +89,34 @@ export class CombatSystem {
         return { damage: dmg, crit: ctx.crit, killed };
     }
 
+    /**
+     * Score above the flat kill score, and Cyber Cores, for a kill. Phase 2 archetypes pay their own
+     * score / cores, the Shielded Elite its 3 cores; elite modifiers x1.5. Clones pay a plain kill.
+     */
+    rewards(e) {
+        if (e.isBoss || e.type === 'dummy') return { score: 0, cores: 0 };
+        const def = SOV.ENEMIES[e.type];
+        const mult = e.eliteMod ? SOV.ELITE_REWARD_MULT : 1;
+        const score = e.isClone || !def ? SOV.SCORE.kill : def.score;
+        const cores = e.isClone ? 0 : def ? def.cores : e.type === 'elite' ? SOV.CORES.elite : 0;
+        return { score: Math.round(score * mult) - SOV.SCORE.kill, cores: Math.round(cores * mult) };
+    }
+
     kill(e, source, dirX = 0, dirY = 0) {
         if (!e.alive) return;
         e.alive = false;
         const s = this.scene;
         const now = performance.now();
-        const color = e.isBoss ? 0xffffff : (SOV.ENEMY_TYPES[e.type] || SOV.ENEMY_TYPES.rusher).color;
-        s.splatter.splat(e.x, e.y, color, e.isBoss ? 4 : e.type === 'elite' ? 2 : 1, Math.hypot(dirX, dirY) ? Math.atan2(dirY, dirX) : null);
+        const color = e.isBoss ? 0xffffff : enemyDef(e.type).color;
+        s.splatter.splat(e.x, e.y, color, e.isBoss ? 4 : e.isMiniBoss ? 3 : e.type === 'elite' ? 2 : 1, Math.hypot(dirX, dirY) ? Math.atan2(dirY, dirX) : null);
         s.fx.burst(e.x, e.y, color, e.isBoss ? 40 : 14, e.isBoss ? 520 : 340, 460);
         s.juice.addEnergy(SOV.SLOWMO_KILL * this.player.stats.slowMoGainMult);
         s.combo.addKill(s.simNow);
         s.stats.kills++;
         if (e.type === 'elite') s.stats.elitesKilled++;
+        if (e.isMiniBoss) s.stats.miniBossesKilled = (s.stats.miniBossesKilled || 0) + 1;
+        const pay = this.rewards(e);
+        s.stats.bonusScore = (s.stats.bonusScore || 0) + pay.score;
         if (this.player.dash) this.player.dash.kills++;
         s.audioSys.kill(this.killTimes.length + 1);
         // Multi-kill: 3+ kills inside 250 ms -> 50 ms hitstop (once per burst).
@@ -103,7 +126,11 @@ export class CombatSystem {
             this.lastMultiAt = now;
             s.juice.hitstop(SOV.HITSTOP_MULTIKILL, 'multikill');
         }
-        s.events.emit('enemy:killed', { enemy: e, source, x: e.x, y: e.y, type: e.type, isBoss: e.isBoss });
+        s.enemies.onKilled(e, source); // a splitter splits before anyone hears of the kill
+        s.events.emit('enemy:killed', {
+            enemy: e, source, x: e.x, y: e.y, type: e.type, isBoss: e.isBoss, isMiniBoss: e.isMiniBoss,
+            score: pay.score, cores: pay.cores, loud: e.isMiniBoss || e.type === 'elite',
+        });
         s.enemies.remove(e);
     }
 
@@ -161,8 +188,9 @@ export class CombatSystem {
                 e.kbx -= dx * 4;
                 e.kby -= dy * 4;
                 p.onParry();
-            } else if (s.simNow >= e.stunUntil) {
-                p.takeDamage(e.isBoss ? SOV.CONTACT_DAMAGE * 2 : SOV.CONTACT_DAMAGE, e.x, e.y);
+            } else if (s.simNow >= e.stunUntil && s.simNow >= (e.recoverUntil || 0)) {
+                const dmg = e.isBoss ? SOV.CONTACT_DAMAGE * 2 : e.contactDmg ?? SOV.CONTACT_DAMAGE;
+                if (p.takeDamage(dmg, e.x, e.y)) s.enemies.onContactHit(e);
             }
         }
         for (const o of s.projectiles.list) {
@@ -185,7 +213,10 @@ export class CombatSystem {
                     if ((e.x - o.x) ** 2 + (e.y - o.y) ** 2 > (e.r + o.r) ** 2) continue;
                     (o.hitSet ||= new Set()).add(e);
                     this.damageEnemy(e, o.damage * 2, 'projectile', o.vx, o.vy);
-                    if (!o.pierce) { s.projectiles.kill(o); break; }
+                    if (typeof o.pierce === 'number') {
+                        if (o.pierce > 0) o.pierce--;
+                        else { s.projectiles.kill(o); break; }
+                    } else if (!o.pierce) { s.projectiles.kill(o); break; }
                 }
             }
         }

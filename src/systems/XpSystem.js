@@ -20,14 +20,14 @@ export class XpSystem {
         scene.events.once('shutdown', () => scene.events.off('enemy:killed', this.onKill, this));
     }
 
-    onKill({ x, y, type, isBoss }) {
-        const n = isBoss ? SOV.XP_DROP.boss : type === 'elite' ? SOV.XP_DROP.elite : type === 'dummy' ? 0 : SOV.XP_DROP.normal;
+    onKill({ x, y, type, isBoss, isMiniBoss }) {
+        const n = isBoss ? SOV.XP_DROP.boss : isMiniBoss ? SOV.XP_DROP.miniBoss : type === 'elite' ? SOV.XP_DROP.elite : type === 'dummy' ? 0 : SOV.XP_DROP.normal;
         for (let i = 0; i < n; i++) this.drop(x, y, n > 1 ? 18 + n * 4 : 0);
     }
 
     drop(x, y, spread = 0) {
-        const a = Math.random() * Math.PI * 2;
-        const d = spread * Math.random();
+        const a = this.scene.rng() * Math.PI * 2;
+        const d = spread * this.scene.rng();
         const s = this.pools.get('shards', 'sov_shard', x + Math.cos(a) * d, y + Math.sin(a) * d);
         if (!s) return;
         s.pulled = false;

@@ -14,7 +14,7 @@ export class ProjectileSystem {
         if (!p) return null;
         Object.assign(p, {
             vx, vy, owner: o.owner || 'enemy', r: o.r || 7, life: o.life || 4000,
-            damage: o.damage ?? SOV.PROJECTILE_DAMAGE, hitSet: null,
+            damage: o.damage ?? SOV.PROJECTILE_DAMAGE, hitSet: null, pierce: o.pierce ?? false,
         });
         p.setTint(p.owner === 'enemy' ? (o.tint || SOV.COLORS.enemyShot) : SOV.COLORS.reflected)
             .setDepth(14).setScale(o.scale || 1).setBlendMode(1).setOrigin(0.9, 0.5).setRotation(Math.atan2(vy, vx));

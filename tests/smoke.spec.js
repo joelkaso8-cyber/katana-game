@@ -71,7 +71,7 @@ test('pixel art: every animation key in Animations.js is registered once its she
         registerAnimations(window.__NEON.anims);
         return { n: ANIMATION_KEYS.length, missing: ANIMATION_KEYS.filter((k) => !window.__NEON.anims.exists(k)) };
     });
-    expect(r.n).toBe(124); // 4 heroes x 4 weapons x 7 player anims + 12 enemy / boss anims
+    expect(r.n).toBe(134); // 4 heroes x 4 weapons x 7 player anims + 22 enemy / boss anims (10 from Phase 2)
     expect(r.missing).toEqual([]);
 });
 

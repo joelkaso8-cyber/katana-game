@@ -28,11 +28,11 @@ export function installDevTests(game) {
             const g = game.scene.getScene('SovGame');
             return g && game.scene.isActive('SovGame') && g.player ? g : null;
         },
-        /** Stops whatever runs and starts a fresh SovGame in `mode`. */
-        async start(mode = 'run') {
+        /** Stops whatever runs and starts a fresh SovGame in `mode` (opts.seed pins the run seed). */
+        async start(mode = 'run', opts = {}) {
             for (const s of game.scene.getScenes(true)) game.scene.stop(s.scene.key);
             await wait(30);
-            game.scene.start('SovBoot', { next: 'SovGame', data: { mode } });
+            game.scene.start('SovBoot', { next: 'SovGame', data: { mode, ...opts } });
             await until(() => sov.game() && sov.game().mode === mode && sov.game().simNow > 0);
             return !!sov.game();
         },

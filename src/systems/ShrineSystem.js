@@ -22,7 +22,7 @@ export class ShrineSystem {
         this.scene = scene;
         this.shrine = null;
         this.curse = null;          // { id, name, left, ... }
-        this.rng = Math.random;
+        this.rng = scene.rng;     // seeded run RNG (tests may swap it)
         this.spawned = 0;
         const ev = scene.events;
         ev.on('wave:end', this.onWaveEnd, this);
@@ -51,7 +51,7 @@ export class ShrineSystem {
     spawn() {
         const s = this.scene;
         const p = s.player;
-        const a = Math.random() * Math.PI * 2;
+        const a = this.rng() * Math.PI * 2;
         const x = Math.max(120, Math.min(SOV.WORLD_W - 120, p.x + Math.cos(a) * 260));
         const y = Math.max(120, Math.min(SOV.WORLD_H - 120, p.y + Math.sin(a) * 260));
         this.shrine = s.add.image(x, y, 'sov_shrine').setDepth(6);

@@ -162,6 +162,14 @@ export class ArenaRenderer {
         for (const e of s.enemies.list) {
             if (!e.alive || !e.visible) continue;
             foot(e, e.r);
+            if (e.type === 'sniper' && e.ai === 'charge') {
+                // Rail sightline: visible the whole 800 ms charge, locked (and brighter) for the last 400.
+                const D = SOV.ENEMIES.sniper;
+                const left = e.aiUntil - now;
+                const locked = left <= D.sightlineMinMs;
+                ln.lineStyle(locked ? 2 : 1, left < 150 ? 0xffffff : D.color, locked ? 0.9 : 0.35 + 0.3 * (1 - left / D.chargeMs));
+                ln.lineBetween(e.x, e.y, e.x + e.dirX * 900, e.y + e.dirY * 900);
+            }
             if (e.type === 'shooter' && now < e.telegraphUntil && p) {
                 const t = 1 - (e.telegraphUntil - now) / def.telegraphMs;
                 const dx = p.x - e.x;

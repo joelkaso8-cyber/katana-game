@@ -28,6 +28,7 @@ import { RainSystem } from '../systems/RainSystem.js';
 import { PerfGuard } from '../systems/PerfGuard.js';
 import { ArenaRenderer } from '../systems/ArenaRenderer.js';
 import { SovereignAbilitySystem } from '../systems/SovereignAbilitySystem.js';
+import { createRng, randomSeed } from '../systems/Rng.js';
 
 export class SovereignGameScene extends Phaser.Scene {
     constructor() {
@@ -37,15 +38,19 @@ export class SovereignGameScene extends Phaser.Scene {
     init(data) {
         this.mode = (data && data.mode) || 'run';
         this.requestedLoadout = (data && data.loadout) || null; // what the menu's PLAY asked for
+        this.requestedSeed = data && Number.isFinite(data.seed) ? data.seed : null; // tests pin a run seed
     }
 
     get state() { return this.fsm.state; }
 
     create() {
         this.simNow = 0;
+        // Every gameplay roll of the run flows from this seed (Rng.js); waves derive their own.
+        this.runSeed = (this.requestedSeed ?? randomSeed()) >>> 0;
+        this.rng = createRng(this.runSeed);
         this.stats = {
-            kills: 0, elitesKilled: 0, bossesKilled: 0, waveReached: 0, maxComboKills: 0,
-            hits: 0, crits: 0, dashHits: 0, parries: 0, cores: 0, level: 1, startedAt: Date.now(),
+            kills: 0, elitesKilled: 0, bossesKilled: 0, miniBossesKilled: 0, waveReached: 0, maxComboKills: 0,
+            hits: 0, crits: 0, dashHits: 0, parries: 0, cores: 0, bonusScore: 0, level: 1, startedAt: Date.now(),
         };
         this.physics.world.setBounds(0, 0, SOV.WORLD_W, SOV.WORLD_H);
         this.cameras.main.setBackgroundColor(SOV.COLORS.bg).setBounds(0, 0, SOV.WORLD_W, SOV.WORLD_H);
@@ -99,7 +104,7 @@ export class SovereignGameScene extends Phaser.Scene {
         on('state:change', this.onStateChange);
         on('wave:start', () => this.splatter.clear());
         on('wave:end', this.onWaveEnd);
-        on('enemy:killed', (k) => { if (k.type === 'elite') this.awardCores(SOV.CORES.elite); });
+        on('enemy:killed', (k) => { if (k.cores) this.awardCores(k.cores, false, !k.loud); });
         this.events.once('shutdown', this.shutdown, this);
 
         if (!this.scene.isActive('SovHud')) this.scene.launch('SovHud');
@@ -182,12 +187,13 @@ export class SovereignGameScene extends Phaser.Scene {
      * Adds Cyber Cores to the run (and the save, Phase 4). firstClear: x2 when this wave index
      * has never been cleared before. Returns the cores actually given.
      */
-    awardCores(n, firstClear = false) {
+    awardCores(n, firstClear = false, quiet = false) {
         const wave = this.waves ? this.waves.wave : 0;
         const mult = firstClear && this.meta && this.meta.isFirstClear(wave) ? SOV.FIRST_CLEAR_MULT : 1;
         const cores = n * mult;
         this.stats.cores += cores;
         if (this.meta) this.meta.addCores(cores);
+        if (quiet) return cores; // small per-kill payouts (swarm, stalker...): no chime or toast spam
         this.audioSys.core();
         const hud = this.scene.get('SovHud');
         if (hud && hud.toast) hud.toast(`+${cores} CYBER CORES${mult > 1 ? '  ·  FIRST CLEAR x2' : ''}`, SOV.COLORS.core);

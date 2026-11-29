@@ -6,11 +6,13 @@
 //   PixelArtFactory.use(scene.textures)
 //   PixelArtFactory.generatePlayer('katana' | 'twin' | 'odachi' | 'spear', hero)  (64 x 64)
 //   PixelArtFactory.generateWeaponIcons()  -> 'weapon-<style id>'
-//   PixelArtFactory.generateEnemy('rusher' | 'shooter' | 'shielded')
+//   PixelArtFactory.generateEnemy('rusher' | 'shooter' | 'shielded' | 'stalker' | 'sniper' | 'swarm' | 'brute' | 'splitter')
 //   PixelArtFactory.generateBoss('chrono_enforcer' | 'volt_behemoth' | 'crimson_samurai')
 //   PixelArtFactory.generateBackgroundLayers()  -> ['bg-skyline', 'bg-bridges', 'bg-near', 'bg-floor']
 //
 // Sprites face right; the game flips them (flipX) toward their target.
+
+import { createRng as rng } from './Rng.js';
 
 export const PALETTE = {
     bgDeep: '#0a0a1a', bgMid: '#141430', silhouette: '#1a1a3e', silhouetteLight: '#2a2a5e',
@@ -53,16 +55,6 @@ function mix(a, b, t) {
     const x = rgb(a);
     const y = rgb(b);
     return `#${x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, '0')).join('')}`;
-}
-function rng(seed) {
-    let s = seed >>> 0;
-    return () => {
-        s = (s + 0x6d2b79f5) >>> 0;
-        let t = s;
-        t = Math.imul(t ^ (t >>> 15), t | 1);
-        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
 }
 const rad = (deg) => (deg * Math.PI) / 180;
 
@@ -816,10 +808,130 @@ function wetFloor(w, h) {
     return g;
 }
 
+// ----- Phase 2 archetypes -----
+// stalker / sniper 32 x 32, swarm 16 x 16 (all drawn at 2x), brute / splitter 48 x 48 mini-bosses (2x).
+
+function drawStalker(g, anim, f) {
+    const shimmer = anim === 'shimmer';
+    const strike = anim === 'strike';
+    const o = shimmer ? { a: [200, 130, 70][f] } : {};
+    const glow = { ...NEON, ...o };
+    const bob = anim === 'walk' ? [0, 1, 0, 1][f] : 0;
+    const step = anim === 'walk' ? [0, 2, 0, -2][f] : 0;
+    const lean = strike ? 3 : 1;
+    // Digitigrade legs.
+    g.line(13 + step, 22 + bob, 11 + step, 29, P.silhouette, o);
+    g.line(18 - step, 22 + bob, 20 - step, 29, P.silhouette, o);
+    // Hunched, narrow torso and a ragged half-cape.
+    g.ellipse(15 + lean, 17 + bob, 4, 6, P.silhouetteLight, o);
+    for (let k = 0; k < 4; k++) g.line(10 + lean, 13 + bob + k, 7 + lean - k, 22 + bob + k, P.silhouette, o);
+    // Long skull with twin emerald eyes.
+    g.ellipse(18 + lean, 9 + bob, 3, 3, P.silhouette, o);
+    g.set(19 + lean, 9 + bob, P.neonEmerald, glow);
+    g.set(21 + lean, 9 + bob, P.neonEmerald, glow);
+    // Mantis blade arm: folded on the walk, thrust out on the strike.
+    if (strike) {
+        g.line(19, 15, 30, 13 - f, P.neonEmerald, NEON);
+        g.line(19, 16, 29, 16 - f, P.blade, NEON);
+        if (f === 1) for (let y = 10; y < 22; y += 3) g.line(2, y, 8, y, P.neonEmerald, GLASS(150));
+    } else {
+        g.line(18 + lean, 15 + bob, 22 + lean, 19 + bob, P.neonEmerald, glow);
+        g.line(22 + lean, 19 + bob, 24 + lean, 12 + bob, P.blade, glow);
+    }
+    if (shimmer) for (let k = 0; k < 6; k++) g.set(8 + ((k * 7 + f * 5) % 16), 6 + ((k * 11 + f * 3) % 22), P.neonEmerald, GLASS(200));
+    g.finish(!shimmer);
+}
+
+function drawSniper(g, anim, f) {
+    const charge = anim === 'charge';
+    const step = charge ? 0 : [0, 1, 0, -1][f];
+    // Long stilt legs.
+    g.line(14 + step, 21, 12 + step, 30, P.silhouette, {});
+    g.line(17 - step, 21, 19 - step, 30, P.silhouette, {});
+    // Thin coat and a hooded head with a single scope eye.
+    g.rect(13, 11, 5, 11, P.silhouetteLight);
+    g.line(12, 12, 11, 22, P.silhouette, {});
+    g.rect(13, 5, 5, 5, P.silhouette);
+    g.set(17, 7, P.neonYellow, NEON);
+    // Rail rifle across the body, muzzle forward; charging glows down the barrel.
+    g.rect(10, 14, 20, 2, P.silhouette);
+    g.rect(16, 12, 4, 2, P.silhouetteLight); // scope
+    g.set(19, 12, P.neonYellow, NEON);
+    g.line(22, 14, 29, 14, charge ? P.neonYellow : P.silhouetteLight, charge ? NEON : {});
+    if (charge) {
+        g.set(30, 14, f ? P.blade : P.neonYellow, NEON);
+        if (f) g.line(30, 12, 30, 16, P.neonYellow, GLASS(200));
+    }
+    g.finish();
+}
+
+function drawSwarm(g, anim, f) {
+    const lunge = anim === 'lunge';
+    const stretch = lunge ? f + 1 : 0;
+    const flick = lunge ? 0 : f;
+    const orange = mix(P.neonPink, P.neonYellow, 0.45);
+    // Tiny drone-bug: round shell, twitching legs, one hot eye.
+    g.ellipse(7 + stretch, 8, 3 + stretch, 2, P.silhouetteLight);
+    g.line(5, 10, 3 - flick, 13, P.silhouette, {});
+    g.line(8, 10, 9 + flick, 13, P.silhouette, {});
+    g.line(5, 6, 3 + flick, 3, P.silhouette, {});
+    g.set(10 + stretch, 8, orange, NEON);
+    g.set(6 + stretch, 6, orange, NEON);
+    if (lunge) g.line(0, 8, 2 + stretch, 8, orange, GLASS(150));
+    g.finish();
+}
+
+function drawBrute(g, anim, f) {
+    const slam = anim === 'slam';
+    const bob = slam ? 0 : [0, 1, 0, 1][f];
+    const step = slam ? 0 : [0, 3, 0, -3][f];
+    // Trunk legs.
+    g.rect(15 + step, 34 + bob, 7, 12 - bob, P.silhouette);
+    g.rect(27 - step, 34 + bob, 7, 12 - bob, P.silhouette);
+    g.rect(13 + step, 44, 10, 3, P.shadow);
+    g.rect(25 - step, 44, 10, 3, P.shadow);
+    // Hulking chest plate with a furnace core.
+    g.ellipse(24, 26 + bob, 13, 10, P.silhouetteLight);
+    g.rect(16, 22 + bob, 16, 3, mix(P.silhouette, P.silhouetteLight, 0.5));
+    g.disc(24, 28 + bob, 3, P.neonPink, NEON);
+    // Small head sunk between the shoulders, amber visor.
+    g.rect(20, 11 + bob, 8, 6, P.silhouette);
+    g.rect(21, 13 + bob, 6, 1, P.neonAmber, NEON);
+    // Fists: down at the sides, raised overhead, then driven into the ground.
+    const fist = slam ? [[8, 6], [8, 6], [10, 38]][f] : [6, 26 + bob];
+    for (const side of [-1, 1]) {
+        const fx = side < 0 ? fist[0] : 48 - fist[0] - 9;
+        g.line(side < 0 ? 13 : 35, 20 + bob, fx + 4, fist[1] + 3, P.silhouette, {}, 2);
+        g.rect(fx, fist[1], 9, 8, P.silhouetteLight);
+        g.rect(fx + 1, fist[1] + 6, 7, 1, P.neonAmber, NEON);
+    }
+    if (slam && f === 2) for (let x = 2; x < 46; x += 4) g.set(x, 47, P.neonPink, GLASS(220));
+    g.finish();
+}
+
+function drawSplitter(g, f) {
+    const wob = [0, 1, 0, -1][f];
+    // Twin-lobed bio-mech, a glowing seam down the middle where it splits.
+    g.ellipse(17 - wob, 24, 10, 13 + wob, P.silhouetteLight);
+    g.ellipse(31 + wob, 24, 10, 13 - wob, P.silhouette);
+    g.line(24, 11, 24, 37, P.neonViolet, NEON);
+    g.line(23, 15, 25, 33, P.neonCyan, NEON);
+    g.set(15 - wob, 20, P.neonCyan, NEON);
+    g.set(33 + wob, 20, P.neonViolet, NEON);
+    // Stub legs and grasping hooks.
+    for (const x of [14, 20, 28, 34]) g.line(x, 36, x + (x < 24 ? -2 : 2), 43 + (f % 2), P.silhouette, {});
+    g.line(8 - wob, 22, 3, 18, P.neonViolet, NEON);
+    g.line(40 + wob, 22, 45, 18, P.neonViolet, NEON);
+    g.finish();
+}
+
 // ----- Texture registration -----
 
 // Rim colour of everything hostile (heroes get a top-left accent rim instead, see drawHero).
 const RIM_ENEMY = P.neonPink;
+
+/** Every enemy sheet set generateAll draws. */
+export const ENEMY_KINDS = ['rusher', 'shooter', 'shielded', 'stalker', 'sniper', 'swarm', 'brute', 'splitter'];
 
 export const PixelArtFactory = {
     textures: null,
@@ -874,6 +986,24 @@ export const PixelArtFactory = {
                 this.strip('enemy-shielded-shield', 32, 32, 2, (g, i) => drawShield(g, i)),
                 this.strip('enemy-shielded-break', 32, 32, 3, (g, i) => drawShieldBreak(g, i))];
         }
+        if (kind === 'stalker') {
+            return [this.strip('enemy-stalker-walk', 32, 32, 4, (g, i) => drawStalker(g, 'walk', i), RIM_ENEMY),
+                this.strip('enemy-stalker-shimmer', 32, 32, 3, (g, i) => drawStalker(g, 'shimmer', i)),
+                this.strip('enemy-stalker-strike', 32, 32, 2, (g, i) => drawStalker(g, 'strike', i), RIM_ENEMY)];
+        }
+        if (kind === 'sniper') {
+            return [this.strip('enemy-sniper-walk', 32, 32, 4, (g, i) => drawSniper(g, 'walk', i), RIM_ENEMY),
+                this.strip('enemy-sniper-charge', 32, 32, 2, (g, i) => drawSniper(g, 'charge', i), RIM_ENEMY)];
+        }
+        if (kind === 'swarm') {
+            return [this.strip('enemy-swarm-skitter', 16, 16, 3, (g, i) => drawSwarm(g, 'skitter', i), RIM_ENEMY),
+                this.strip('enemy-swarm-lunge', 16, 16, 2, (g, i) => drawSwarm(g, 'lunge', i), RIM_ENEMY)];
+        }
+        if (kind === 'brute') {
+            return [this.strip('enemy-brute-walk', 48, 48, 4, (g, i) => drawBrute(g, 'walk', i), RIM_ENEMY),
+                this.strip('enemy-brute-slam', 48, 48, 3, (g, i) => drawBrute(g, 'slam', i), RIM_ENEMY)];
+        }
+        if (kind === 'splitter') return [this.strip('enemy-splitter-walk', 48, 48, 4, drawSplitter, RIM_ENEMY)];
         throw new Error(`unknown enemy ${kind}`);
     },
 
@@ -911,7 +1041,7 @@ export const PixelArtFactory = {
     generateAll(heroes = ['kairo']) {
         for (const h of heroes) for (const s of PLAYER_STYLES) this.generatePlayer(s, h);
         this.generateWeaponIcons();
-        for (const e of ['rusher', 'shooter', 'shielded']) this.generateEnemy(e);
+        for (const e of ENEMY_KINDS) this.generateEnemy(e);
         for (const b of ['chrono_enforcer', 'volt_behemoth', 'crimson_samurai']) this.generateBoss(b);
         return this.generateBackgroundLayers();
     },
