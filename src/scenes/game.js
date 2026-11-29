@@ -457,7 +457,7 @@ export class GameScene extends Phaser.Scene {
             if (e.dead || Math.hypot(e.sprite.x - x, e.sprite.y - y) > P.radius + e.width / 2) continue;
             const dir = Math.sign(e.sprite.x - x) || 1;
             e.invincibleUntil = 0;
-            const res = this.hitEnemy(pl, e, this.playerDamage() * P.damage, { source: 'ability', fromX: x, dir, combo: false });
+            const res = this.hitEnemy(pl, e, this.playerDamage() * P.damage, { source: 'kinetic_armor', fromX: x, dir, combo: false });
             if (res && !e.dead && !e.hovers && e.sprite.body) e.sprite.body.setVelocity(dir * P.knockback, P.lift);
             if (res) hits++;
         }

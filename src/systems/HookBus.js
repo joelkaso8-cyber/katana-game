@@ -3,7 +3,7 @@
 // typo can never silently emit an event nobody listens to.
 // `log` keeps the last LOG_SIZE emissions (name + primitive payload fields) for
 // tests and debugging; it never holds game objects.
-import { HOOKS } from '../data/hooks.js';
+import { HOOKS, ON_HIT_SOURCES } from '../data/hooks.js';
 
 const LOG_SIZE = 64;
 
@@ -30,6 +30,10 @@ export class HookBus {
 
     emit(name, payload = {}) {
         const event = HookBus.eventOf(name);
+        if (name === 'onHit' && !ON_HIT_SOURCES.includes(payload.source)) {
+            // Loud but non-fatal: the hit still lands, and tests (zero console errors) catch it.
+            console.error(`HookBus: onHit source "${payload.source}" is not in ON_HIT_SOURCES`);
+        }
         this.seq += 1;
         this.log.push({ seq: this.seq, name, ...primitives(payload) });
         if (this.log.length > LOG_SIZE) this.log.shift();

@@ -166,6 +166,24 @@ test('hooks: onDash on a real dash; onComboDecay on timeout and on damage', asyn
     expect(errors).toEqual([]);
 });
 
+test('Kinetic Armor slam reports onHit with source kinetic_armor (not ability)', async ({ page }) => {
+    const errors = trackErrors(page);
+    await runWith(page, { character: 'TITAN_X' });
+    const sources = await page.evaluate(async () => {
+        const { PASSIVES } = await import('/src/characters.js');
+        const g = window.__NEON.scene.getScene('Game');
+        const p = g.player;
+        const e = g.enemies[0];
+        e.hp = 100;
+        e.invincibleUntil = 0;
+        e.sprite.body.reset(p.sprite.x + 40, p.sprite.y);
+        g.kineticSlam(p, PASSIVES.KINETIC_ARMOR);
+        return g.hooks.log.filter((h) => h.name === 'onHit').map((h) => h.source);
+    });
+    expect(sources).toEqual(['kinetic_armor']);
+    expect(errors).toEqual([]);
+});
+
 // ---------------------------------------------------------------- abilities
 
 test('Phase Blink on Q: onAbilityActivate precedes the backstab onHit; a second press is gated by the cooldown', async ({ page }) => {

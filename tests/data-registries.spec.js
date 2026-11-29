@@ -6,7 +6,7 @@ import { CHARACTERS, CHARACTER_ORDER, DEFAULT_CHARACTER_ID } from '../src/data/c
 import { WEAPONS, WEAPON_ORDER, DEFAULT_WEAPON_ID } from '../src/data/weapons.js';
 import { ABILITIES, ABILITY_ORDER, DEFAULT_ABILITY_ID, EFFECT_TYPES } from '../src/data/abilities.js';
 import { MAPS, MAP_ORDER, BIOME_OPTIONS, DEFAULT_BIOME_OPTION_ID, WARDEN_BASES } from '../src/data/maps.js';
-import { HOOKS, HOOK_ORDER } from '../src/data/hooks.js';
+import { HOOKS, HOOK_ORDER, ON_HIT_SOURCES } from '../src/data/hooks.js';
 import { CONFIG } from '../src/config.js';
 import { CHARACTER_ORDER as LEGACY_CHARACTER_ORDER } from '../src/characters.js';
 
@@ -172,6 +172,21 @@ test.describe('src/data registries', () => {
                 expect(o.swapEveryWaves).toBe(3);
                 for (const id of o.rotation) expect(MAPS[id]).toBeTruthy();
             }
+        }
+    });
+
+    test('onHit sources are pinned (barrels are deliberately not a source)', () => {
+        expect(ON_HIT_SOURCES).toEqual(['slash', 'trail', 'kunai', 'deflect', 'ability', 'kinetic_armor']);
+        expect(ON_HIT_SOURCES).not.toContain('barrel');
+        // Every hit-emitting call site in the game names a listed source.
+        const game = readFileSync(new URL('../src/scenes/game.js', import.meta.url), 'utf8');
+        const effects = readFileSync(new URL('../src/systems/AbilitySystem.js', import.meta.url), 'utf8');
+        const used = [...`${game}\n${effects}`.matchAll(/source: '([a-z_]+)'/g)].map((m) => m[1]);
+        const hitSources = used.filter((s) => !['melee', 'bullet', 'hazard', 'enemy'].includes(s)); // onDamaged sources
+        expect(hitSources.length).toBeGreaterThan(0);
+        for (const s of hitSources) expect(ON_HIT_SOURCES, `source '${s}'`).toContain(s);
+        for (const s of ['slash', 'deflect']) {
+            expect(game, `reportHit(..., '${s}')`).toContain(`'${s}'`);
         }
     });
 

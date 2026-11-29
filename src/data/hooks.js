@@ -14,10 +14,15 @@
 //   a cut        -> onHit (before the kill is registered)
 export const HOOK_ORDER = ['onHit', 'onDash', 'onParry', 'onComboDecay', 'onDamaged', 'onAbilityActivate'];
 
+// Every `source` an onHit payload may carry. HookBus reports anything else as a
+// console error (the test suite fails on console errors). Barrels are not a
+// source on purpose: their kills never reach onHit (no Flow State, no lifesteal).
+export const ON_HIT_SOURCES = ['slash', 'trail', 'kunai', 'deflect', 'ability', 'kinetic_armor'];
+
 export const HOOKS = {
     onHit: {
         event: 'hook:onHit',
-        payload: '{ player, enemy, damage, source: "slash" | "trail" | "kunai" | "deflect" | "ability", comboStep, result: "hit" | "kill" }',
+        payload: '{ player, enemy, damage, source: one of ON_HIT_SOURCES, comboStep, result: "hit" | "kill" }',
         emitter: 'src/scenes/game.js: every player-caused damage that lands on an enemy',
         status: 'exists',
     },
