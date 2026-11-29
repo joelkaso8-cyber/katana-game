@@ -12,12 +12,16 @@
 //            mastery { WEAPON_ID: { kills, clears, bestHeat } }, achievements.inferno / .bladeMaster
 //   Phase M: flags { vanceHitless }, achievements.phantomBlade / .neonLegend
 //   Phase S: selectedCharacter, unlockedCharacters [ids], bestWave (highest wave completed)
+//   Loadout (Phase 2): selectedAbility (an ABILITIES id), selectedBiome (a BIOME_OPTIONS id).
+//            The character stays in selectedCharacter, the weapon in EQUIPPED_WEAPON.
 // migrateSave() runs on boot. It never touches a v1 key and is idempotent: once
 // the version is 2 and the record parses, it does nothing. Every read and write
 // goes through Storage, so blocked or corrupted storage never throws.
 import { CONFIG, Storage } from './config.js';
 import { clampHeat, HEAT_MAX } from './heat.js';
 import { CHARACTERS, CHARACTER_ORDER, DEFAULT_CHARACTER } from './characters.js';
+import { ABILITIES, DEFAULT_ABILITY_ID } from './data/abilities.js';
+import { BIOME_OPTIONS, DEFAULT_BIOME_OPTION_ID } from './data/maps.js';
 
 export const SAVE_SCHEMA_VERSION = 2;
 
@@ -127,6 +131,10 @@ function normalize(raw) {
     if ('selectedCharacter' in raw) {
         const owned = save.unlockedCharacters || [DEFAULT_CHARACTER];
         save.selectedCharacter = owned.includes(raw.selectedCharacter) ? raw.selectedCharacter : DEFAULT_CHARACTER;
+    }
+    if ('selectedAbility' in raw) save.selectedAbility = ABILITIES[raw.selectedAbility] ? raw.selectedAbility : DEFAULT_ABILITY_ID;
+    if ('selectedBiome' in raw) {
+        save.selectedBiome = BIOME_OPTIONS.some((o) => o.id === raw.selectedBiome) ? raw.selectedBiome : DEFAULT_BIOME_OPTION_ID;
     }
     if ('bestWave' in raw) save.bestWave = Math.min(CONFIG.WAVES.length, count(Number(raw.bestWave)));
     if (Array.isArray(raw.archive)) {
@@ -482,6 +490,26 @@ export function selectCharacter(id) {
     save.selectedCharacter = id;
     if (!save.unlockedCharacters) save.unlockedCharacters = [DEFAULT_CHARACTER];
     return writeSave(save) ? id : null;
+}
+
+/**
+ * The saved ability and biome picks. ability is null until one is chosen (the
+ * loadout then uses the character's starting ability); biome defaults to Campaign.
+ */
+export function getAbilityBiomePicks(save = loadSave()) {
+    return {
+        ability: save.selectedAbility ?? null,
+        biome: save.selectedBiome ?? DEFAULT_BIOME_OPTION_ID,
+    };
+}
+
+/** Saves the ability and biome picks. Unknown ids are refused (returns false, nothing written). */
+export function setAbilityBiomePicks({ ability, biome }) {
+    if (!ABILITIES[ability] || !BIOME_OPTIONS.some((o) => o.id === biome)) return false;
+    const save = loadSave();
+    save.selectedAbility = ability;
+    save.selectedBiome = biome;
+    return writeSave(save);
 }
 
 // Storage hooks the Phase I code already calls with optional chaining:
