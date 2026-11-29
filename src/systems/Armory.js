@@ -49,3 +49,40 @@ export class Armory {
         return true;
     }
 }
+
+// ----- Game Over retention line -----
+
+export const ALL_UNLOCKED_TEXT = 'ALL ARMORY UPGRADES UNLOCKED — PURSUE HIGH SCORES';
+
+/**
+ * The cheapest thing left to buy: an unowned weapon or the next level of an Armory upgrade.
+ * A tie goes to the weapon. Tolerates a missing or broken save (treated as empty).
+ * Returns { kind, id, name, cost, cores } or null when everything is owned and maxed.
+ */
+export function nextUnlock(data) {
+    const d = data && typeof data === 'object' ? data : {};
+    const owned = Array.isArray(d.unlockedStyles) ? d.unlockedStyles : [];
+    const ups = d.upgrades && typeof d.upgrades === 'object' ? d.upgrades : {};
+    const cores = Number.isFinite(d.cores) ? d.cores : 0;
+    let weapon = null;
+    for (const id of STYLE_ORDER) {
+        const s = KATANA_STYLES[id];
+        if (s.cost <= 0 || owned.includes(id)) continue;
+        if (!weapon || s.cost < weapon.cost) weapon = { kind: 'weapon', id, name: s.name, cost: s.cost, cores };
+    }
+    let upgrade = null;
+    for (const u of ARMORY_UPGRADES) {
+        const lvl = Number.isInteger(ups[u.id]) ? ups[u.id] : 0;
+        if (lvl >= ARMORY_MAX_LEVEL) continue;
+        const cost = SOV.UPGRADE_COSTS[lvl];
+        if (!upgrade || cost < upgrade.cost) upgrade = { kind: 'upgrade', id: u.id, name: u.name, cost, cores };
+    }
+    if (weapon && upgrade) return upgrade.cost < weapon.cost ? upgrade : weapon;
+    return weapon || upgrade;
+}
+
+/** The retention line text for a save. */
+export function nextUnlockText(data) {
+    const n = nextUnlock(data);
+    return n ? `NEXT UNLOCK: ${n.name} — ${n.cores}/${n.cost} CYBER CORES` : ALL_UNLOCKED_TEXT;
+}

@@ -5,6 +5,8 @@
 // style change and run end. Blocked storage keeps working in memory.
 // Loadout keys selectedHero / selectedAbility were added later (additive, same version 1): a
 // save without them silently gets the defaults and keeps everything else.
+// Loadout validation runs on load and on every save: an unknown hero or ability id, or a weapon
+// style that is unknown or not owned, falls back to its default (kairo / neon_katana / phase_blink).
 import { SOV } from '../data/sovereign.js';
 import { ARMORY_UPGRADES } from '../data/armory.js';
 import { KATANA_STYLES } from '../data/katanaStyles.js';
@@ -30,15 +32,31 @@ export function defaultMeta() {
 
 const isInt = (v) => Number.isInteger(v) && v >= 0;
 
+/** Valid loadout for save data `d`: unknown ids and unowned styles fall back to the defaults. */
+export function sanitizeLoadout(d, want = d) {
+    const owned = Array.isArray(d.unlockedStyles) ? d.unlockedStyles : ['neon_katana'];
+    return {
+        selectedHero: HEROES[want.selectedHero] ? want.selectedHero : DEFAULT_HERO,
+        selectedStyle: KATANA_STYLES[want.selectedStyle] && owned.includes(want.selectedStyle) ? want.selectedStyle : 'neon_katana',
+        selectedAbility: ABILITIES[want.selectedAbility] ? want.selectedAbility : DEFAULT_ABILITY,
+    };
+}
+
 export class MetaSave {
     constructor() {
         this.data = this.load();
     }
 
+    /** Never throws: anything unexpected while reading gives the defaults. */
     load() {
-        const { data, problem } = this.parse();
-        if (problem) console.warn(`[MetaSave] ${problem}; defaults used`);
-        return data;
+        let res;
+        try {
+            res = this.parse();
+        } catch (_) {
+            res = { data: defaultMeta(), problem: 'unreadable save' };
+        }
+        if (res.problem) console.warn(`[MetaSave] ${res.problem}; defaults used`);
+        return res.data;
     }
 
     /** { data, problem }: problem is null for a clean (or absent) save. */
@@ -87,6 +105,7 @@ export class MetaSave {
     }
 
     save() {
+        Object.assign(this.data, sanitizeLoadout(this.data));
         try {
             window.localStorage.setItem(META_KEY, JSON.stringify(this.data));
             return true;
@@ -112,6 +131,16 @@ export class MetaSave {
         if (!this.isFirstClear(wave)) return;
         this.data.clearedWaves.push(wave);
         this.save();
+    }
+
+    /**
+     * Sets the whole loadout at once (validated: unknown or unowned picks fall back to the
+     * defaults) and saves. Returns the loadout actually stored.
+     */
+    saveLoadout(want = {}) {
+        Object.assign(this.data, sanitizeLoadout(this.data, want || {}));
+        this.save();
+        return sanitizeLoadout(this.data);
     }
 
     /** Loadout setters (main menu): validated, saved at once. Return false for unknown ids. */
