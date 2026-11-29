@@ -98,14 +98,34 @@ test('wave 3 is the biome Warden from maps.js; clearing it continues to wave 4',
     expect(errors).toEqual([]);
 });
 
-test('the last Warden ends a finite run: BIOME CLEAR, no campaign archive entry or best wave', async ({ page }) => {
+test('the last Warden opens the exit portal; stepping in ends the run: BIOME CLEAR, no campaign records', async ({ page }) => {
     const errors = trackErrors(page);
     await startBiome(page, 'ORBITAL_SPIRE');
     await clearWave(page, 8);
     await page.waitForFunction(() => window.__NEON.scene.getScene('Game').boss?.isWarden === true, null, { timeout: 10_000 });
     const hp = await page.evaluate(() => window.__NEON.scene.getScene('Game').boss.maxHp);
-    await clearWave(page);
-    await page.waitForFunction(() => window.__NEON.scene.getScene('UI').endCardShown === true || window.__NEON.scene.getScene('Game').victory, null, { timeout: 10_000 });
+    // Kill it through the real kill path, with the hero well away from where it falls.
+    await page.evaluate(() => {
+        const g = window.__NEON.scene.getScene('Game');
+        g.player.sprite.body.reset(300, 600);
+        g.boss.sprite.body.reset(1800, g.boss.sprite.y);
+        g.boss.invincibleUntil = 0;
+        g.hitEnemy(g.player, g.boss, g.boss.hp + 1, { source: 'slash' });
+        // The Warden's XP opens level-up cards (they pause the run; 100 XP can be two levels): pick each.
+        for (let i = 0; i < 5 && g.skillSelectActive; i++) g.chooseSkill(g.skillOffers[0].id);
+    });
+    await page.waitForFunction(() => window.__NEON.scene.getScene('Game').portal !== null, null, { timeout: 5_000 });
+    await page.waitForTimeout(1000); // past the arm time: still no victory while nobody steps in
+    const open = await page.evaluate(() => {
+        const g = window.__NEON.scene.getScene('Game');
+        return { kind: g.portal.kind, x: g.portal.x, state: g.waveState, victory: g.victory };
+    });
+    expect(open).toEqual({ kind: 'exit', x: 1800, state: 'portal', victory: false });
+    await page.evaluate(() => {
+        const g = window.__NEON.scene.getScene('Game');
+        g.player.sprite.body.reset(g.portal.x, g.portal.y);
+    });
+    await page.waitForFunction(() => window.__NEON.scene.getScene('Game').victory === true, null, { timeout: 5_000 });
     await page.waitForTimeout(300);
     const out = await page.evaluate(async () => {
         const { MAPS } = await import('/src/data/maps.js');

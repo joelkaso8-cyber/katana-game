@@ -11,6 +11,9 @@
 // makes a moving platform (axis, range px upward/rightward, periodMs).
 // hazards: { type, ...params }; Phase 2 builds them next to the existing pads,
 // barriers and vents in src/hazards.js. Ground hazards never hit airborne heroes.
+// biomeWarden.attackPattern: steps the Warden cycles through (src/wardens.js MOVES):
+// each telegraphs for telegraphMs (scaled by its escalation), then acts; steps with
+// durationMs stay active that long. Unknown moves are a test failure (phase3 tests).
 // bgLayers: procedural shapes, back to front. scrollFactor follows the camera
 // (0 = fixed to the view, 1 = moves with the world).
 export const WARDEN_EVERY_WAVES = 3;
@@ -69,8 +72,8 @@ export const MAPS = {
             hp: 18, hpPerCycle: 8, tint: 0xff4fa3,
             attackPattern: [
                 { move: 'aimedShot', telegraphMs: 350, shots: 1, speed: 320 },
-                { move: 'laserSweep', telegraphMs: 700, durationMs: 1200, speed: 420, damage: 15 },
-                { move: 'billboardDrop', telegraphMs: 600, count: 2, width: 120, damage: 20 },
+                { move: 'laserSweep', telegraphMs: 700, durationMs: 1200, speed: 420, damage: 15, width: 12 },
+                { move: 'billboardDrop', telegraphMs: 600, count: 2, width: 120, damage: 20, spacing: 180 },
             ],
         },
     },
@@ -111,7 +114,7 @@ export const MAPS = {
             hp: 22, hpPerCycle: 8, tint: 0xff7a2e,
             attackPattern: [
                 { move: 'dash', telegraphMs: 420, speed: 680, damage: 20 },
-                { move: 'plasmaGeyser', telegraphMs: 800, count: 3, spacing: 260, damage: 20 },
+                { move: 'plasmaGeyser', telegraphMs: 800, count: 3, spacing: 260, damage: 20, width: 60, height: 260, durationMs: 500 },
                 { move: 'shotSpread', telegraphMs: 400, shots: 3, spread: 0.22, speed: 320 },
             ],
         },

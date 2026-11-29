@@ -371,6 +371,20 @@ export class BossEnemy {
         else if (this.state === 'charge') this.sprite.setFillStyle(0xffaa22);
         else this.sprite.setFillStyle(this.color);
 
+        this.hoverMove(player, dt);
+
+        this.fireTimer -= dt;
+        this.state = this.fireTimer <= CONFIG.BOSS_CHARGE_MS ? 'charge' : 'patrol';
+        if (this.fireTimer <= 0) {
+            this.fire(player);
+            this.fireTimer += this.fireInterval;
+            this.state = 'patrol';
+        }
+    }
+
+    /** Hover patrol at top-ledge height near the player (shared with the hovering Wardens). */
+    hoverMove(player, dt) {
+        const body = this.sprite.body;
         // Patrol left/right along the top level, within BOSS_BAND of the player
         // (the arena is wider than the screen); glide faster to catch up.
         const lo = Phaser.Math.Clamp(player.sprite.x - CONFIG.BOSS_BAND, CONFIG.BOSS_MIN_X, CONFIG.BOSS_MAX_X);
@@ -394,14 +408,6 @@ export class BossEnemy {
         body.setVelocityY((targetY - this.sprite.y) * 6);
 
         this.facing = Math.sign(player.sprite.x - this.sprite.x) || 1;
-
-        this.fireTimer -= dt;
-        this.state = this.fireTimer <= CONFIG.BOSS_CHARGE_MS ? 'charge' : 'patrol';
-        if (this.fireTimer <= 0) {
-            this.fire(player);
-            this.fireTimer += this.fireInterval;
-            this.state = 'patrol';
-        }
     }
 
     fire(player) {
@@ -477,6 +483,9 @@ export class PhantomEnemy extends BossEnemy {
 
         this.state = 'stalk';
         this.stateTimer = CONFIG.PHANTOM_STALK_MS;
+        // Per instance so a Warden can dash with its own numbers (wardens.js).
+        this.dashSpeed = CONFIG.PHANTOM_DASH_SPEED;
+        this.dashDamage = CONFIG.PHANTOM_DASH_DAMAGE;
         this.actionIndex = 0;
         this.actionLog = [];
         this.dashDir = 1;
@@ -514,14 +523,14 @@ export class PhantomEnemy extends BossEnemy {
                 break;
             }
             case 'dash': {
-                body.setVelocityX(this.dashDir * CONFIG.PHANTOM_DASH_SPEED);
+                body.setVelocityX(this.dashDir * this.dashSpeed);
                 this.ghostTimer -= dt;
                 if (this.ghostTimer <= 0) {
                     this.spawnGhost();
                     this.ghostTimer = CONFIG.PHANTOM_GHOST_INTERVAL_MS;
                 }
                 if (rectsOverlap(this.getRect(), playerRect(player))) {
-                    player.takeDamage(CONFIG.PHANTOM_DASH_DAMAGE, this.sprite.x, 'melee');
+                    player.takeDamage(this.dashDamage, this.sprite.x, 'melee');
                 }
                 const hitWall = (this.dashDir < 0 && body.blocked.left) || (this.dashDir > 0 && body.blocked.right);
                 if (this.stateTimer <= 0 || hitWall) this.startRecover();
@@ -595,9 +604,9 @@ export class PhantomEnemy extends BossEnemy {
      * surface at or below the player's feet, so it never ends up inside the floor
      * or a platform. Returns the new { x, y } (centre).
      */
-    teleportBehind(player) {
+    teleportBehind(player, offset = CONFIG.PHANTOM_TELEPORT_OFFSET) {
         const behind = player.facing < 0 ? 1 : -1;
-        const targetX = player.sprite.x + behind * CONFIG.PHANTOM_TELEPORT_OFFSET;
+        const targetX = player.sprite.x + behind * offset;
         const m = CONFIG.PHANTOM_TELEPORT_MARGIN;
         const safeX = Math.max(m, Math.min(targetX, CONFIG.WORLD_WIDTH - m));
         const feetY = player.sprite.y + CONFIG.PLAYER_HEIGHT / 2;

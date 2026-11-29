@@ -26,6 +26,7 @@ import { MAPS } from '../data/maps.js';
 import { WARDEN_RULES } from '../data/biomeWaves.js';
 import { isBiomeRun, waveAt, wardenFor } from '../systems/BiomeWaves.js';
 import { createWarden } from '../wardens.js';
+import { Portal } from '../portal.js';
 import { ARCHETYPE_CLASSES } from '../archetypes.js';
 import { Hazards } from '../hazards.js';
 import { Arena } from '../arena.js';
@@ -106,6 +107,9 @@ export class GameScene extends Phaser.Scene {
         // Biome runs read their waves from data/biomeWaves.js (systems/BiomeWaves.js).
         this.biomeRun = isBiomeRun(this.runConfig);
         this.biomeWave = null;   // the current biome wave (waveAt result)
+        this.portal = null;      // an open Portal (exit / next biome), see openPortal()
+        this.portalEnter = null;
+        this.lastWardenX = null;
         // Hooks (src/data/hooks.js) go out on this scene's emitter as 'hook:<name>'.
         this.hooks = new HookBus(this.events);
         this.decoys = [];        // live Shadow Decoys (nearestPlayer prefers them)
@@ -332,6 +336,8 @@ export class GameScene extends Phaser.Scene {
             this.hooks.off('onHit', this.onHookHit, this);
             for (const k of this.kunais) k.g.destroy();
             this.kunais = [];
+            if (this.portal) this.portal.destroy();
+            this.portal = null;
             this.decoys = [];
             this.input.keyboard.off('keydown-R', this.handleRestart, this);
             this.input.keyboard.off('keydown-M', this.toggleMute, this);
@@ -921,6 +927,7 @@ export class GameScene extends Phaser.Scene {
         });
 
         this.updateWaves();
+        this.updatePortal();
         if (!this.coop) {
             if (this.player.hp <= 0) this.triggerGameOver();
             return;
@@ -1134,6 +1141,7 @@ export class GameScene extends Phaser.Scene {
         if (enemy.type === 'boss') {
             this.events.emit('boss-defeated');
             if (enemy === this.boss) this.boss = null;
+            if (enemy.isWarden) this.lastWardenX = enemy.sprite.x; // the portal opens here
             if (enemy.kind === 'vance') this.onVanceDefeated();
             // Campaign only: biome runs end through their exit portal (updateWaves).
             if (!this.biomeRun && this.currentWave >= CONFIG.WAVES.length - 1) this.triggerVictory();
@@ -1893,7 +1901,8 @@ export class GameScene extends Phaser.Scene {
     advanceBiomeRun() {
         const wave = this.biomeWave;
         if (wave.last) {
-            this.triggerVictory();
+            // The final Warden leaves the exit portal; stepping in clears the biome.
+            this.openPortal('exit', 'EXIT', () => this.triggerVictory());
             return;
         }
         const runId = this.runId;
@@ -1909,6 +1918,33 @@ export class GameScene extends Phaser.Scene {
                 this.spawnWave(this.currentWave);
             });
         });
+    }
+
+    /**
+     * Opens a portal where the last Warden fell (or by the heroes). waveState
+     * 'portal' holds the run until a hero steps in; then onEnter runs once.
+     */
+    openPortal(kind, label, onEnter) {
+        const x = this.lastWardenX ?? this.focusX();
+        this.waveState = 'portal';
+        this.portal = new Portal(this, x, { kind, label });
+        this.portalEnter = onEnter;
+        audio.playTeleport();
+        this.events.emit('portal-open', { kind, x: this.portal.x });
+    }
+
+    updatePortal() {
+        if (!this.portal || this.isRunPaused()) return;
+        const pl = this.portal.check();
+        if (!pl) return;
+        const onEnter = this.portalEnter;
+        const kind = this.portal.kind;
+        this.portal.destroy();
+        this.portal = null;
+        this.portalEnter = null;
+        audio.playTeleport();
+        this.events.emit('portal-enter', { kind, slot: pl.slot });
+        if (onEnter) onEnter(pl);
     }
 
     /**
