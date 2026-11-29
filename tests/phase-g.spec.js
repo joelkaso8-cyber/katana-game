@@ -96,7 +96,7 @@ test('Armory: unlocking TWIN_DAGGERS persists across a scene restart and a reloa
             equipped: localStorage.getItem('neon_katana_equipped_weapon'),
         };
     });
-    expect(afterUnlock.msg).toBe('TWIN DAGGERS unlocked and equipped.');
+    expect(afterUnlock.msg).toBe('TWIN KUNAI unlocked and equipped.'); // Phase 2 name (weapons.js)
     expect(afterUnlock.states[2]).toBe('EQUIPPED');
     expect(afterUnlock.shards).toBe('50');
     expect(afterUnlock.owned).toBe('1');
@@ -111,10 +111,13 @@ test('Armory: unlocking TWIN_DAGGERS persists across a scene restart and a reloa
     expect(poor.msg).toBe('NEED 150 SHARDS');
     expect(poor.owned).toBeNull();
 
-    // Escape closes the panel; SPACE starts the mission with the daggers.
+    // Escape closes the panel; SPACE opens the Loadout screen (Phase 2), ENTER deploys with the daggers.
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => window.__NEON.scene.getScene('MenuScene').armory === null);
     await page.keyboard.press('Space');
+    await page.waitForFunction(() => window.__NEON.scene.isActive('Loadout'));
+    await page.waitForTimeout(200); // past the Loadout arm delay
+    await page.keyboard.press('Enter');
     await skipDialogue(page);
     const run1 = await page.evaluate(() => {
         const g = window.__NEON.scene.getScene('Game');
@@ -138,9 +141,9 @@ test('Armory: unlocking TWIN_DAGGERS persists across a scene restart and a reloa
             label: window.__NEON.scene.getScene('MenuScene').armoryLabel.text,
         };
     });
-    expect(reloaded.weapons).toEqual({ KATANA: true, HEAVY_CLAYMORE: false, TWIN_DAGGERS: true });
+    expect(reloaded.weapons).toEqual({ KATANA: true, HEAVY_CLAYMORE: false, TWIN_DAGGERS: true, RAIL_SPEAR: false });
     expect(reloaded.equipped).toBe('TWIN_DAGGERS');
-    expect(reloaded.label).toContain('TWIN DAGGERS');
+    expect(reloaded.label).toContain('TWIN KUNAI');
     expect(errors).toEqual([]);
 });
 

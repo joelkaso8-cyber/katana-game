@@ -255,6 +255,10 @@ test('Guide: button, I and ? toggle it; switching panels never shows two or none
     await page.keyboard.press('Escape');
     expect(await page.evaluate(() => !!window.__NEON.registry.get('requireRelease'))).toBe(true);
     await page.keyboard.press('Space');
+    // Phase 2: SPACE opens the Loadout screen; ENTER deploys (the button is still held).
+    await page.waitForFunction(() => window.__NEON.scene.isActive('Loadout'));
+    await page.waitForTimeout(200); // past the Loadout arm delay
+    await page.keyboard.press('Enter');
     await page.waitForFunction(() => window.__NEON.scene.getScene('UI')?.dialogueVisible === true, null, { timeout: 10_000 });
     await page.evaluate(async () => {
         const { audio } = await import('/src/audio.js');

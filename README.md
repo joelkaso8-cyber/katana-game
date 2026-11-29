@@ -161,6 +161,16 @@ tests/
 - **hooks.js:** the events passives and weapon traits listen to. `onDash` and `onDamaged` exist; `onHit`, `onParry` and `onComboDecay` get emitters in Phase 2.
 - `tests/data-registries.spec.js` checks purity, cross-references, save-ID compatibility, spec stat ordering and that every ledge can be reached.
 
+## Loadout expansion, Phase 2: Loadout screen, abilities, hooks, passives, weapons
+
+- **Loadout screen** (`src/scenes/LoadoutScene.js`). START MISSION opens it; co-op START and Playwright runs skip it and use the saved loadout. Four columns (Character, Weapon, Ability, Biome) with previews built from `src/data`. Keys: ← → change, ↑ ↓ / TAB / 1-4 column, R randomize, ENTER / SPACE deploy, ESC back (the picks are kept). Controller: D-pad, A deploy, X randomize, B back. Locked characters and weapons can be looked at but not deployed.
+- **Persistence** (`src/loadout.js`). Character → `selectedCharacter`, weapon → `neon_katana_equipped_weapon`, ability → `selectedAbility`, biome → `selectedBiome` (the last two are new optional fields in the v2 save). With no ability saved yet, the character's starting ability is used. `resolveRunConfig()` turns the picks into the RunConfig the Game runs on; R-restarts keep it.
+- **AbilitySystem** (`src/systems/AbilitySystem.js`). Cooldowns advance only through `tick(delta)` (no clock), with charges, `reduce` and `refund`. Each player has two slots, `dash` and `ability`. The four ability effects (decoy, shockwave, blink, gravityWell) live in `EFFECTS`. Ability key: **Q**, controller **Y**, touch **ABILITY**. HUD: cooldown ring next to the bars.
+- **Hooks** (`src/systems/HookBus.js`, `src/data/hooks.js`). `hook:onHit`, `onDash`, `onParry`, `onComboDecay`, `onDamaged` (hits taken *and* blocked, `{ amount, blocked, source }`) and `onAbilityActivate`. The old `player-dash` and `player-damaged` events are unchanged.
+- **Passives:** Flow State (Kairo: combo window ÷ 0.6, +20% damage at S rank), Afterimage (Vex: a dash through an enemy leaves a trail and refunds 50% of the dash), Kinetic Armor (Titan-09: every 3rd hit taken or parried fires a slam), Overclock (Nyx: a parry cuts the ability cooldown by 1.5 s and refunds 15% focus). They replace Shadow Trail, Quake and Arc.
+- **Weapons:** combo chains (hitbox, damage, knockback and parry window per swing) and traits: Cyber-Katana dash strike, Heavy Nodachi shield break and 2x reflected shots, Twin Kunai thrown kunai every 3rd hit, Plasma Rail-Spear goes through shields with extra knockback on armoured enemies. The Rail-Spear costs 150 shards in the Armory.
+- **Biomes:** a biome run loads that map's colours, ledges and gravity. Its hazards, Wardens, portals and the Endless rotation itself come in Phase 3. Until then a biome run uses the campaign wave list.
+
 ## Verify
 
 ```bash

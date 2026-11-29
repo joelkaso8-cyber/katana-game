@@ -386,6 +386,10 @@ test('Heat panel: an outside click closes it without starting, arms the lockout,
     const start = await toPage(page, 640, ys.start);
     await page.mouse.move(start.x, start.y);
     await page.mouse.down();
+    // Phase 2: START opens the Loadout screen; ENTER deploys with the button still held.
+    await page.waitForFunction(() => window.__NEON.scene.isActive('Loadout'));
+    await page.waitForTimeout(200); // past the Loadout arm delay
+    await page.keyboard.press('Enter');
     await page.waitForFunction(() => window.__NEON.scene.getScene('UI')?.dialogueVisible === true, null, { timeout: 10_000 });
     await countSlashes(page);
     await page.keyboard.press('Tab');

@@ -87,9 +87,13 @@ test('a click held from the menu into the run never slashes until it is released
     await page.waitForTimeout(200); // past the 150 ms menu lockout
     const start = await toPage(page, 640, ys.start);
 
-    // Press on START MISSION and keep the button held through the intro skip.
+    // Press on START MISSION and keep the button held through the Loadout screen
+    // (Phase 2: ENTER deploys) and the intro skip.
     await page.mouse.move(start.x, start.y);
     await page.mouse.down();
+    await page.waitForFunction(() => window.__NEON.scene.isActive('Loadout'));
+    await page.waitForTimeout(200); // past the Loadout arm delay
+    await page.keyboard.press('Enter');
     await page.waitForFunction(() => window.__NEON.scene.getScene('UI')?.dialogueVisible === true, null, { timeout: 10_000 });
     await countSlashes(page);
     await page.keyboard.press('Tab');

@@ -46,6 +46,7 @@ const GUIDE_CONTROLS = [
     ['Dash', 'SHIFT / right click'],
     ['Slash · parry', 'J / left click'],
     ['Slow-mo (hold)', 'E'],
+    ['Ability', 'Q  ·  controller Y'],
     ['Restart', 'R'],
     ['Mute', 'M'],
 ];
@@ -119,12 +120,13 @@ const ROW_TOP = 262;
 const ROW_GAP = 14;
 
 // Armory panel
-const ARMORY_W = 980;
+// Four weapon cards (weapons.js WEAPON_ORDER) fit across the 1280 px view.
+const ARMORY_W = 1160;
 const ARMORY_H = 430;
 const ARMORY_TOP = (CONFIG.ARENA_HEIGHT - ARMORY_H) / 2;
-const CARD_W = 292;
+const CARD_W = 262;
 const CARD_H = 268;
-const CARD_GAP = 22;
+const CARD_GAP = 16;
 
 const pct = (m) => (m === 1 ? '—' : `${m > 1 ? '+' : '-'}${Math.round(Math.abs(m - 1) * 100)}%`);
 
@@ -176,8 +178,12 @@ export class MenuScene extends Phaser.Scene {
         this.modalTransitioning = false;  // true while a panel fades in
         this.pointerReleasedSinceOpen = true;
         this.pointerLockUntil = 0;
+        // Under Playwright the menu and the Loadout screen are skipped: the Game runs
+        // the saved loadout (tests that need the screens report webdriver = false).
         if (isAutomatedBrowser()) {
-            this.startMission();
+            this.starting = true;
+            this.registry.remove('coop');
+            this.scene.start('Game');
             return;
         }
 
@@ -709,7 +715,7 @@ export class MenuScene extends Phaser.Scene {
             .text(CX + ARMORY_W / 2 - 24, ARMORY_TOP + 30, '', { ...MONO, fontSize: '16px', fontStyle: 'bold', color: '#ffdd66' })
             .setOrigin(1, 0.5);
         const hint = this.add
-            .text(CX, ARMORY_TOP + ARMORY_H - 22, '1 / 2 / 3 or click a card to equip or unlock  ·  ESC or click outside to close', {
+            .text(CX, ARMORY_TOP + ARMORY_H - 22, `1-${CONFIG.WEAPON_ORDER.length} or click a card to equip or unlock  ·  ESC or click outside to close`, {
                 ...MONO, fontSize: '13px', color: '#7a8496',
             })
             .setOrigin(0.5);
@@ -811,6 +817,7 @@ export class MenuScene extends Phaser.Scene {
             [K.ONE]: 0, [K.NUMPAD_ONE]: 0,
             [K.TWO]: 1, [K.NUMPAD_TWO]: 1,
             [K.THREE]: 2, [K.NUMPAD_THREE]: 2,
+            [K.FOUR]: 3, [K.NUMPAD_FOUR]: 3,
         }[event.keyCode];
         if (index !== undefined) this.selectWeapon(index);
         else if (event.keyCode === K.ESC) this.closeArmory();
@@ -1428,12 +1435,15 @@ export class MenuScene extends Phaser.Scene {
     }
 
     // scene.start() shuts this scene down (cleanup below runs on 'shutdown').
-    // A solo start clears any co-op setup left from an earlier run.
+    // A solo start clears any co-op setup left from an earlier run and opens the
+    // Loadout screen (Phase 2), which starts the Game. Co-op goes straight in with
+    // the saved loadout (the lobby already is its pre-run screen).
     startMission(coop = false) {
         if (this.starting) return;
         this.starting = true;
         if (!coop) this.registry.remove('coop');
-        this.scene.start('Game');
+        this.registry.remove('runConfig'); // the next run is built fresh from the picks
+        this.scene.start(coop ? 'Game' : 'Loadout');
     }
 
     cleanup() {

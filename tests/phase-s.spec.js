@@ -1,6 +1,8 @@
-// Phase S: four characters (stats from characters.js; KAZE neutral), their passives
-// (VEX shadow trail, TITAN-X quake, NYX arc), unlocks by kills / best wave / shards,
-// the save fields, and the Characters panel (K, controller Back) with its input guard.
+/// Phase S: four characters, unlocks by kills / best wave / shards, the save fields,
+// and the Characters panel (K, controller Back) with its input guard.
+// Phase 2 moved the stats and passives into src/data/characters.js (Kairo on the
+// KAZE save ID, Vex, Titan-09 on TITAN_X, Nyx) and replaced the passives with
+// Flow State, Afterimage, Kinetic Armor and Overclock; the tests below follow that.
 import { test, expect } from '@playwright/test';
 
 const INTRO_SEEN = 'neon_katana_intro_seen';
@@ -56,11 +58,12 @@ const heroStats = (page) => page.evaluate(() => {
     const p = g.player;
     return {
         id: g.character.id, maxHp: p.maxHp, speed: p.charSpeedMult, reach: p.charReachMult,
-        airDashes: p.airDashMax, dashCd: p.dashCooldown(), passive: p.passive,
+        airDashes: p.airDashMax, dashCd: Math.round(p.dashCooldown() * 1000) / 1000, passive: p.passive,
+        jumpPower: p.jumpPower, gravity: p.gravityScale, airControl: p.airControl,
     };
 });
 
-test('the four characters follow the table; KAZE plays exactly like the old hero', async ({ page }) => {
+test('the four characters follow the registry table; a fresh save runs Kairo (KAZE)', async ({ page }) => {
     const errors = trackErrors(page);
     await page.addInitScript((key) => localStorage.setItem(key, '1'), INTRO_SEEN);
     await startRun(page);
@@ -68,32 +71,42 @@ test('the four characters follow the table; KAZE plays exactly like the old hero
         const c = await import('/src/characters.js');
         return {
             order: c.CHARACTER_ORDER,
+            names: c.CHARACTER_ORDER.map((id) => c.CHARACTERS[id].name),
             table: c.CHARACTER_ORDER.map((id) => {
-                const x = c.CHARACTERS[id];
+                const x = c.resolveCharacter(id);
                 return [id, x.speed, x.maxHp, x.reach, x.cdr, x.airDashes, x.passive];
             }),
             kaze: c.resolveCharacter('KAZE'),
+            unknown: c.resolveCharacter('SPOON').id,
             floor: c.characterMaxHp(1, 'VEX'),
         };
     });
     expect(data.order).toEqual(['KAZE', 'VEX', 'TITAN_X', 'NYX']);
+    expect(data.names).toEqual(['KAIRO', 'VEX', 'TITAN-09', 'NYX']);
     expect(data.table).toEqual([
-        ['KAZE', 1, 1, 1, 0, 1, null],
-        ['VEX', 1.25, 0.85, 1, 0, 2, 'shadowTrail'],
-        ['TITAN_X', 0.9, 1.4, 1.3, 0, 1, 'landStun'],
-        ['NYX', 1, 1, 1, 0.35, 1, 'chainLightning'],
+        ['KAZE', 1, 1, 1, 0, 1, 'FLOW_STATE'],
+        ['VEX', 1.25, 0.8, 1, 0.4, 2, 'AFTERIMAGE'],
+        ['TITAN_X', 0.88, 1.45, 1.3, -0.1, 1, 'KINETIC_ARMOR'],
+        ['NYX', 1, 1, 1, 0.25, 1, 'OVERCLOCK'],
     ]);
-    expect(data.kaze).toEqual({ id: 'KAZE', speed: 1, maxHp: 1, reach: 1, cdr: 0, airDashes: 1, passive: null });
+    expect(data.kaze).toEqual({
+        id: 'KAZE', speed: 1, maxHp: 1, reach: 1, cdr: 0, airDashes: 1,
+        jumpPower: 1, gravity: 1, airControl: 1, passive: 'FLOW_STATE',
+    });
+    expect(data.unknown).toBe('KAZE');
     expect(data.floor).toBe(1);
-    // A fresh save runs KAZE with the shipped numbers.
-    expect(await heroStats(page)).toEqual({ id: 'KAZE', maxHp: 100, speed: 1, reach: 1, airDashes: 1, dashCd: 500, passive: null });
+    // A fresh save runs Kairo with the base hero's movement numbers.
+    expect(await heroStats(page)).toEqual({
+        id: 'KAZE', maxHp: 100, speed: 1, reach: 1, airDashes: 1, dashCd: 500, passive: 'FLOW_STATE',
+        jumpPower: 1, gravity: 1, airControl: 1,
+    });
     expect(errors).toEqual([]);
 });
 
 for (const [id, expected] of [
-    ['VEX', { maxHp: 85, speed: 1.25, reach: 1, airDashes: 2, dashCd: 500, passive: 'shadowTrail' }],
-    ['TITAN_X', { maxHp: 140, speed: 0.9, reach: 1.3, airDashes: 1, dashCd: 500, passive: 'landStun' }],
-    ['NYX', { maxHp: 100, speed: 1, reach: 1, airDashes: 1, dashCd: 325, passive: 'chainLightning' }],
+    ['VEX', { maxHp: 80, speed: 1.25, reach: 1, airDashes: 2, dashCd: 300, passive: 'AFTERIMAGE', jumpPower: 1, gravity: 1, airControl: 1.1 }],
+    ['TITAN_X', { maxHp: 145, speed: 0.88, reach: 1.3, airDashes: 1, dashCd: 550, passive: 'KINETIC_ARMOR', jumpPower: 1.08, gravity: 1.2, airControl: 0.85 }],
+    ['NYX', { maxHp: 100, speed: 1, reach: 1, airDashes: 1, dashCd: 375, passive: 'OVERCLOCK', jumpPower: 1, gravity: 0.9, airControl: 1.5 }],
 ]) {
     test(`${id} plays with its own stats`, async ({ page }) => {
         await runAs(page, id);
@@ -101,11 +114,11 @@ for (const [id, expected] of [
     });
 }
 
-test('passives: VEX trail cuts once and feeds no combo; TITAN-X landing stuns; NYX arcs on the 4th and 8th slash', async ({ page }) => {
+test('AFTERIMAGE (Vex): a dash through an enemy leaves a trail that cuts once, feeds no combo and refunds the dash', async ({ page }) => {
     test.setTimeout(45_000);
     const errors = trackErrors(page);
     await runAs(page, 'VEX');
-    // Two rushers: one in the dash path (half a hit point left), one far away.
+    // Two rushers: one in the dash path (with less HP than the trail deals), one far away.
     await page.evaluate(() => {
         const g = window.__NEON.scene.getScene('Game');
         const p = g.player;
@@ -116,6 +129,9 @@ test('passives: VEX trail cuts once and feeds no combo; TITAN-X landing stuns; N
         a.sprite.body.reset(p.sprite.x + 70, p.sprite.y);
         b.sprite.body.reset(2250, 600);
         window.__killsBefore = g.kills;
+        window.__refund = null;
+        const original = p.abilities.refund.bind(p.abilities);
+        p.abilities.refund = (slot, f) => { const r = original(slot, f); window.__refund = { slot, f, r }; return r; };
     });
     await page.keyboard.down('Shift');
     await page.waitForTimeout(60);
@@ -123,9 +139,11 @@ test('passives: VEX trail cuts once and feeds no combo; TITAN-X landing stuns; N
     await page.waitForFunction(() => window.__NEON.scene.getScene('Game').kills === window.__killsBefore + 1, null, { timeout: 3_000 });
     const vex = await page.evaluate(() => {
         const g = window.__NEON.scene.getScene('Game');
-        return { combo: g.combo, trails: g.trails.length, hits: g.trails[0] ? g.trails[0].hit.size : -1 };
+        return { combo: g.combo, trails: g.trails.length, crossed: g.trails[0]?.crossed, hits: g.trails[0] ? g.trails[0].hit.size : -1 };
     });
-    expect(vex).toEqual({ combo: 0, trails: 1, hits: 1 });
+    expect(vex).toEqual({ combo: 0, trails: 1, crossed: true, hits: 1 });
+    // 50% of the 300 ms dash cooldown came back (dashCooldownRefund from the registry).
+    expect(await page.evaluate(() => window.__refund)).toEqual({ slot: 'dash', f: 0.5, r: 150 });
 
     // The same trail never cuts the same enemy twice.
     const twice = await page.evaluate(() => {
@@ -141,72 +159,108 @@ test('passives: VEX trail cuts once and feeds no combo; TITAN-X landing stuns; N
         return e.hp;
     });
     expect(twice).toBe(10);
+
+    // A dash that crosses nobody leaves nothing behind.
+    await page.waitForFunction(() => window.__NEON.scene.getScene('Game').trails.length === 0, null, { timeout: 3_000 });
+    await page.evaluate(() => {
+        const g = window.__NEON.scene.getScene('Game');
+        for (const e of g.enemies) e.sprite.body.reset(2250, 600);
+        g.player.dashCooldownTimer = 0;
+        g.player.facing = -1;
+    });
+    await page.keyboard.down('Shift');
+    await page.waitForTimeout(60);
+    await page.keyboard.up('Shift');
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => window.__NEON.scene.getScene('Game').trails.length)).toBe(0);
     expect(errors).toEqual([]);
 });
 
-test('TITAN-X: a double-jump landing stuns nearby enemies (bosses excluded) and freezes their AI', async ({ page }) => {
+test('KINETIC ARMOR (Titan-09): hits taken and parried both count; every 3rd fires a slam', async ({ page }) => {
     const errors = trackErrors(page);
     await runAs(page, 'TITAN_X');
-    // A real double jump reports doubleJumped on landing.
-    await page.evaluate(() => {
-        window.__landed = [];
-        window.__NEON.scene.getScene('Game').events.on('player-landed', (_pl, info) => window.__landed.push(info));
-    });
-    const tap = async () => { await page.keyboard.down('Space'); await page.waitForTimeout(60); await page.keyboard.up('Space'); };
-    await tap();
-    await page.waitForTimeout(120);
-    await tap();
-    await page.waitForFunction(() => window.__landed.length > 0, null, { timeout: 3_000 });
-    expect((await page.evaluate(() => window.__landed))[0].doubleJumped).toBe(true);
-
-    const quake = await page.evaluate(() => {
+    const out = await page.evaluate(() => {
         const g = window.__NEON.scene.getScene('Game');
         const p = g.player;
-        const [near, far] = g.enemies;
-        near.sprite.body.reset(p.sprite.x + 40, p.sprite.y);
-        far.sprite.body.reset(Math.min(2300, p.sprite.x + 600), p.sprite.y);
-        p.landShockReadyAt = 0;
-        g.onPlayerLanded(p, { doubleJumped: true, aerialSlash: false });
-        return { stunned: g.lastLandShock.stunned, near: near.stunnedUntil > g.runTime, far: !!(far.stunnedUntil > g.runTime) };
+        const [e, far] = g.enemies;
+        far.sprite.body.reset(2250, 600);
+        const take = () => { p.invincibleUntil = 0; return p.takeDamage(5, p.sprite.x + 50, 'melee'); };
+        const steps = [];
+        take();
+        steps.push({ count: p.kineticCount, slam: !!g.lastKineticSlam });
+        take();
+        steps.push({ count: p.kineticCount, slam: !!g.lastKineticSlam });
+        // Third: a melee parry (cut a rusher mid wind-up) counts as a blocked hit.
+        p.invincibleUntil = Infinity;
+        e.hp = 100;
+        e.invincibleUntil = 0;
+        e.state = 'telegraph';
+        e.sprite.body.reset(p.sprite.x + p.facing * 40, p.sprite.y);
+        p.slashState = 'active';
+        p.slashHits = new Set();
+        g.checkSlashHitsFor(p);
+        p.slashState = 'idle';
+        steps.push({ count: p.kineticCount, slam: !!g.lastKineticSlam });
+        return { steps, slam: g.lastKineticSlam && { count: g.lastKineticSlam.count, hits: g.lastKineticSlam.hits } };
     });
-    expect(quake).toEqual({ stunned: 1, near: true, far: false });
-    // Frozen: a stunned rusher doesn't move while the stun lasts.
-    const x0 = await page.evaluate(() => window.__NEON.scene.getScene('Game').enemies[0].sprite.x);
-    await page.waitForTimeout(250);
-    expect(Math.abs(await page.evaluate(() => window.__NEON.scene.getScene('Game').enemies[0].sprite.x) - x0)).toBeLessThan(2);
+    expect(out.steps).toEqual([{ count: 1, slam: false }, { count: 2, slam: false }, { count: 3, slam: true }]);
+    expect(out.slam).toEqual({ count: 3, hits: 1 });
     expect(errors).toEqual([]);
 });
 
-test('NYX: every 4th slash chains lightning to a nearby enemy at 60% damage', async ({ page }) => {
+test('OVERCLOCK (Nyx): a parry cuts the ability cooldown by 1.5 s and refunds 15% slow-mo energy', async ({ page }) => {
     const errors = trackErrors(page);
     await runAs(page, 'NYX');
-    const chains = await page.evaluate(() => {
+    const out = await page.evaluate(() => {
         const g = window.__NEON.scene.getScene('Game');
         const p = g.player;
-        p.facing = 1;
-        const [a, b] = g.enemies;
-        const out = [];
-        for (let n = 1; n <= 8; n++) {
-            for (const e of [a, b]) { e.hp = 100; e.invincibleUntil = 0; e.state = 'patrol'; }
-            a.sprite.body.reset(p.sprite.x + 40, p.sprite.y);
-            b.sprite.body.reset(p.sprite.x + 110, p.sprite.y);
-            g.lastChain = null;
-            p.startSlash();
-            p.slashState = 'active';
-            p.slashHits = new Set();
-            g.checkSlashHitsFor(p);
-            p.slashState = 'idle';
-            out.push({ n, chain: g.lastChain ? g.lastChain.count : 0, bLost: 100 - b.hp, aLost: 100 - a.hp });
-        }
-        return out;
+        const tc = g.timeController;
+        const [e, far] = g.enemies;
+        far.sprite.body.reset(2250, 600);
+        p.abilities.use('ability');
+        const before = p.abilities.remaining('ability');
+        tc.slowmoEnergy = 0;
+        e.hp = 100;
+        e.invincibleUntil = 0;
+        e.state = 'telegraph';
+        e.sprite.body.reset(p.sprite.x + p.facing * 40, p.sprite.y);
+        p.slashState = 'active';
+        p.slashHits = new Set();
+        g.checkSlashHitsFor(p);
+        p.slashState = 'idle';
+        return { ability: g.runConfig.abilityId, before, after: p.abilities.remaining('ability'), energy: tc.slowmoEnergy / tc.maxEnergy };
     });
-    const fired = chains.filter((c) => c.chain > 0).map((c) => c.n);
-    expect(fired).toEqual([4, 8]);
-    const fourth = chains[3];
-    expect(fourth.bLost / fourth.aLost).toBeCloseTo(0.6, 6);
-    expect(chains[0].bLost).toBe(0);
+    expect(out.ability).toBe('GRAVITY_WELL'); // Nyx's starting ability (no ability saved yet)
+    expect(out.before - out.after).toBe(1500);
+    expect(out.energy).toBeCloseTo(0.15, 6);
     expect(errors).toEqual([]);
 });
+
+test('FLOW STATE (Kairo): the combo window is 1 / 0.6 longer and S-Rank adds 20% damage', async ({ page }) => {
+    const errors = trackErrors(page);
+    await page.addInitScript((key) => localStorage.setItem(key, '1'), INTRO_SEEN);
+    await startRun(page);
+    const out = await page.evaluate(async () => {
+        const { CONFIG } = await import('/src/config.js');
+        const g = window.__NEON.scene.getScene('Game');
+        const base = g.playerDamage();
+        g.combo = 0;
+        g.bumpCombo();
+        const window1 = g.comboTimer;
+        const sMin = CONFIG.COMBO_RANKS.find((r) => r.rank === 'S').min;
+        g.combo = sMin - 1;
+        const belowS = g.playerDamage();
+        g.combo = sMin;
+        const atS = g.playerDamage();
+        g.combo = 0;
+        return { window1, decay: CONFIG.COMBO_DECAY_MS, base, belowS, atS };
+    });
+    expect(out.window1).toBeCloseTo(out.decay / 0.6, 6);
+    expect(out.belowS).toBe(out.base);
+    expect(out.atS / out.base).toBeCloseTo(1.2, 6);
+    expect(errors).toEqual([]);
+});
+
 
 test('unlocks: kills, best wave and shards; buying charges once; unknown ids are dropped; KAZE always owned', async ({ page }) => {
     const errors = trackErrors(page);
@@ -289,7 +343,7 @@ test('Characters panel: K opens it, 1-4 pick, ESC closes with the 150 ms lock (c
         return { modal: m.activeModal, label: m.heroLabel.text, game: window.__NEON.scene.isActive('Game'),
             states: m.charPanel ? m.charPanel.cards.map((c) => c.state.text) : null };
     });
-    expect((await menu()).label).toBe('HERO · KAZE');
+    expect((await menu()).label).toBe('HERO · KAIRO'); // Phase 2 display name for the KAZE save ID
 
     await page.keyboard.press('k');
     let s = await menu();
@@ -311,6 +365,10 @@ test('Characters panel: K opens it, 1-4 pick, ESC closes with the 150 ms lock (c
     // In a run, K is not a hotkey.
     await page.waitForTimeout(200);
     await page.keyboard.press('Space');
+    // Phase 2: SPACE opens the Loadout screen; ENTER deploys.
+    await page.waitForFunction(() => window.__NEON.scene.isActive('Loadout'));
+    await page.waitForTimeout(200); // past the Loadout arm delay
+    await page.keyboard.press('Enter');
     await page.waitForFunction(() => window.__NEON.scene.getScene('UI')?.dialogueVisible === true, null, { timeout: 10_000 });
     await page.keyboard.press('Tab');
     await page.waitForFunction(() => window.__NEON.scene.getScene('Game').dialogueActive === false);

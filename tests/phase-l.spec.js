@@ -295,15 +295,16 @@ test('Records panel: achievements with progress, the Run Archive and Mastery, sw
     const joined = p.texts.join('\n');
     expect(joined).toContain('RUNS 2');
     expect(joined).toContain('TRUE ENDINGS 1');
-    expect(joined).toContain('KATANA  ·  MASTERY II');
-    expect(joined).toContain('HEAVY CLAYMORE  ·  MASTERY I');
-    expect(joined).toContain('TWIN DAGGERS  ·  MASTERY —');
+    // Phase 2 weapon names (weapons.js): CYBER-KATANA, HEAVY NODACHI, TWIN KUNAI.
+    expect(joined).toContain('CYBER-KATANA  ·  MASTERY II');
+    expect(joined).toContain('HEAVY NODACHI  ·  MASTERY I');
+    expect(joined).toContain('TWIN KUNAI  ·  MASTERY —');
     const rows = p.texts.filter((t) => /^\d{4}-\d{2}-\d{2}/.test(t));
     expect(rows).toHaveLength(2);
     expect(rows[0]).toContain('TRUE END');
     expect(rows[0]).toContain('30/30');
     expect(rows[1]).toContain('DEFEAT');
-    expect(rows[1]).toContain('HEAVY CLAYMORE');
+    expect(rows[1]).toContain('HEAVY NODACHI');
 
     // Tab clicks: tab 1 at x = 640 - 140, y = 60 + 72.
     const tab0 = await toPage(page, 500, 132);
@@ -339,7 +340,8 @@ test('Records panel: achievements with progress, the Run Archive and Mastery, sw
     await page.keyboard.press('a');
     const armory = await page.evaluate(() => window.__NEON.scene.getScene('MenuScene').armory.container.list
         .filter((o) => typeof o.text === 'string' && o.text.startsWith('MASTERY')).map((o) => o.text));
-    expect(armory).toEqual(['MASTERY II  ·  120 kills', 'MASTERY I  ·  96 kills', 'MASTERY —  ·  0 kills']);
+    // Phase 2 adds a 4th Armory weapon (RAIL_SPEAR, no kills yet).
+    expect(armory).toEqual(['MASTERY II  ·  120 kills', 'MASTERY I  ·  96 kills', 'MASTERY —  ·  0 kills', 'MASTERY —  ·  0 kills']);
     expect(errors).toEqual([]);
 });
 
@@ -368,6 +370,10 @@ test('Records panel: the panel swallows clicks over the buttons, an outside clic
     const start = await toPage(page, 640, pos.start);
     await page.mouse.move(start.x, start.y);
     await page.mouse.down();
+    // Phase 2: START opens the Loadout screen; ENTER deploys with the button still held.
+    await page.waitForFunction(() => window.__NEON.scene.isActive('Loadout'));
+    await page.waitForTimeout(200); // past the Loadout arm delay
+    await page.keyboard.press('Enter');
     await page.waitForFunction(() => window.__NEON.scene.getScene('UI')?.dialogueVisible === true, null, { timeout: 10_000 });
     await page.evaluate(async () => {
         const { audio } = await import('/src/audio.js');
