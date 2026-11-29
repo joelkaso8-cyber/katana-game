@@ -24,6 +24,8 @@ import { PerkSystem } from '../systems/PerkSystem.js';
 import { WaveDirector } from '../systems/WaveDirector.js';
 import { BossDirector } from '../systems/BossDirector.js';
 import { ShrineSystem } from '../systems/ShrineSystem.js';
+import { RainSystem } from '../systems/RainSystem.js';
+import { PerfGuard } from '../systems/PerfGuard.js';
 
 export class SovereignGameScene extends Phaser.Scene {
     constructor() {
@@ -45,8 +47,14 @@ export class SovereignGameScene extends Phaser.Scene {
         this.physics.world.setBounds(0, 0, SOV.WORLD_W, SOV.WORLD_H);
         this.cameras.main.setBackgroundColor(SOV.COLORS.bg).setBounds(0, 0, SOV.WORLD_W, SOV.WORLD_H);
 
-        // Arena: neon grid floor and a glowing boundary.
-        this.add.tileSprite(0, 0, SOV.WORLD_W, SOV.WORLD_H, 'sov_grid').setOrigin(0).setDepth(0);
+        // Arena: a glass deck over a neon city. Three pixel-art city layers scroll slower than the
+        // camera (parallax 0.1 / 0.3 / 0.6) under the translucent wet floor (1.0). The layers cover the
+        // world plus a margin, so the boss-intro zoom-out never shows an edge. Texture pixels at 2x.
+        const M = 400;
+        [['bg-skyline', 0.1], ['bg-bridges', 0.3], ['bg-near', 0.6], ['bg-floor', 1]].forEach(([key, f], i) => {
+            this.add.tileSprite(-M, -M, SOV.WORLD_W + 2 * M, SOV.WORLD_H + 2 * M, key)
+                .setOrigin(0).setScrollFactor(f).setTileScale(2).setDepth(-4 + i);
+        });
         const wall = this.add.graphics().setDepth(2);
         for (let i = 0; i < 4; i++) {
             wall.lineStyle(12 - i * 3, SOV.COLORS.wall, 0.15 + i * 0.25);
@@ -60,6 +68,8 @@ export class SovereignGameScene extends Phaser.Scene {
         this.combo = new ComboSystem();
         this.splatter = new SplatterManager(this, 1);
         this.restartSys = new RestartSystem(this);
+        this.rain = new RainSystem(this);
+        this.perfGuard = new PerfGuard(this);
         this.audioSys = new AudioSystem(this);
         this.pools = new PoolManager(this);
         this.fx = new FxSystem(this, this.pools);
@@ -238,6 +248,8 @@ export class SovereignGameScene extends Phaser.Scene {
             if (this.waves) this.waves.update(simDt);
         }
         this.splatter.flush();
+        this.rain.update(realDt, fsm.simulating ? fsm.timeScale : 0);
+        if (fsm.acceptsInput) this.perfGuard.sample(delta);
         this.juice.updateCamera(realDt);
         if (!this.audioSys.music && this.audioSys.ready && !fsm.is(STATE.DEAD) && !fsm.is(STATE.RESTARTING)) this.audioSys.startMusic();
         this.audioSys.setIntensity(this.combo.rankLevel());

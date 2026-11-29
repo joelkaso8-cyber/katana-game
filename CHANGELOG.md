@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-11-29 — Neon Sovereign pixel art
+
+- `PixelArtFactory` draws all Sovereign characters and backgrounds at runtime (no image files): 3 Katana-style player sets, 3 enemy archetypes, 3 bosses, 4 seamless parallax layers, rain streaks. Old placeholder shapes removed.
+- `src/anim/Animations.js` registers 33 animations under `sov:` keys (the campaign already owns `player-idle`, `player-run`, `player-hit`, `player-death`).
+- Sprites face their target (flipX) instead of rotating; animations follow actions (slash, Dash-Slash, parry, hit, death, rusher lunge, shooter muzzle flash, elite shield break, boss attacks).
+- Mobile Adaptive Guardrail (`PerfGuard`): under 45 FPS, rain 200 -> 100 -> 40 and splatter 40 -> 20 -> 10 draws per frame.
+- Tests: 227 -> 240 (smoke.spec.js pixel-art checks, `tests/sovereign-pixelart.spec.js`).
+
 ## 2026-11-29 — Neon Sovereign mode
 
 A new top-down action-roguelite mode, reached from the main menu (N). The campaign, Co-op, the Loadout screen and the audio unlock gate are unchanged.

@@ -5,6 +5,10 @@
 //   dummy   — static target (feel test)
 // Bosses use the same entity fields (BossDirector drives their attacks).
 import { SOV, waveHpMult, waveSpeedMult } from '../data/sovereign.js';
+import { animKey } from '../anim/Animations.js';
+
+// Pixel-art animation per archetype (PixelArtFactory); bosses pass their own via extra.anim.
+const ANIM = { rusher: 'enemy-rusher-scuttle', shooter: 'enemy-shooter-hover', elite: 'enemy-shielded-walk' };
 
 export class EnemySystem {
     constructor(scene, pools) {
@@ -18,7 +22,8 @@ export class EnemySystem {
     spawn(type, x, y, wave = 1, extra = {}) {
         if (this.list.length >= SOV.POOL_CAPS.enemies) return null;
         const def = SOV.ENEMY_TYPES[type] || SOV.ENEMY_TYPES.rusher;
-        const e = this.pools.get('enemies', extra.texture || `sov_${type}`, x, y);
+        const anim = extra.anim || ANIM[type];
+        const e = this.pools.get('enemies', anim || 'sov_dummy', x, y);
         if (!e) return null;
         const hp = extra.hp ?? SOV.BASE_ENEMY_HP * def.hpMult * (type === 'dummy' ? 1 : waveHpMult(wave));
         Object.assign(e, {
@@ -33,16 +38,30 @@ export class EnemySystem {
         e.maxShield = e.shield;
         const curse = this.scene.shrines && this.scene.shrines.curse;
         if (curse && curse.onSpawn) curse.onSpawn(e);
-        e.setDepth(extra.isBoss ? 12 : 10).setScale(1).setAlpha(1);
+        e.setDepth(extra.isBoss ? 12 : 10).setScale(anim ? 2 : 1).setAlpha(1).setFlipX(false);
+        if (anim) e.play({ key: animKey(anim), startFrame: Math.floor(Math.random() * 3) });
+        if (type === 'elite') e.shieldImg = this.scene.add.sprite(x, y, 'enemy-shielded-shield').setScale(2.2).setDepth(11).play(animKey('enemy-shielded-shield'));
         this.list.push(e);
         return e;
     }
 
     remove(e) {
         e.alive = false;
+        e.anims.stop();
+        this.dropShield(e, false);
         const i = this.list.indexOf(e);
         if (i >= 0) this.list.splice(i, 1);
         this.pools.release('enemies', e);
+    }
+
+    /** Removes the hex shield overlay; `broken` plays the break flash first. */
+    dropShield(e, broken) {
+        const img = e.shieldImg;
+        if (!img) return;
+        e.shieldImg = null;
+        if (!broken) { img.destroy(); return; }
+        img.play(animKey('enemy-shielded-break'));
+        img.once('animationcomplete', () => img.destroy());
     }
 
     clear() {
@@ -86,7 +105,11 @@ export class EnemySystem {
                     vx = (dx / dist) * e.speed;
                     vy = (dy / dist) * e.speed;
                 }
-                e.rotation = Math.atan2(dy, dx);
+                e.setFlipX(dx < 0);
+                if (e.type === 'rusher') {
+                    const want = animKey(dist < 110 ? 'enemy-rusher-lunge' : 'enemy-rusher-scuttle');
+                    if (e.anims.currentAnim && e.anims.currentAnim.key !== want) e.play(want);
+                }
             }
             // Soft separation so hordes spread instead of stacking.
             for (const o of list) {
@@ -109,6 +132,7 @@ export class EnemySystem {
             e.kby *= kd;
             e.x = Math.max(e.r, Math.min(SOV.WORLD_W - e.r, e.x));
             e.y = Math.max(e.r, Math.min(SOV.WORLD_H - e.r, e.y));
+            if (e.shieldImg) e.shieldImg.setPosition(e.x, e.y);
             if (now < e.flashUntil) e.setTintFill(0xffffff);
             else if (stunned) e.setTint(0x7a8496);
             else if (e.type === 'shooter' && now < e.telegraphUntil) e.setTint(0xff99ff);
@@ -127,6 +151,7 @@ export class EnemySystem {
             e.telegraphUntil = 0;
             e.nextShot = now + def.fireMs;
             this.scene.projectiles.fire(e.x + ux * e.r, e.y + uy * e.r, ux * def.projSpeed, uy * def.projSpeed);
+            e.play(animKey('enemy-shooter-fire')).chain(animKey('enemy-shooter-hover'));
             this.scene.audioSys.shoot();
         }
     }

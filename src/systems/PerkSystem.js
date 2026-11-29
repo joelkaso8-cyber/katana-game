@@ -221,7 +221,7 @@ export class PerkSystem {
             this.phantoms = this.phantoms.filter((ph) => s.simNow < ph.at);
             for (const { d } of due) {
                 const half = s.player.dashWidth / 2;
-                for (let k = 0; k <= 3; k++) s.fx.afterimage(d.x0 + (d.x1 - d.x0) * (k / 3), d.y0 + (d.y1 - d.y0) * (k / 3), Math.atan2(d.dy, d.dx), 0xff3355);
+                for (let k = 0; k <= 3; k++) s.fx.afterimage(d.x0 + (d.x1 - d.x0) * (k / 3), d.y0 + (d.y1 - d.y0) * (k / 3), s.player.sprite, 0xff3355);
                 for (const e of [...s.enemies.list]) {
                     const vx = d.x1 - d.x0;
                     const vy = d.y1 - d.y0;

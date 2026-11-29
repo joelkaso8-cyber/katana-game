@@ -3,12 +3,18 @@
 // All timers run on the player's own clock (pNow), which stops during hitstop and
 // overlays and runs at 0.85x in slow-mo, the same blend the campaign uses.
 import { SOV } from '../data/sovereign.js';
+import { STYLE_ART, playerKey } from './PixelArtFactory.js';
+import { animKey } from '../anim/Animations.js';
 
 export class SovereignPlayer {
     constructor(scene, x, y, stats) {
         this.scene = scene;
         this.stats = stats;
-        this.sprite = scene.add.image(x, y, 'sov_player').setDepth(20);
+        this.art = STYLE_ART[stats.style] || 'katana';
+        // 32 px pixel-art frames drawn at 2x; the hit circle (r 14) is unchanged.
+        this.sprite = scene.add.sprite(x, y, playerKey('idle', this.art)).setScale(2).setDepth(20);
+        this.slashAnimUntil = 0;
+        this.hitAnimUntil = 0;
         this.w = SOV.PLAYER_W;
         this.r = SOV.PLAYER_RADIUS;
         this.vx = 0;
@@ -49,6 +55,7 @@ export class SovereignPlayer {
     tryAttack() {
         if (this.dead || this.dashing || this.pNow < this.slashReadyAt) return false;
         this.slashReadyAt = this.pNow + this.stats.slashCooldown;
+        this.slashAnimUntil = this.pNow + 180;
         this.scene.combat.slash(this, this.aim);
         return true;
     }
@@ -105,6 +112,7 @@ export class SovereignPlayer {
         if (this.dead || this.invulnerable) return false;
         this.hp = Math.max(0, this.hp - amount);
         this.invulnUntil = this.pNow + SOV.HURT_GRACE_MS;
+        this.hitAnimUntil = this.pNow + 220;
         this.scene.juice.shake(this.x - fromX, this.y - fromY, 12);
         this.scene.audioSys.hurt();
         this.scene.events.emit('player:hurt', amount);
@@ -133,7 +141,10 @@ export class SovereignPlayer {
                 this.rechargeLeft = this.charges < this.stats.dashCharges ? this.stats.dashCooldown : 0;
             }
         } else this.rechargeLeft = 0;
-        if (this.dead) return;
+        if (this.dead) {
+            this.animate();
+            return;
+        }
 
         const move = input.moveVector();
         if (input.mouseAiming()) {
@@ -157,7 +168,7 @@ export class SovereignPlayer {
             if (age <= SOV.DASH_ACTIVE_MS + ms) this.scene.combat.dashSweep(this, d, d.px, d.py, s.x, s.y);
             const every = SOV.DASH_DURATION_MS / SOV.AFTERIMAGES;
             while (d.images < SOV.AFTERIMAGES && age >= d.images * every) {
-                this.scene.fx.afterimage(s.x, s.y, this.aim, SOV.COLORS.dash);
+                this.scene.fx.afterimage(s.x, s.y, s, SOV.COLORS.dash);
                 d.images++;
             }
             if (age >= SOV.DASH_DURATION_MS) this.endDash();
@@ -172,9 +183,24 @@ export class SovereignPlayer {
             s.y += this.vy * dt;
             this.clamp();
         }
-        s.rotation = this.aim;
+        s.setFlipX(Math.cos(this.aim) < 0);
+        this.animate();
         const blink = this.pNow < this.invulnUntil && !this.dash && Math.floor(this.pNow / 60) % 2;
         s.setAlpha(blink ? 0.4 : 1);
+    }
+
+    /** Picks the animation for the current action (death > hit > dash > parry > slash > run > idle). */
+    animate() {
+        const a = this.dead ? 'death'
+            : this.pNow < this.hitAnimUntil ? 'hit'
+                : this.dash ? 'dash-slash'
+                    : this.parrying ? 'parry'
+                        : this.pNow < this.slashAnimUntil ? 'slash'
+                            : Math.hypot(this.vx, this.vy) > 40 ? 'run' : 'idle';
+        const key = animKey(playerKey(a, this.art));
+        const anims = this.sprite.anims;
+        if (anims.currentAnim && anims.currentAnim.key === key) return;
+        if (this.scene.anims.exists(key)) this.sprite.play(key);
     }
 
     endDash() {

@@ -7,7 +7,7 @@ The game is a static site. One build produces everything a host needs.
 ```bash
 npm install          # first time only
 npm run build        # writes the dist/ folder
-npm test             # optional: the full Playwright suite (227 tests)
+npm test             # optional: the full Playwright suite (240 tests)
 ```
 
 The deployable folder is **`C:\Users\Joel1\katana-game\dist`**. It holds `index.html`, `assets/` (the game code and the Phaser engine), the sprite PNGs and `sheets/`. A clean build prints no warnings.

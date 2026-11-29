@@ -23,7 +23,10 @@ window.__NEON = new Phaser.Game({
     height: CONFIG.ARENA_HEIGHT,
     parent: 'game',
     backgroundColor: CONFIG.BG_COLOR,
+    // pixelArt already implies these two; stated so the pixel-art contract is explicit.
     pixelArt: true,
+    roundPixels: true,
+    antialias: false,
     // Touch controls need several fingers at once (move + jump + slash).
     input: { activePointers: 4 },
     physics: {

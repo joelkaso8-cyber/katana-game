@@ -16,7 +16,7 @@ export class GameOverScene extends Phaser.Scene {
         const score = runScore({ kills: 0, elitesKilled: 0, bossesKilled: 0, waveReached: 0, maxComboKills: 0, ...s });
         const best = s.prevHigh || 0;
         this.cameras.main.setBackgroundColor(SOV.COLORS.bg);
-        this.add.tileSprite(0, 0, W, SOV.VIEW_H, 'sov_grid').setOrigin(0).setAlpha(0.4);
+        this.add.tileSprite(0, SOV.VIEW_H - 256, W, 256, 'bg-skyline').setOrigin(0).setTileScale(2).setAlpha(0.55);
         this.add.text(W / 2, 100, 'SIGNAL LOST', { fontFamily: F, fontSize: '58px', fontStyle: 'bold', color: '#ff3355' }).setOrigin(0.5);
         this.add.text(W / 2, 168, `SCORE ${score}${score > best ? '   ★ NEW HIGH SCORE' : `   ·   BEST ${best}`}`, {
             fontFamily: F, fontSize: '24px', fontStyle: 'bold', color: '#ffffff',

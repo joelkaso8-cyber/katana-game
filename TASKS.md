@@ -100,3 +100,5 @@ Settings and saves live under new keys (`neon_sovereign_v1_*`), so the campaign'
 - 2026-11-29: Phase 4 done. MetaSave (one console.warn call site), Armory + ArmoryScene, styles via applyMeta;
   `tests/sovereign-phase4.spec.js` (8 tests), suite 219/219.
 - 2026-11-29: Phase 5 done. `tests/sovereign-phase5.spec.js` (8 tests). Final audit in the summary at the top.
+- 2026-11-29: Pixel art (PIXEL_ART_PROMPT.md) done: PixelArtFactory + Animations.js wired into Sovereign; anim keys prefixed `sov:`
+  after finding the campaign's global `player-idle` etc. anims were hijacking the Sovereign player. Suite 240/240.

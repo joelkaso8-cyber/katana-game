@@ -48,6 +48,7 @@ export class CombatSystem {
             dmg *= 1 - SOV.SHIELD_BLOCK;
             if (e.shield <= 0) {
                 this.scene.audioSys.shieldBreak();
+                this.scene.enemies.dropShield(e, true);
                 this.scene.fx.burst(e.x, e.y, 0xffc94d, 16, 360);
                 this.scene.events.emit('enemy:shieldBroken', e);
             }

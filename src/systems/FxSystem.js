@@ -15,6 +15,8 @@ export class FxSystem {
         p.life = p.maxLife = o.life || 300;
         p.fade = o.fade !== false;
         p.shrink = o.shrink || 0;
+        if (o.frame !== undefined) p.setFrame(o.frame);
+        p.setFlipX(!!o.flipX);
         p.setTint(o.tint ?? 0xffffff).setDepth(o.depth ?? 6).setRotation(o.rot || 0)
             .setScale(o.scale || 1).setAlpha(o.alpha ?? 1).setBlendMode(o.add ? 1 : 0);
         this.live.push(p);
@@ -29,8 +31,9 @@ export class FxSystem {
         }
     }
 
-    afterimage(x, y, rot, tint) {
-        this.spawn('sov_player', x, y, { rot, tint, life: 180, alpha: 0.55, depth: 7, add: true });
+    /** A tinted copy of `src` (a sprite) at x, y: its current frame, facing and scale. */
+    afterimage(x, y, src, tint) {
+        this.spawn(src.texture.key, x, y, { frame: src.frame.name, flipX: src.flipX, scale: src.scaleX, tint, life: 180, alpha: 0.55, depth: 7, add: true });
     }
 
     arc(x, y, angle, tint, scale = 1) {

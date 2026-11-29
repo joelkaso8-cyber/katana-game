@@ -40,3 +40,63 @@ test('fresh localStorage has no records', async ({ page }) => {
     );
     expect(values).toEqual([null, null]);
 });
+
+// ----- Neon Sovereign pixel art (PIXEL_ART_PROMPT.md §5) -----
+
+async function bootSovereign(page, mode = 'run') {
+    await page.goto('/');
+    await page.waitForFunction(() => !!window.__sov);
+    await page.evaluate((m) => window.__sov.start(m), mode);
+}
+
+test('pixel art: player, enemy, boss and all 4 background textures exist', async ({ page }) => {
+    await bootSovereign(page, 'feeltest');
+    const missing = await page.evaluate(() => [
+        'player-idle', 'player-run', 'player-slash', 'player-dash-slash', 'player-parry', 'player-hit', 'player-death',
+        'enemy-rusher-scuttle', 'enemy-shooter-hover', 'enemy-shielded-walk',
+        'boss-chrono_enforcer', 'boss-volt_behemoth', 'boss-crimson_samurai',
+        'bg-skyline', 'bg-bridges', 'bg-near', 'bg-floor',
+    ].filter((k) => !window.__NEON.textures.exists(k)));
+    expect(missing).toEqual([]);
+});
+
+test('pixel art: every animation key in Animations.js is registered', async ({ page }) => {
+    await bootSovereign(page, 'feeltest');
+    const r = await page.evaluate(async () => {
+        const { ANIMATION_KEYS } = await import('/src/anim/Animations.js');
+        return { n: ANIMATION_KEYS.length, missing: ANIMATION_KEYS.filter((k) => !window.__NEON.anims.exists(k)) };
+    });
+    expect(r.n).toBe(33); // 3 styles x 7 player anims + 12 enemy / boss anims
+    expect(r.missing).toEqual([]);
+});
+
+test('pixel art: all three player styles generate without error', async ({ page }) => {
+    await bootSovereign(page, 'feeltest');
+    const r = await page.evaluate(async () => {
+        const { PixelArtFactory, PLAYER_STYLES } = await import('/src/systems/PixelArtFactory.js');
+        const out = {};
+        for (const s of PLAYER_STYLES) {
+            try {
+                const keys = PixelArtFactory.use(window.__NEON.textures).generatePlayer(s);
+                out[s] = keys.every((k) => window.__NEON.textures.exists(k)) ? keys.length : 'missing';
+            } catch (e) { out[s] = e.message; }
+        }
+        return out;
+    });
+    expect(r).toEqual({ katana: 7, twin: 7, odachi: 7 });
+});
+
+test('pixel art: ~2 s of gameplay holds actualFps >= 50', async ({ page }) => {
+    await bootSovereign(page, 'run');
+    await page.waitForFunction(() => window.__sov.game().enemies.count >= 10, null, { timeout: 8000 });
+    const fps = await page.evaluate(async () => {
+        window.__sov.game().player.godMode = true;
+        const samples = [];
+        for (let i = 0; i < 10; i++) {
+            await new Promise((res) => setTimeout(res, 200));
+            samples.push(window.__NEON.loop.actualFps);
+        }
+        return samples.reduce((a, b) => a + b, 0) / samples.length;
+    });
+    expect(fps).toBeGreaterThanOrEqual(50);
+});

@@ -21,6 +21,7 @@ export class SplatterManager {
         this.frameDraws = 0;
         this.peakFrameDraws = 0;
         this.density = 1;           // armory splatterDensity
+        this.maxDraws = SOV.SPLATTER_MAX_DRAWS_PER_FRAME; // PerfGuard lowers it on slow devices
         scene.events.once('shutdown', this.destroy, this);
     }
 
@@ -52,7 +53,7 @@ export class SplatterManager {
         this.frameDraws = 0;
         if (!this.queue.length || !this.stamp) return;
         const k = SOV.SPLATTER_SCALE;
-        const n = Math.min(SOV.SPLATTER_MAX_DRAWS_PER_FRAME, this.queue.length);
+        const n = Math.min(this.maxDraws, this.queue.length);
         const batch = this.queue.splice(0, n);
         for (const s of batch) {
             this.stamp.setTexture(s.key).setTint(s.color).setScale(s.scale / k).setRotation(s.rot).setAlpha(0.75);

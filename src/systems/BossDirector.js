@@ -5,6 +5,7 @@
 // Kill: 'boss:killed', 80 ms hitstop, 25 Cyber Cores (x2 on a first clear), a High-Tier draft.
 import { SOV, bossStatsFor } from '../data/sovereign.js';
 import { STATE } from './GameStateMachine.js';
+import { animKey } from '../anim/Animations.js';
 
 const INTRO_MS = 2200;
 const RED = 0xff3355;
@@ -16,6 +17,9 @@ const ATTACKS = [
     ['charge', 'fan', 'cross'],         // Crimson Samurai
 ];
 const TIMING = { tele: 850, recover: 900 };
+const ART = ['boss-chrono_enforcer', 'boss-volt_behemoth', 'boss-crimson_samurai'];
+// Attacks that play the boss's attack animation (then back to idle).
+const ATTACK_ANIM = { slam: 'boss-volt_behemoth-slam', chain: 'boss-volt_behemoth-slam', charge: 'boss-crimson_samurai-iai', cross: 'boss-crimson_samurai-iai' };
 
 export class BossDirector {
     constructor(scene) {
@@ -38,7 +42,7 @@ export class BossDirector {
         const bx = Math.max(200, Math.min(SOV.WORLD_W - 200, p.x));
         const by = Math.max(200, Math.min(SOV.WORLD_H - 200, p.y - 240));
         const b = s.enemies.spawn('boss', bx, by, wave, {
-            texture: `sov_boss_${this.archetype}`, hp: st.hp, shield: st.armor, r: 46, isBoss: true,
+            anim: ART[this.archetype], hp: st.hp, shield: st.armor, r: 46, isBoss: true,
         });
         b.bossName = SOV.BOSS_NAMES[this.archetype];
         b.speed = 0;
@@ -113,11 +117,12 @@ export class BossDirector {
         const dx = p.x - b.x;
         const dy = p.y - b.y;
         const dist = Math.hypot(dx, dy) || 1;
+        b.setFlipX(dx < 0);
         if (!this.summoned && b.hp <= b.maxHp / 2) this.summon();
 
         if (this.phase === 'idle') {
             // Archetype movement: hover at range / advance / circle-strafe.
-            const want = [320, 160, 260][this.archetype];
+            const want = [240, 160, 260][this.archetype]; // keep the boss on screen below the HUD
             const dir = dist > want ? 1 : -0.6;
             const sp = [120, 70, 150][this.archetype];
             let vx = (dx / dist) * sp * dir;
@@ -190,6 +195,7 @@ export class BossDirector {
             return Math.hypot(x0 + vx * t - p.x, y0 + vy * t - p.y) <= w / 2 + p.r;
         };
         s.juice.shake(Math.cos(a.ang), Math.sin(a.ang), 10);
+        if (ATTACK_ANIM[a.name]) b.play(animKey(ATTACK_ANIM[a.name])).chain(animKey(ART[this.archetype]));
         switch (a.name) {
             case 'ring': for (let i = 0; i < 16; i++) this.orb((i / 16) * Math.PI * 2, 230); break;
             case 'timebeam':
@@ -230,7 +236,7 @@ export class BossDirector {
             const sy = a.sy ?? (a.sy = b.y);
             b.x = Math.max(60, Math.min(SOV.WORLD_W - 60, sx + (a.tx - sx) * t));
             b.y = Math.max(60, Math.min(SOV.WORLD_H - 60, sy + (a.ty - sy) * t));
-            this.scene.fx.afterimage(b.x, b.y, a.ang, RED);
+            this.scene.fx.afterimage(b.x, b.y, b, RED);
         }
     }
 

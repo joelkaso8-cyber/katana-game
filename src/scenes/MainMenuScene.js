@@ -17,7 +17,7 @@ export class MainMenuScene extends Phaser.Scene {
     create() {
         this.panel = null;
         this.cameras.main.setBackgroundColor(SOV.COLORS.bg);
-        this.add.tileSprite(0, 0, W, SOV.VIEW_H, 'sov_grid').setOrigin(0).setAlpha(0.6);
+        this.add.tileSprite(0, SOV.VIEW_H - 256, W, 256, 'bg-skyline').setOrigin(0).setTileScale(2).setAlpha(0.55);
         this.add.text(W / 2, 120, 'NEON SOVEREIGN', { fontFamily: F, fontSize: '64px', fontStyle: 'bold', color: '#ff2bd6' }).setOrigin(0.5);
         this.add.text(W / 2, 178, 'Endless top-down bullet-heaven. One life. Every run feeds the next.', {
             fontFamily: F, fontSize: '16px', color: SOV.COLORS.dim,

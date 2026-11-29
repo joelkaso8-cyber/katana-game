@@ -23,7 +23,7 @@ export class ArmoryScene extends Phaser.Scene {
         this.armory = new Armory(this.registry.get('sovMeta'));
         const meta = this.armory.meta.data;
         this.cameras.main.setBackgroundColor(SOV.COLORS.bg);
-        this.add.tileSprite(0, 0, W, SOV.VIEW_H, 'sov_grid').setOrigin(0).setAlpha(0.4);
+        this.add.tileSprite(0, SOV.VIEW_H - 256, W, 256, 'bg-skyline').setOrigin(0).setTileScale(2).setAlpha(0.55);
         this.add.text(W / 2, 40, 'ARMORY', { fontFamily: F, fontSize: '40px', fontStyle: 'bold', color: '#ffb84d' }).setOrigin(0.5);
         this.add.text(W / 2, 82, `CYBER CORES ${meta.cores}`, { fontFamily: F, fontSize: '20px', fontStyle: 'bold', color: hex(SOV.COLORS.core) }).setOrigin(0.5);
         this.msg = this.add.text(W / 2, 108, '', { fontFamily: F, fontSize: '14px', color: '#ff6677' }).setOrigin(0.5);
