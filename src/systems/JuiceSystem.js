@@ -20,6 +20,7 @@ export class JuiceSystem {
         this.cappedCount = 0;
         this.shakeCount = 0;
         this.kick = { x: 0, y: 0 };
+        this.look = { x: 0, y: 0 };  // smoothed aim look-ahead
         this.energy = 1;
         this.drainMult = 1;        // < 1 with the slowMoMax upgrade
         this.slowmoScale = SOV.SLOWMO_SCALE;
@@ -92,12 +93,18 @@ export class JuiceSystem {
         if (k) this.scene.cameras.main.shake(ms, intensity * k);
     }
 
-    /** Springs the kick back and applies it to the camera follow offset. */
+    /** Springs the kick back, eases the look-ahead toward the aim, applies both to the follow offset. */
     updateCamera(realDt) {
         const decay = Math.pow(0.0005, realDt); // ~90% gone after 0.3 s
         this.kick.x *= decay;
         this.kick.y *= decay;
-        this.scene.cameras.main.setFollowOffset(this.kick.x, this.kick.y);
+        const p = this.scene.player;
+        const L = p && !p.dead ? SOV.CAMERA_LOOKAHEAD : 0;
+        const k = 1 - Math.pow(0.03, realDt);
+        this.look.x += ((p ? Math.cos(p.aim) * L : 0) - this.look.x) * k;
+        this.look.y += ((p ? Math.sin(p.aim) * L : 0) - this.look.y) * k;
+        // Phaser centres on target - offset, so the look-ahead goes in negated.
+        this.scene.cameras.main.setFollowOffset(this.kick.x - this.look.x, this.kick.y - this.look.y);
     }
 
     // ----- Slow-mo energy -----

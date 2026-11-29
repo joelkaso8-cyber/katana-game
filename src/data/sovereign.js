@@ -9,6 +9,8 @@ export const SOV = {
     WORLD_H: 2400,
     GRID: 80,
     CAMERA_LERP: 0.12,
+    CAMERA_ZOOM: 1.8,           // gameplay camera; the HUD scene stays at 1x
+    CAMERA_LOOKAHEAD: 90,       // world px the camera leans toward the aim direction
 
     // States of SovereignGameScene.state
     STATES: ['PLAY', 'HITSTOP', 'SLOWMO', 'PERK_DRAFT', 'BOSS_INTRO', 'SHRINE', 'PAUSED', 'DEAD', 'RESTARTING'],
@@ -40,7 +42,7 @@ export const SOV = {
     DASH_DAMAGE: 50,
     DASH_REFUND_ONE: 0.5,       // >= 1 kill
     DASH_REFUND_THREE: 1.0,     // >= 3 kills
-    AFTERIMAGES: 3,
+    AFTERIMAGES: 6,
 
     // Crits
     CRIT_CHANCE: 0.15,
@@ -85,7 +87,7 @@ export const SOV = {
     COMBO_DECAY_PER_S: 0.2,
     COMBO_RANKS: [
         { rank: 'C', min: 10, color: 0x66e0ff },
-        { rank: 'B', min: 25, color: 0x66ff88 },
+        { rank: 'B', min: 25, color: 0x9fb2ff },
         { rank: 'A', min: 50, color: 0xffdd66 },
         { rank: 'S', min: 80, color: 0xff8a3d },
         { rank: 'SS', min: 120, color: 0xff5ad2 },

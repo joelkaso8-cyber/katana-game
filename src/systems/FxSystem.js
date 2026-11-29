@@ -33,11 +33,12 @@ export class FxSystem {
 
     /** A tinted copy of `src` (a sprite) at x, y: its current frame, facing and scale. */
     afterimage(x, y, src, tint) {
-        this.spawn(src.texture.key, x, y, { frame: src.frame.name, flipX: src.flipX, scale: src.scaleX, tint, life: 180, alpha: 0.55, depth: 7, add: true });
+        this.spawn(src.texture.key, x, y, { frame: src.frame.name, flipX: src.flipX, scale: src.scaleX, tint, life: 320, alpha: 0.7, depth: 7, add: true });
     }
 
     arc(x, y, angle, tint, scale = 1) {
-        this.spawn('sov_arc', x, y, { rot: angle, tint, life: 120, scale, depth: 9, add: true });
+        this.spawn('sov_arc', x, y, { rot: angle, tint, life: 170, scale: scale * 1.08, depth: 9, add: true });
+        this.spawn('sov_arc', x, y, { rot: angle, tint: 0xffffff, life: 70, scale, depth: 9, add: true }); // hot white flash
     }
 
     ring(x, y, tint, scale = 1, life = 260) {

@@ -168,7 +168,7 @@ export class SovereignPlayer {
             if (age <= SOV.DASH_ACTIVE_MS + ms) this.scene.combat.dashSweep(this, d, d.px, d.py, s.x, s.y);
             const every = SOV.DASH_DURATION_MS / SOV.AFTERIMAGES;
             while (d.images < SOV.AFTERIMAGES && age >= d.images * every) {
-                this.scene.fx.afterimage(s.x, s.y, s, SOV.COLORS.dash);
+                this.scene.fx.afterimage(s.x, s.y, s, d.images % 2 ? 0xff2a6d : 0x00f0ff);
                 d.images++;
             }
             if (age >= SOV.DASH_DURATION_MS) this.endDash();

@@ -33,7 +33,7 @@ export class EnemySystem {
             speed: (def.speed || 0) * waveSpeedMult(wave),
             kbx: 0, kby: 0, stunUntil: 0, contactAt: 0,
             nextShot: this.scene.simNow + 800 + Math.random() * (def.fireMs || 0),
-            telegraphUntil: 0, isBoss: !!extra.isBoss, flashUntil: 0,
+            telegraphUntil: 0, isBoss: !!extra.isBoss, flashUntil: 0, warnUntil: 0,
         });
         e.maxShield = e.shield;
         const curse = this.scene.shrines && this.scene.shrines.curse;
@@ -107,8 +107,12 @@ export class EnemySystem {
                 }
                 e.setFlipX(dx < 0);
                 if (e.type === 'rusher') {
-                    const want = animKey(dist < 110 ? 'enemy-rusher-lunge' : 'enemy-rusher-scuttle');
-                    if (e.anims.currentAnim && e.anims.currentAnim.key !== want) e.play(want);
+                    const lunge = dist < 110;
+                    const want = animKey(lunge ? 'enemy-rusher-lunge' : 'enemy-rusher-scuttle');
+                    if (e.anims.currentAnim && e.anims.currentAnim.key !== want) {
+                        e.play(want);
+                        if (lunge) e.warnUntil = now + 150; // white telegraph flash as the lunge starts
+                    }
                 }
             }
             // Soft separation so hordes spread instead of stacking.
@@ -133,9 +137,12 @@ export class EnemySystem {
             e.x = Math.max(e.r, Math.min(SOV.WORLD_W - e.r, e.x));
             e.y = Math.max(e.r, Math.min(SOV.WORLD_H - e.r, e.y));
             if (e.shieldImg) e.shieldImg.setPosition(e.x, e.y);
-            if (now < e.flashUntil) e.setTintFill(0xffffff);
+            if (now < e.flashUntil || now < e.warnUntil) e.setTintFill(0xffffff);
             else if (stunned) e.setTint(0x7a8496);
-            else if (e.type === 'shooter' && now < e.telegraphUntil) e.setTint(0xff99ff);
+            else if (e.type === 'shooter' && now < e.telegraphUntil) {
+                // Aim line all telegraph long (ArenaRenderer), white flash for its last 150 ms.
+                if (e.telegraphUntil - now < 150) e.setTintFill(0xffffff); else e.setTint(0xff99ff);
+            }
             else e.clearTint();
         }
     }

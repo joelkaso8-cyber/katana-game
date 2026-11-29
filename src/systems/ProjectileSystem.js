@@ -1,4 +1,4 @@
-// Orbs from the 'projectiles' pool. Enemy orbs hurt the player (12 dmg); a parry reflects
+// Neon bolts (energy streaks with a tail opposite their velocity) from the 'projectiles' pool. Enemy orbs hurt the player (12 dmg); a parry reflects
 // them at 2x speed and they then hurt enemies instead (owner 'player').
 import { SOV } from '../data/sovereign.js';
 
@@ -10,14 +10,14 @@ export class ProjectileSystem {
     }
 
     fire(x, y, vx, vy, o = {}) {
-        const p = this.pools.get('projectiles', 'sov_orb', x, y);
+        const p = this.pools.get('projectiles', 'sov_bolt', x, y);
         if (!p) return null;
         Object.assign(p, {
             vx, vy, owner: o.owner || 'enemy', r: o.r || 7, life: o.life || 4000,
             damage: o.damage ?? SOV.PROJECTILE_DAMAGE, hitSet: null,
         });
         p.setTint(p.owner === 'enemy' ? (o.tint || SOV.COLORS.enemyShot) : SOV.COLORS.reflected)
-            .setDepth(14).setScale(o.scale || 1).setBlendMode(1);
+            .setDepth(14).setScale(o.scale || 1).setBlendMode(1).setOrigin(0.9, 0.5).setRotation(Math.atan2(vy, vx));
         this.list.push(p);
         return p;
     }
@@ -46,6 +46,7 @@ export class ProjectileSystem {
             p.life -= dt * 1000;
             p.x += p.vx * dt;
             p.y += p.vy * dt;
+            p.rotation = Math.atan2(p.vy, p.vx);
             if (p.life <= 0 || p.x < -20 || p.y < -20 || p.x > SOV.WORLD_W + 20 || p.y > SOV.WORLD_H + 20) {
                 p.setBlendMode(0);
                 this.pools.release('projectiles', p);

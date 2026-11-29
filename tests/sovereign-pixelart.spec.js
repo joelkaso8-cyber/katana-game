@@ -67,20 +67,25 @@ test('background layers: power-of-two width (GL REPEAT) and no seam where a tile
     }
 });
 
-test('run scene: 4 parallax TileSprites at 0.1 / 0.3 / 0.6 / 1.0, rain <= 200 on the camera, sprites animate', async ({ page }) => {
+test('run scene: one bounded rooftop arena (no tiling), 1.8x camera, shadows, rain <= 200 on the camera, sprites animate', async ({ page }) => {
     await boot(page, 'run');
     await page.waitForFunction(() => window.__sov.game().enemies.list.some((x) => x.type === 'rusher' || x.type === 'shooter'), null, { timeout: 8000 });
     const r = await page.evaluate(() => {
         const g = window.__sov.game();
-        const layers = g.children.list.filter((o) => o.type === 'TileSprite').map((o) => [(o.displayTexture || o.texture).key, o.scrollFactorX]);
+        const tiles = g.children.list.filter((o) => o.type === 'TileSprite').length;
+        const arena = g.children.list.filter((o) => o.texture && o.texture.key === 'sov-arena')
+            .map((o) => ({ w: o.displayWidth, h: o.displayHeight, sf: o.scrollFactorX }));
         const e = g.enemies.list.find((x) => x.type === 'rusher' || x.type === 'shooter');
         return {
-            layers, rain: g.rain.drops.length, rainOnCamera: g.rain.drops.every((d) => d.scrollFactorX === 0),
+            tiles, arena, zoom: g.cameras.main.zoom, shadows: g.arena.shadows.commandBuffer.length > 0, rain: g.rain.drops.length, rainOnCamera: g.rain.drops.every((d) => d.scrollFactorX === 0),
             playerAnim: g.player.sprite.anims.currentAnim.key, enemyAnim: e.anims.currentAnim.key, enemyPlaying: e.anims.isPlaying,
             noRotation: g.player.sprite.rotation === 0,
         };
     });
-    expect(r.layers).toEqual([['bg-skyline', 0.1], ['bg-bridges', 0.3], ['bg-near', 0.6], ['bg-floor', 1]]);
+    expect(r.tiles).toBe(0);
+    expect(r.arena).toEqual([{ w: 2400, h: 2400, sf: 1 }]);
+    expect(r.zoom).toBeCloseTo(1.8);
+    expect(r.shadows).toBe(true);
     expect(r.rain).toBeLessThanOrEqual(200);
     expect(r.rainOnCamera).toBe(true);
     expect(r.playerAnim).toMatch(/^sov:player-(idle|run)$/);

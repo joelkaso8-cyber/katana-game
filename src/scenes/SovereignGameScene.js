@@ -26,6 +26,7 @@ import { BossDirector } from '../systems/BossDirector.js';
 import { ShrineSystem } from '../systems/ShrineSystem.js';
 import { RainSystem } from '../systems/RainSystem.js';
 import { PerfGuard } from '../systems/PerfGuard.js';
+import { ArenaRenderer } from '../systems/ArenaRenderer.js';
 
 export class SovereignGameScene extends Phaser.Scene {
     constructor() {
@@ -47,19 +48,8 @@ export class SovereignGameScene extends Phaser.Scene {
         this.physics.world.setBounds(0, 0, SOV.WORLD_W, SOV.WORLD_H);
         this.cameras.main.setBackgroundColor(SOV.COLORS.bg).setBounds(0, 0, SOV.WORLD_W, SOV.WORLD_H);
 
-        // Arena: a glass deck over a neon city. Three pixel-art city layers scroll slower than the
-        // camera (parallax 0.1 / 0.3 / 0.6) under the translucent wet floor (1.0). The layers cover the
-        // world plus a margin, so the boss-intro zoom-out never shows an edge. Texture pixels at 2x.
-        const M = 400;
-        [['bg-skyline', 0.1], ['bg-bridges', 0.3], ['bg-near', 0.6], ['bg-floor', 1]].forEach(([key, f], i) => {
-            this.add.tileSprite(-M, -M, SOV.WORLD_W + 2 * M, SOV.WORLD_H + 2 * M, key)
-                .setOrigin(0).setScrollFactor(f).setTileScale(2).setDepth(-4 + i);
-        });
-        const wall = this.add.graphics().setDepth(2);
-        for (let i = 0; i < 4; i++) {
-            wall.lineStyle(12 - i * 3, SOV.COLORS.wall, 0.15 + i * 0.25);
-            wall.strokeRect(4, 4, SOV.WORLD_W - 8, SOV.WORLD_H - 8);
-        }
+        // Arena: one bounded wet-asphalt rooftop with neon perimeter tubes (ArenaRenderer).
+        this.arena = new ArenaRenderer(this);
 
         this.fsm = new GameStateMachine(this);
         this.settings = this.registry.get('sovSettings') || null;
@@ -89,7 +79,7 @@ export class SovereignGameScene extends Phaser.Scene {
         // Modes: run (wave 1), bosstest (straight to the wave 5 boss); feeltest/bench have no waves.
         this.waves = this.mode === 'run' || this.mode === 'bosstest' ? new WaveDirector(this, this.mode === 'bosstest' ? 5 : 1) : null;
         this.cameras.main.startFollow(this.player.sprite, true, SOV.CAMERA_LERP, SOV.CAMERA_LERP);
-        this.cameras.main.centerOn(this.player.x, this.player.y);
+        this.cameras.main.setZoom(SOV.CAMERA_ZOOM).centerOn(this.player.x, this.player.y);
 
         this.slowmoDownAt = 0;
         const on = (name, fn) => this.events.on(name, fn, this);
@@ -248,6 +238,7 @@ export class SovereignGameScene extends Phaser.Scene {
             if (this.waves) this.waves.update(simDt);
         }
         this.splatter.flush();
+        this.arena.update();
         this.rain.update(realDt, fsm.simulating ? fsm.timeScale : 0);
         if (fsm.acceptsInput) this.perfGuard.sample(delta);
         this.juice.updateCamera(realDt);

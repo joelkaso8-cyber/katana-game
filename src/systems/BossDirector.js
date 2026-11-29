@@ -61,9 +61,9 @@ export class BossDirector {
         const cam = s.cameras.main;
         s.audioSys.bossWarning();
         s.scene.get('SovHud').showBanner('WARNING', `${this.boss.bossName.toUpperCase()} APPROACHES`, INTRO_MS);
-        cam.zoomTo(0.8, 400, 'Sine.easeOut');
+        cam.zoomTo(SOV.CAMERA_ZOOM * 0.8, 400, 'Sine.easeOut');
         s.time.delayedCall(INTRO_MS, () => {
-            cam.zoomTo(1, 300, 'Sine.easeIn');
+            cam.zoomTo(SOV.CAMERA_ZOOM, 300, 'Sine.easeIn');
             if (s.fsm.is(STATE.BOSS_INTRO)) s.fsm.closeOverlay();
         });
     }

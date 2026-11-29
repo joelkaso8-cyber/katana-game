@@ -173,6 +173,22 @@ class Grid {
         return this;
     }
 
+    /** Neon rim: empty pixels touching the sprite (4-way) get `hex`, so it pops off the dark floor. */
+    rim(hex, a = 210) {
+        const { w, h } = this;
+        const filled = (x, y) => x >= 0 && y >= 0 && x < w && y < h && this.rgba[(y * w + x) * 4 + 3] > 120;
+        const [r, g, b] = rgb(hex);
+        const out = [];
+        for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+                if (filled(x, y)) continue;
+                if (filled(x - 1, y) || filled(x + 1, y) || filled(x, y - 1) || filled(x, y + 1)) out.push((y * w + x) * 4);
+            }
+        }
+        for (const k of out) this.rgba.set([r, g, b, a], k);
+        return this;
+    }
+
     blit(img, ox) {
         for (let y = 0; y < this.h; y++) {
             const row = (y * img.width + ox) * 4;
@@ -604,6 +620,10 @@ function wetFloor(w, h) {
 
 // ----- Texture registration -----
 
+// Rim colours: the hero reads cyan, everything hostile reads magenta.
+const RIM_PLAYER = P.neonCyan;
+const RIM_ENEMY = P.neonPink;
+
 export const PixelArtFactory = {
     textures: null,
 
@@ -613,7 +633,7 @@ export const PixelArtFactory = {
     },
 
     /** Draws `frames` grids with draw(grid, i) into one horizontal-strip CanvasTexture. */
-    strip(key, fw, fh, frames, draw) {
+    strip(key, fw, fh, frames, draw, rim = null) {
         const tm = this.textures;
         if (tm.exists(key)) return key;
         const tex = tm.createCanvas(key, fw * frames, fh);
@@ -622,6 +642,7 @@ export const PixelArtFactory = {
         for (let i = 0; i < frames; i++) {
             const g = new Grid(fw, fh);
             draw(g, i);
+            if (rim) g.rim(rim);
             g.blit(img, i * fw);
         }
         ctx.putImageData(img, 0, 0);
@@ -632,20 +653,20 @@ export const PixelArtFactory = {
 
     generatePlayer(style) {
         if (!STYLE_DEF[style]) throw new Error(`unknown player style ${style}`);
-        return Object.entries(PLAYER_ANIMS).map(([anim, n]) => this.strip(playerKey(anim, style), 32, 32, n, (g, i) => drawPlayer(g, style, anim, i)));
+        return Object.entries(PLAYER_ANIMS).map(([anim, n]) => this.strip(playerKey(anim, style), 32, 32, n, (g, i) => drawPlayer(g, style, anim, i), RIM_PLAYER));
     },
 
     generateEnemy(kind) {
         if (kind === 'rusher') {
-            return [this.strip('enemy-rusher-scuttle', 32, 32, 4, (g, i) => drawRusher(g, 'scuttle', i)),
-                this.strip('enemy-rusher-lunge', 32, 32, 3, (g, i) => drawRusher(g, 'lunge', i))];
+            return [this.strip('enemy-rusher-scuttle', 32, 32, 4, (g, i) => drawRusher(g, 'scuttle', i), RIM_ENEMY),
+                this.strip('enemy-rusher-lunge', 32, 32, 3, (g, i) => drawRusher(g, 'lunge', i), RIM_ENEMY)];
         }
         if (kind === 'shooter') {
-            return [this.strip('enemy-shooter-hover', 32, 32, 4, (g, i) => drawShooter(g, 'hover', i)),
-                this.strip('enemy-shooter-fire', 32, 32, 2, (g, i) => drawShooter(g, 'fire', i))];
+            return [this.strip('enemy-shooter-hover', 32, 32, 4, (g, i) => drawShooter(g, 'hover', i), RIM_ENEMY),
+                this.strip('enemy-shooter-fire', 32, 32, 2, (g, i) => drawShooter(g, 'fire', i), RIM_ENEMY)];
         }
         if (kind === 'shielded') {
-            return [this.strip('enemy-shielded-walk', 32, 32, 4, (g, i) => drawShielded(g, i)),
+            return [this.strip('enemy-shielded-walk', 32, 32, 4, (g, i) => drawShielded(g, i), RIM_ENEMY),
                 this.strip('enemy-shielded-shield', 32, 32, 2, (g, i) => drawShield(g, i)),
                 this.strip('enemy-shielded-break', 32, 32, 3, (g, i) => drawShieldBreak(g, i))];
         }
@@ -653,14 +674,14 @@ export const PixelArtFactory = {
     },
 
     generateBoss(kind) {
-        if (kind === 'chrono_enforcer') return [this.strip('boss-chrono_enforcer', 64, 64, 6, drawChrono)];
+        if (kind === 'chrono_enforcer') return [this.strip('boss-chrono_enforcer', 64, 64, 6, drawChrono, RIM_ENEMY)];
         if (kind === 'volt_behemoth') {
-            return [this.strip('boss-volt_behemoth', 64, 64, 4, (g, i) => drawVolt(g, 'idle', i)),
-                this.strip('boss-volt_behemoth-slam', 64, 64, 4, (g, i) => drawVolt(g, 'slam', i))];
+            return [this.strip('boss-volt_behemoth', 64, 64, 4, (g, i) => drawVolt(g, 'idle', i), RIM_ENEMY),
+                this.strip('boss-volt_behemoth-slam', 64, 64, 4, (g, i) => drawVolt(g, 'slam', i), RIM_ENEMY)];
         }
         if (kind === 'crimson_samurai') {
-            return [this.strip('boss-crimson_samurai', 64, 64, 4, (g, i) => drawSamurai(g, 'idle', i)),
-                this.strip('boss-crimson_samurai-iai', 64, 64, 4, (g, i) => drawSamurai(g, 'iai', i))];
+            return [this.strip('boss-crimson_samurai', 64, 64, 4, (g, i) => drawSamurai(g, 'idle', i), RIM_ENEMY),
+                this.strip('boss-crimson_samurai-iai', 64, 64, 4, (g, i) => drawSamurai(g, 'iai', i), RIM_ENEMY)];
         }
         throw new Error(`unknown boss ${kind}`);
     },

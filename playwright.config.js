@@ -18,7 +18,7 @@ export default defineConfig({
     webServer: {
         // Its own test server (NEON_TEST=1 -> __TEST__, see vite.config.js) on its own
         // port, so a `npm run dev` on 3000 is never reused for tests.
-        command: 'npx vite --port 3100 --strictPort',
+        command: 'npx vite --port 3100 --strictPort --bypass-lock', // Vite 8 locks a second dev server; this one is separate by design
         env: { NEON_TEST: '1' },
         url: 'http://localhost:3100',
         reuseExistingServer: !process.env.CI,

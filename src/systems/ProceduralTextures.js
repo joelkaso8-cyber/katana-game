@@ -1,4 +1,4 @@
-// Neon Sovereign effect textures (orbs, shards, sparks, splatter, slash arc, shrine), drawn once
+// Neon Sovereign effect textures (bolts, shards, sparks, splatter, slash arc, shrine), drawn once
 // at boot with Phaser Graphics. Characters and backgrounds come from PixelArtFactory.
 // generateSovereignTextures(scene) is idempotent: keys already in the texture manager are skipped.
 import { SOV } from '../data/sovereign.js';
@@ -41,11 +41,17 @@ export function generateSovereignTextures(scene) {
         g.lineBetween(20, 10, 20, 30);
     });
 
-    // Projectiles.
-    make(scene, 'sov_orb', 20, 20, (g) => {
-        glowCircle(g, 10, 10, 10, 0xffffff, 3, 0.5);
-        g.fillStyle(0xffffff, 1);
-        g.fillCircle(10, 10, 4.5);
+    // Projectile: a neon energy streak facing +x, bright head at x 38, tail fading toward x 0.
+    // Drawn white and tinted per owner; ProjectileSystem sets origin (0.9, 0.5) and rotates it to its velocity.
+    make(scene, 'sov_bolt', 42, 10, (g) => {
+        for (let x = 0; x < 38; x++) {
+            const t = Math.pow(x / 38, 1.6);
+            g.fillStyle(0xffffff, 0.18 * t).fillRect(x, 1, 1, 8);
+            g.fillStyle(0xffffff, 0.45 * t).fillRect(x, 3, 1, 4);
+            g.fillStyle(0xffffff, t).fillRect(x, 4, 1, 2);
+        }
+        glowCircle(g, 38, 5, 5, 0xffffff, 3, 0.6);
+        g.fillStyle(0xffffff, 1).fillCircle(38, 5, 2.5);
     });
 
     // XP shard and Cyber Core.
@@ -83,17 +89,31 @@ export function generateSovereignTextures(scene) {
         });
     }
 
-    // Slash arc: 140 degrees, radius SLASH_RANGE, facing +x from the texture centre.
+    // Slash crescent: a thick-middled moon blade ~150 degrees wide (the 140 degree hit cone plus
+    // a little overdraw), outer edge at SLASH_RANGE, facing +x from the texture centre. White
+    // layers (glow -> body -> hot edge); FxSystem.arc tints it and draws it additive.
     const R = SOV.SLASH_RANGE;
     make(scene, 'sov_arc', R * 2 + 8, R * 2 + 8, (g) => {
         const cx = R + 4;
-        const half = (SOV.SLASH_ARC_DEG / 2) * (Math.PI / 180);
-        for (let i = 0; i < 4; i++) {
-            g.lineStyle(10 - i * 2, i === 3 ? 0xffffff : C.slash, 0.25 + i * 0.25);
-            g.beginPath();
-            g.arc(cx, cx, R - 6 - i, -half, half, false);
-            g.strokePath();
-        }
+        const half = (75 * Math.PI) / 180;
+        const crescent = (outer, thick) => {
+            const pts = [];
+            const n = 40;
+            for (let i = 0; i <= n; i++) {
+                const a = -half + (2 * half * i) / n;
+                pts.push({ x: cx + Math.cos(a) * outer, y: cx + Math.sin(a) * outer });
+            }
+            for (let i = n; i >= 0; i--) {
+                const a = -half + (2 * half * i) / n;
+                const r = outer - thick * Math.cos((a / half) * (Math.PI / 2));
+                pts.push({ x: cx + Math.cos(a) * r, y: cx + Math.sin(a) * r });
+            }
+            return pts;
+        };
+        g.fillStyle(0xffffff, 0.16).fillPoints(crescent(R + 3, 40), true);
+        g.fillStyle(0xffffff, 0.38).fillPoints(crescent(R, 30), true);
+        g.fillStyle(0xffffff, 0.75).fillPoints(crescent(R - 1, 16), true);
+        g.fillStyle(0xffffff, 1).fillPoints(crescent(R - 1, 6), true);
     });
 
     make(scene, 'sov_shrine', 72, 72, (g) => {
