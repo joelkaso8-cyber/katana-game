@@ -11,3 +11,6 @@ tests/*.png
 test-results/
 playwright-report/
 blob-report/
+
+# Netlify CLI site link (local only)
+.netlify/
