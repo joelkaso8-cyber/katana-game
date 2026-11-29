@@ -64,7 +64,8 @@ export const CHARACTERS = {
             id: 'KINETIC_ARMOR',
             name: 'KINETIC ARMOR',
             description: 'Every 3rd hit taken or parried fires an automatic shockwave slam.',
-            hooks: ['onDamaged', 'onParry'],
+            // onDamaged fires for hits taken AND blocked (parries), so it alone counts both.
+            hooks: ['onDamaged'],
             params: { every: 3, radius: 140, knockback: 420, lift: -200, damage: 1 },
         },
         unlock: { wave: 15, shards: 500 },

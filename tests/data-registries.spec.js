@@ -78,6 +78,8 @@ test.describe('src/data registries', () => {
         expect(s('VEX').hp).toBeLessThan(Math.min(s('KAZE').hp, s('TITAN_X').hp, s('NYX').hp));
         expect(s('VEX').speed).toBeGreaterThan(Math.max(s('KAZE').speed, s('TITAN_X').speed, s('NYX').speed));
         expect(s('VEX').dashCooldown).toBeLessThan(Math.min(s('KAZE').dashCooldown, s('TITAN_X').dashCooldown, s('NYX').dashCooldown));
+        // Vex is the fastest dasher: strictly below Nyx, the next-shortest dash.
+        expect(s('VEX').dashCooldown).toBeLessThan(s('NYX').dashCooldown);
         expect(s('TITAN_X').hp).toBeGreaterThan(s('KAZE').hp);
         expect(s('TITAN_X').speed).toBeLessThan(s('KAZE').speed);
         expect(s('TITAN_X').gravity).toBeGreaterThan(s('KAZE').gravity);
@@ -168,7 +170,7 @@ test.describe('src/data registries', () => {
     test('hooks registry is complete', () => {
         expect(Object.keys(HOOKS).sort()).toEqual([...HOOK_ORDER].sort());
         for (const h of Object.values(HOOKS)) {
-            expect(h.event).toMatch(/^[a-z-]+$/);
+            expect(h.event).toMatch(/^hook:on[A-Z][A-Za-z]+$/);
             expect(['exists', 'phase2']).toContain(h.status);
         }
     });

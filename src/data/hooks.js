@@ -1,41 +1,56 @@
-// Passive / weapon-trait hooks (Phase 1 registry, pure data).
+// Passive / weapon-trait hooks (pure data).
 // Every `hooks` entry in characters.js and every `special.hook` in weapons.js must
-// name a key here. `event` is the GameScene event the hook listens to; `status`
-// says whether the emitter already exists ('exists') or Phase 2 adds it ('phase2').
+// name a key here. src/systems/HookBus.js emits each hook on the GameScene's
+// event emitter under `event`, always with ONE payload object (fields below), so
+// listeners never depend on argument order.
 //
-// onDamaged is not in the original four: Titan-09's Kinetic Armor counts hits
-// TAKEN, and the game already emits 'player-damaged' for that.
-export const HOOK_ORDER = ['onHit', 'onDash', 'onParry', 'onComboDecay', 'onDamaged'];
+// The hook events live in their own 'hook:' namespace on purpose: the older game
+// events ('player-dash', 'player-damaged') keep their exact signatures for the
+// code and tests that already listen to them. HookBus bridges those into hooks.
+//
+// Emission order inside one frame is fixed (tests/phase2-hooks.spec.js):
+//   a parry      -> onParry, then onDamaged { blocked: true }
+//   a hit taken  -> onDamaged { blocked: false }
+//   a cut        -> onHit (before the kill is registered)
+export const HOOK_ORDER = ['onHit', 'onDash', 'onParry', 'onComboDecay', 'onDamaged', 'onAbilityActivate'];
 
 export const HOOKS = {
     onHit: {
-        event: 'player-hit-enemy',
-        payload: '(player, enemy, { damage, source, comboStep })',
-        emitter: 'src/scenes/game.js: wherever a blade, trail or thrown dagger damages an enemy',
-        status: 'phase2',
+        event: 'hook:onHit',
+        payload: '{ player, enemy, damage, source: "slash" | "trail" | "kunai" | "deflect" | "ability", comboStep, result: "hit" | "kill" }',
+        emitter: 'src/scenes/game.js: every player-caused damage that lands on an enemy',
+        status: 'exists',
     },
     onDash: {
-        event: 'player-dash',
-        payload: '(player)',
-        emitter: 'src/player.js startDash()',
+        event: 'hook:onDash',
+        payload: '{ player }',
+        emitter: 'HookBus bridge of player-dash (src/player.js startDash)',
         status: 'exists',
     },
     onParry: {
-        event: 'player-parry',
-        payload: '(player, { kind: "bullet" | "melee", bullet?, enemy? })',
-        emitter: 'src/scenes/game.js: bullet deflect and rusher/boss wind-up parry',
-        status: 'phase2',
+        event: 'hook:onParry',
+        payload: '{ player, kind: "bullet" | "melee", bullet, enemy, amount }',
+        emitter: 'src/scenes/game.js: bullet deflect, or a cut that interrupts a wind-up / lunge / dive',
+        status: 'exists',
     },
     onComboDecay: {
-        event: 'combo-decay',
-        payload: '({ combo, rank })',
-        emitter: 'src/scenes/game.js: combo timer runs out',
-        status: 'phase2',
+        event: 'hook:onComboDecay',
+        payload: '{ combo, rank, reason: "timeout" | "damage" }',
+        emitter: 'src/scenes/game.js: the combo drops to 0',
+        status: 'exists',
     },
     onDamaged: {
-        event: 'player-damaged',
-        payload: '(amount)',
-        emitter: 'src/player.js takeDamage()',
+        // Fires on a hit TAKEN and on a hit BLOCKED (a parry), so Kinetic Armor counts both.
+        // amount is the damage dealt, or for a block the damage it would have dealt.
+        event: 'hook:onDamaged',
+        payload: '{ player, amount, blocked: boolean, source: "melee" | "bullet" | "hazard" | "enemy" }',
+        emitter: 'src/player.js takeDamage (blocked: false); src/scenes/game.js parries (blocked: true)',
+        status: 'exists',
+    },
+    onAbilityActivate: {
+        event: 'hook:onAbilityActivate',
+        payload: '{ player, abilityId, effectType, cooldownMs }',
+        emitter: 'HookBus bridge of AbilitySystem "activate" for the ability slot',
         status: 'exists',
     },
 };
