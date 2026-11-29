@@ -5,6 +5,7 @@
 import { SOV } from '../data/sovereign.js';
 import { STYLE_ART, playerKey, PixelArtFactory } from './PixelArtFactory.js';
 import { animKey, registerAnimations } from '../anim/Animations.js';
+import { HERO_KITS } from '../data/sovereignHeroes.js';
 
 export class SovereignPlayer {
     constructor(scene, x, y, stats) {
@@ -12,6 +13,7 @@ export class SovereignPlayer {
         this.stats = stats;
         this.art = STYLE_ART[stats.style] || 'katana';
         this.hero = stats.hero || 'kairo';
+        this.trail = (HERO_KITS[this.hero] || HERO_KITS.kairo).palette.trail; // dash afterimage colours
         // This hero / weapon sheet set is drawn on first use (no-op when it exists).
         PixelArtFactory.use(scene.textures).generatePlayer(this.art, this.hero);
         registerAnimations(scene.anims);
@@ -126,6 +128,8 @@ export class SovereignPlayer {
 
     takeDamage(amount, fromX, fromY) {
         if (this.dead || this.invulnerable) return false;
+        const armor = this.stats.armor || 0;
+        if (armor > 0) amount = Math.max(1, Math.round(amount * (1 - armor))); // character kit plating
         this.hp = Math.max(0, this.hp - amount);
         this.invulnUntil = this.pNow + SOV.HURT_GRACE_MS;
         this.hitAnimUntil = this.pNow + 220;
@@ -190,7 +194,7 @@ export class SovereignPlayer {
             if (age <= SOV.DASH_ACTIVE_MS + ms) this.scene.combat.dashSweep(this, d, d.px, d.py, s.x, s.y);
             const every = SOV.DASH_DURATION_MS / SOV.AFTERIMAGES;
             while (d.images < SOV.AFTERIMAGES && age >= d.images * every) {
-                this.scene.fx.afterimage(s.x, s.y, s, d.images % 2 ? 0xff2a6d : 0x00f0ff);
+                this.scene.fx.afterimage(s.x, s.y, s, this.trail[d.images % 2]);
                 d.images++;
             }
             if (age >= SOV.DASH_DURATION_MS) this.endDash();

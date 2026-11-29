@@ -3,7 +3,7 @@
 import { SOV } from '../data/sovereign.js';
 import { KATANA_STYLES } from '../data/katanaStyles.js';
 import { ARMORY_UPGRADES } from '../data/armory.js';
-import { HEROES, DEFAULT_HERO } from '../data/sovereignHeroes.js';
+import { HEROES, HERO_KITS, DEFAULT_HERO } from '../data/sovereignHeroes.js';
 import { ABILITIES, DEFAULT_ABILITY } from '../data/sovereignAbilities.js';
 
 export class PlayerStats {
@@ -20,6 +20,7 @@ export class PlayerStats {
         this.critMult = SOV.CRIT_MULT;
         this.dashCharges = 1;
         this.dashCooldown = SOV.DASH_COOLDOWN_MS;
+        this.armor = 0;               // fraction of each hit absorbed (character kit)
         this.dashWidthMult = SOV.DASH_WIDTH_MULT;
         this.parryWindow = SOV.PARRY_WINDOW_MS;
         this.magnet = SOV.XP_MAGNET;
@@ -69,7 +70,15 @@ export class PlayerStats {
         this.parryWindow += h.parryWindowMs;
         this.slowMoGainMult = h.slowMoGainMult;
         this.rankCrit = hero.passives.find((x) => x.rankGate) || null;
+        const kit = HERO_KITS[hero.id].combat;
+        this.dashCooldown *= kit.dashCooldownMult;
+        this.armor = kit.armor;
         this.ability = ABILITIES[meta && meta.selectedAbility] ? meta.selectedAbility : DEFAULT_ABILITY;
         return this;
+    }
+
+    /** The 5 stats characters differ on (CHARACTER_STAT_KEYS), as the debug hook shows them. */
+    resolved() {
+        return { hp: this.maxHp, moveSpeed: this.moveSpeed, dashCooldown: this.dashCooldown, dashCharges: this.dashCharges, armor: this.armor };
     }
 }

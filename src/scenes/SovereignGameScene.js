@@ -29,6 +29,7 @@ import { PerfGuard } from '../systems/PerfGuard.js';
 import { ArenaRenderer } from '../systems/ArenaRenderer.js';
 import { SovereignAbilitySystem } from '../systems/SovereignAbilitySystem.js';
 import { createRng, randomSeed } from '../systems/Rng.js';
+import { defaultMeta, resolveRunLoadout } from '../systems/MetaSave.js';
 
 export class SovereignGameScene extends Phaser.Scene {
     constructor() {
@@ -39,6 +40,7 @@ export class SovereignGameScene extends Phaser.Scene {
         this.mode = (data && data.mode) || 'run';
         this.requestedLoadout = (data && data.loadout) || null; // what the menu's PLAY asked for
         this.requestedSeed = data && Number.isFinite(data.seed) ? data.seed : null; // tests pin a run seed
+        this.requestedCharacter = (data && data.characterId) || null; // menu PLAY / debug hook
     }
 
     get state() { return this.fsm.state; }
@@ -75,7 +77,12 @@ export class SovereignGameScene extends Phaser.Scene {
         this.combat = new CombatSystem(this);
         this.meta = this.registry.get('sovMeta') || null;
         this.playerStats = new PlayerStats();
-        if (this.meta) this.playerStats.applyMeta(this.meta.data);
+        // Character: an explicit characterId equips that character's kit for this run (resolveRunLoadout).
+        if (this.meta || this.requestedCharacter) {
+            const saved = this.meta ? this.meta.data : defaultMeta();
+            this.playerStats.applyMeta({ ...saved, ...resolveRunLoadout(saved, { characterId: this.requestedCharacter }) });
+        }
+        this.characterId = this.playerStats.hero;
         this.player = new SovereignPlayer(this, SOV.WORLD_W / 2, SOV.WORLD_H / 2, this.playerStats);
         // Loadout (hero / weapon / ability) comes from MetaSave via PlayerStats; PLAY's request must agree.
         this.loadout = { hero: this.playerStats.hero, style: this.playerStats.style, ability: this.playerStats.ability };

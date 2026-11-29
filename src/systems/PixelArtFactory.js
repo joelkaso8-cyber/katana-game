@@ -13,6 +13,7 @@
 // Sprites face right; the game flips them (flipX) toward their target.
 
 import { createRng as rng } from './Rng.js';
+import { HERO_KITS } from '../data/sovereignHeroes.js';
 
 export const PALETTE = {
     bgDeep: '#0a0a1a', bgMid: '#141430', silhouette: '#1a1a3e', silhouetteLight: '#2a2a5e',
@@ -298,7 +299,8 @@ function drawWeapon(g, s, hx, hy, deg) {
     const gy = Math.sin(rad(deg + 90)) * 2;
     g.line(hx - gx, hy - gy, hx + gx, hy + gy, P.neonYellow);              // tsuba
     const end = g.ray(hx, hy, deg, s.len, P.blade, NEON, s.thick);
-    g.ray(hx + Math.cos(rad(deg - 90)), hy + Math.sin(rad(deg - 90)), deg, s.len - 3, mix(P.blade, s.tint, 0.5), NEON); // edge
+    const edge = s.glow ? mix(mix(P.blade, s.tint, 0.5), s.glow, 0.5) : mix(P.blade, s.tint, 0.5); // hero kit weapon glow
+    g.ray(hx + Math.cos(rad(deg - 90)), hy + Math.sin(rad(deg - 90)), deg, s.len - 3, edge, NEON); // edge
     g.set(end.x, end.y, s.tint, NEON);
     return end;
 }
@@ -422,7 +424,7 @@ function drawHead(g, h, p, hx, hy) {
 
 function drawHero(g, heroId, style, anim, f) {
     const h = HERO_ART[heroId];
-    const s = STYLE_DEF[style];
+    const s = { ...STYLE_DEF[style], glow: `#${HERO_KITS[heroId].palette.weaponGlow.toString(16).padStart(6, '0')}` };
     const p = playerPose(anim, f);
     if (p.death !== undefined) return drawHeroDeath(g, h, s, p.death);
     const bob = p.bob * 2;

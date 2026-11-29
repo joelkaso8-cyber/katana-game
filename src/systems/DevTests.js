@@ -48,6 +48,22 @@ export function installDevTests(game) {
             await until(() => sov.game() && sov.game().mode === mode && sov.game().simNow > 0);
             return !!sov.game();
         },
+        /** Character + map state of the running SovGame (null when none runs). */
+        snapshot() {
+            const g = sov.game();
+            if (!g) return null;
+            const ab = g.abilities;
+            return {
+                characterId: g.characterId,
+                stats: g.playerStats.resolved(),
+                loadout: { ...g.loadout },
+                textureKey: g.player.sprite.texture.key,
+                trail: [...g.player.trail],
+                ability: { id: ab.id, remainingMs: ab.remaining(), lastFailReason: ab.lastFailReason },
+                mapId: g.mapId || null,
+                map: g.map && g.map.snapshot ? g.map.snapshot() : null,
+            };
+        },
     };
     window.__sov = sov;
 

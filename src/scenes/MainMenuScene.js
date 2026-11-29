@@ -8,7 +8,8 @@ import { firstKeyEvent } from '../keyonce.js';
 import { SOV } from '../data/sovereign.js';
 import { audio } from '../audio.js';
 import { SETTING_OPTIONS, SETTING_LABELS } from '../systems/SettingsSystem.js';
-import { HEROES, HERO_ORDER } from '../data/sovereignHeroes.js';
+import { HEROES, HERO_ORDER, getCharacter } from '../data/sovereignHeroes.js';
+import { PlayerStats } from '../systems/PlayerStats.js';
 import { KATANA_STYLES, STYLE_ORDER } from '../data/katanaStyles.js';
 import { ABILITIES, unlockedAbilities } from '../data/sovereignAbilities.js';
 
@@ -25,11 +26,11 @@ export class MainMenuScene extends Phaser.Scene {
         this.panel = null;
         this.cameras.main.setBackgroundColor(SOV.COLORS.bg);
         this.add.tileSprite(0, SOV.VIEW_H - 256, W, 256, 'bg-skyline').setOrigin(0).setTileScale(2).setAlpha(0.55);
-        this.add.text(W / 2, 120, 'NEON SOVEREIGN', { fontFamily: F, fontSize: '64px', fontStyle: 'bold', color: '#ff2bd6' }).setOrigin(0.5);
-        this.add.text(W / 2, 178, 'Endless top-down bullet-heaven. One life. Every run feeds the next.', {
+        this.add.text(W / 2, 64, 'NEON SOVEREIGN', { fontFamily: F, fontSize: '64px', fontStyle: 'bold', color: '#ff2bd6' }).setOrigin(0.5);
+        this.add.text(W / 2, 108, 'Endless top-down bullet-heaven. One life. Every run feeds the next.', {
             fontFamily: F, fontSize: '16px', color: SOV.COLORS.dim,
         }).setOrigin(0.5);
-        this.info = this.add.text(W / 2, 222, '', { fontFamily: F, fontSize: '18px', fontStyle: 'bold', color: '#ffb84d' }).setOrigin(0.5);
+        this.info = this.add.text(W / 2, 136, '', { fontFamily: F, fontSize: '18px', fontStyle: 'bold', color: '#ffb84d' }).setOrigin(0.5);
         this.items = [
             { label: 'PLAY', key: 'SPACE', run: () => this.play() },
             { label: 'ARMORY', key: 'A', run: () => this.scene.start('SovArmory', { from: 'SovMenu' }) },
@@ -47,8 +48,8 @@ export class MainMenuScene extends Phaser.Scene {
     buildButtons() {
         this.focus = 0;
         this.buttons = this.items.map((it, i) => {
-            const y = 350 + i * 58;
-            const r = this.add.rectangle(W / 2, y, 380, 46, 0x11151d).setStrokeStyle(2, 0x66e0ff).setInteractive({ useHandCursor: true });
+            const y = 420 + i * 52;
+            const r = this.add.rectangle(W / 2, y, 380, 42, 0x11151d).setStrokeStyle(2, 0x66e0ff).setInteractive({ useHandCursor: true });
             this.add.text(W / 2, y, it.label, { fontFamily: F, fontSize: '22px', fontStyle: 'bold', color: '#66e0ff' }).setOrigin(0.5);
             this.add.text(W / 2 + 175, y, it.key, { fontFamily: F, fontSize: '11px', color: SOV.COLORS.dim }).setOrigin(1, 0.5);
             r.on('pointerover', () => this.setFocus(i));
@@ -78,7 +79,7 @@ export class MainMenuScene extends Phaser.Scene {
     buildLoadout() {
         this.slots = ['hero', 'style', 'ability'].map((slot, i) => {
             const x = W / 2 + (i - 1) * 360;
-            const y = 272;
+            const y = 192;
             const box = this.add.rectangle(x, y, 340, 64, 0x0d111b).setStrokeStyle(1, 0x2f3f7a).setInteractive({ useHandCursor: true });
             box.on('pointerdown', (p) => { if (!p.rightButtonDown() && !this.panel) this.cycle(slot, p.x < x ? -1 : 1); });
             const label = this.add.text(x - 160, y - 26, `${i + 1}  ${slot === 'style' ? 'WEAPON' : slot.toUpperCase()}`, { fontFamily: F, fontSize: '11px', color: SOV.COLORS.dim });
@@ -88,7 +89,24 @@ export class MainMenuScene extends Phaser.Scene {
             const sub = this.add.text(x, y + 18, '', { fontFamily: F, fontSize: '11px', color: '#9aa3b5', align: 'center', wordWrap: { width: 300 } }).setOrigin(0.5);
             return { slot, box, label, name, sub };
         });
+        // Character details under the loadout row: stats, signature ability, passive, look.
+        this.heroDetail = this.add.text(110, 238, '', { fontFamily: F, fontSize: '12px', color: '#c8d0e0', lineSpacing: 6, wordWrap: { width: 520 } });
         this.refreshLoadout();
+    }
+
+    /** Menu text for a character: role, resolved stats (with this save's Armory), kit and look. */
+    heroDetailText(id) {
+        const c = getCharacter(id);
+        const meta = this.registry.get('sovMeta');
+        const st = new PlayerStats().applyMeta({ ...(meta ? meta.data : {}), selectedHero: id }).resolved();
+        const a = ABILITIES[c.signatureAbility];
+        const t = c.silhouetteTraits;
+        return [
+            `${c.role.toUpperCase()}   HP ${st.hp}  ·  SPEED ${Math.round(st.moveSpeed)}  ·  DASH ${(st.dashCooldown / 1000).toFixed(2)}s x${st.dashCharges}  ·  ARMOR ${Math.round(st.armor * 100)}%`,
+            `SIGNATURE  ${a.name} (${a.cooldownMs / 1000}s)   ·   STARTING WEAPON  ${KATANA_STYLES[c.startingWeaponId].name}`,
+            `PASSIVE  ${c.passive.description}`,
+            `LOOK  ${t.headwear} · ${t.body} · ${t.trim}${t.trailPiece !== 'none' ? ` · ${t.trailPiece}` : ''}`,
+        ].join('\n');
     }
 
     refreshLoadout() {
@@ -97,7 +115,8 @@ export class MainMenuScene extends Phaser.Scene {
             if (s.slot === 'hero') {
                 const h = HEROES[id];
                 s.name.setText(h.name).setColor(hex(h.accent));
-                s.sub.setText(`${h.archetype} · ${h.passives[0].description}`);
+                s.sub.setText(`${h.archetype} · ${getCharacter(id).role}`);
+                this.heroDetail.setText(this.heroDetailText(id));
             } else if (s.slot === 'style') {
                 const k = KATANA_STYLES[id];
                 s.name.setText(k.name).setColor(hex(k.color));
@@ -223,7 +242,10 @@ export class MainMenuScene extends Phaser.Scene {
 
     /** Starts a run with the three loadout picks (also already saved in MetaSave). */
     play() {
-        this.scene.start('SovGame', { mode: 'run', loadout: { hero: this.selected('hero'), style: this.selected('style'), ability: this.selected('ability') } });
+        this.scene.start('SovGame', {
+            mode: 'run', characterId: this.selected('hero'),
+            loadout: { hero: this.selected('hero'), style: this.selected('style'), ability: this.selected('ability') },
+        });
     }
 
     back() {

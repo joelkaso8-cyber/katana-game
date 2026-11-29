@@ -10,7 +10,7 @@
 import { SOV } from '../data/sovereign.js';
 import { ARMORY_UPGRADES } from '../data/armory.js';
 import { KATANA_STYLES } from '../data/katanaStyles.js';
-import { HEROES, DEFAULT_HERO } from '../data/sovereignHeroes.js';
+import { HEROES, HERO_KITS, DEFAULT_HERO } from '../data/sovereignHeroes.js';
 import { ABILITIES, DEFAULT_ABILITY } from '../data/sovereignAbilities.js';
 
 export const META_KEY = 'neon_sovereign_v1_meta';
@@ -40,6 +40,20 @@ export function sanitizeLoadout(d, want = d) {
         selectedStyle: KATANA_STYLES[want.selectedStyle] && owned.includes(want.selectedStyle) ? want.selectedStyle : 'neon_katana',
         selectedAbility: ABILITIES[want.selectedAbility] ? want.selectedAbility : DEFAULT_ABILITY,
     };
+}
+
+/**
+ * The loadout one run uses. An explicit `characterId` other than the saved hero (debug hook,
+ * tests) equips that character's kit: its starting weapon (when owned, else the Neon Katana)
+ * and its signature ability. Otherwise the saved picks. Run-only: the save is not changed.
+ */
+export function resolveRunLoadout(d, req = {}) {
+    const id = req && req.characterId;
+    if (id && HEROES[id] && id !== d.selectedHero) {
+        const k = HERO_KITS[id];
+        return sanitizeLoadout(d, { selectedHero: id, selectedStyle: k.startingWeaponId, selectedAbility: k.signatureAbility });
+    }
+    return sanitizeLoadout(d);
 }
 
 export class MetaSave {
