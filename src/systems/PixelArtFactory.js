@@ -235,15 +235,17 @@ const GLASS = (a) => ({ emit: true, solid: false, a });
 //
 // One rig, four silhouettes (hero) x four weapons. Light comes from the top-left: no full dark
 // outline, instead solid edges that face up or left get a rim of the hero accent (Grid.rimLight).
-// Pure #ffffff appears only in the Dash-Slash smear frame, so that frame keeps the brightest
-// pixel of the whole atlas.
+// Pure #ffffff appears only in the Dash-Slash: the visor flares white in every Dash-Slash frame
+// (the head does not move during the dash, so per hero that brightest pixel sits in the same
+// cell with the same RGBA in all its frames) and the smear frame adds a white core.
 
 /** Hero silhouettes (data/sovereignHeroes.js `silhouette`). */
 const HERO_ART = {
-    kairo: { accent: P.neonAqua, head: 'kasa', body: 'haori', legs: 'hakama', trail: 'scarf' },
-    vex: { accent: P.neonMagenta, head: 'hood', body: 'sleek', legs: 'slim', trail: 'hoodtail' },
-    titan09: { accent: P.neonAmber, head: 'helm', body: 'plate', legs: 'boots', trail: 'none' },
-    nyx: { accent: P.neonEmerald, accent2: P.neonCyan, head: 'cowl', body: 'cloak', legs: 'cloak', trail: 'hem' },
+    // glint: visor flare cell (offset from the head centre) lit pure white in every Dash-Slash frame.
+    kairo: { accent: P.neonAqua, head: 'kasa', body: 'haori', legs: 'hakama', trail: 'scarf', glint: [3, 1] },
+    vex: { accent: P.neonMagenta, head: 'hood', body: 'sleek', legs: 'slim', trail: 'hoodtail', glint: [3, 0] },
+    titan09: { accent: P.neonAmber, head: 'helm', body: 'plate', legs: 'boots', trail: 'none', glint: [1, -1] },
+    nyx: { accent: P.neonEmerald, accent2: P.neonCyan, head: 'cowl', body: 'cloak', legs: 'cloak', trail: 'hem', glint: [2, 0] },
 };
 export const HERO_IDS = Object.keys(HERO_ART);
 
@@ -260,7 +262,7 @@ function playerPose(anim, f) {
         case 'idle': return { bob: [0, 0, 1, 1][f], lean: 0, step: -1, arm: 35, scarf: f, visor: f % 2 };
         case 'run': return { bob: [0, 1, 1, 0, 1, 1][f], lean: 2, step: f, arm: 25, scarf: f * 2 + 3, run: true };
         case 'slash': return { bob: 0, lean: 1, step: -1, arm: [-125, -70, 35, 70][f], scarf: f, smear: f === 2 };
-        case 'dash-slash': return { bob: 1, lean: 4, step: 2, arm: [-20, 10, 30, 45][f], scarf: 8, run: true, dashSmear: f === 1, streak: f < 3 };
+        case 'dash-slash': return { bob: 1, lean: 4, step: 2, arm: [-20, 10, 30, 45][f], scarf: 8, run: true, dashSmear: f === 1, streak: f < 3, glint: true };
         case 'parry': return { bob: 0, lean: 0, step: -1, arm: -90, scarf: 1, guard: true, flash: f === 1 };
         case 'hit': return { bob: 1, lean: [-3, -2, -1][f], step: -1, arm: 110, scarf: 5, white: f === 0 ? 0.85 : 0 };
         case 'death': return { death: f };
@@ -473,6 +475,12 @@ function drawHero(g, heroId, style, anim, f) {
     g.finish(false);
     g.rimLight(h.accent);
     if (p.white) g.tintSolids('#ffffff', p.white);
+    if (p.glint) {
+        // Drawn last (over the smear): the Dash-Slash's brightest pixel, fixed per hero.
+        const [gx, gy] = h.glint;
+        g.set(hx + gx, hy + gy, P.white, NEON);
+        g.set(hx + gx + 1, hy + gy, P.white, NEON);
+    }
 }
 
 function drawHeroDeath(g, h, s, f) {

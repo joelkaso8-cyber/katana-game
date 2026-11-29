@@ -218,7 +218,7 @@ test('64x64 heroes: every player frame is 64x64; hitbox r 14, on-screen size 64 
     expect(r).toMatchObject({ hitbox: 14, r: 14, render: 64, scale: 1, display: 64 });
 });
 
-test('smear invariant: the Dash-Slash smear frame of every hero holds the brightest pixel of the whole atlas', async ({ page }) => {
+test('smear invariant: every Dash-Slash frame of every hero holds the brightest pixel of the whole atlas', async ({ page }) => {
     await boot(page);
     await allHeroes(page);
     const r = await page.evaluate(async () => {
@@ -236,12 +236,12 @@ test('smear invariant: the Dash-Slash smear frame of every hero holds the bright
                 const d = ctx.getImageData(f.cutX, f.cutY, f.cutWidth, f.cutHeight).data;
                 let max = 0;
                 for (let i = 0; i < d.length; i += 4) max = Math.max(max, ((0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255) * (d[i + 3] / 255));
-                if (/^player-dash-slash/.test(key) && Number(name) === 1) { smearMin = Math.min(smearMin, max); smears.push(key); } else if (max > otherMax) { otherMax = max; otherAt = `${key}#${name}`; }
+                if (/^player-dash-slash/.test(key)) { smearMin = Math.min(smearMin, max); smears.push(key); } else if (max > otherMax) { otherMax = max; otherAt = `${key}#${name}`; }
             }
         }
         return { smearMin, otherMax, otherAt, smears: smears.length };
     });
-    expect(r.smears).toBe(16); // 4 heroes x 4 weapons
+    expect(r.smears).toBe(64); // 4 heroes x 4 weapons x 4 Dash-Slash frames
     expect(r.smearMin, r.otherAt).toBeGreaterThan(r.otherMax);
 });
 

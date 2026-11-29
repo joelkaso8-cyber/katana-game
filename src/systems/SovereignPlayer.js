@@ -43,6 +43,12 @@ export class SovereignPlayer {
     get x() { return this.sprite.x; }
     /** Hit circle radius (unchanged by the 64 px art). */
     get hitboxRadius() { return this.r; }
+    /** Sprite scale (1: the 64 px frames are drawn 1:1). */
+    get spriteScale() { return this.sprite.scaleX; }
+    /** Run max HP (base x Armory x hero, see PlayerStats). */
+    get maxHp() { return this.stats.maxHp; }
+    /** ms of invulnerability left on the player clock (grace, Phase Blink i-frames). */
+    get invulnerableMs() { return Math.max(0, this.invulnUntil - this.pNow); }
     /** On-screen sprite size in world px (frame size x scale). */
     get renderSize() { return this.sprite.frame.width * this.sprite.scaleX; }
     get y() { return this.sprite.y; }
