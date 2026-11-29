@@ -14,12 +14,11 @@ export class GameOverScene extends Phaser.Scene {
     create(summary) {
         const s = summary || {};
         const score = runScore({ kills: 0, elitesKilled: 0, bossesKilled: 0, waveReached: 0, maxComboKills: 0, ...s });
-        const meta = this.registry.get('sovMeta');
-        const best = meta ? meta.data.highScore : score;
+        const best = s.prevHigh || 0;
         this.cameras.main.setBackgroundColor(SOV.COLORS.bg);
         this.add.tileSprite(0, 0, W, SOV.VIEW_H, 'sov_grid').setOrigin(0).setAlpha(0.4);
         this.add.text(W / 2, 100, 'SIGNAL LOST', { fontFamily: F, fontSize: '58px', fontStyle: 'bold', color: '#ff3355' }).setOrigin(0.5);
-        this.add.text(W / 2, 168, `SCORE ${score}${score >= best && score > 0 ? '   ★ NEW HIGH SCORE' : `   ·   BEST ${best}`}`, {
+        this.add.text(W / 2, 168, `SCORE ${score}${score > best ? '   ★ NEW HIGH SCORE' : `   ·   BEST ${best}`}`, {
             fontFamily: F, fontSize: '24px', fontStyle: 'bold', color: '#ffffff',
         }).setOrigin(0.5);
         const rows = [
@@ -40,7 +39,7 @@ export class GameOverScene extends Phaser.Scene {
         });
         this.actions = [
             { label: 'RETRY  (R)', run: () => this.scene.start('SovGame', { mode: 'run' }) },
-            { label: 'ARMORY  (A)', run: () => this.scene.start(this.scene.get('SovArmory') ? 'SovArmory' : 'SovMenu') },
+            { label: 'ARMORY  (A)', run: () => this.scene.start('SovArmory', { from: 'SovMenu' }) },
             { label: 'MENU  (ESC)', run: () => this.scene.start('SovMenu') },
         ];
         this.actions.forEach((a, i) => {

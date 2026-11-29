@@ -22,6 +22,7 @@ export class MainMenuScene extends Phaser.Scene {
         this.info = this.add.text(W / 2, 222, '', { fontFamily: F, fontSize: '18px', fontStyle: 'bold', color: '#ffb84d' }).setOrigin(0.5);
         this.items = [
             { label: 'PLAY', key: 'SPACE', run: () => this.play() },
+            { label: 'ARMORY', key: 'A', run: () => this.scene.start('SovArmory', { from: 'SovMenu' }) },
             { label: 'BACK TO CAMPAIGN', key: 'ESC', run: () => this.back() },
         ];
         this.buildButtons();

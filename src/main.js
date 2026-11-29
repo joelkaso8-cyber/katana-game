@@ -9,6 +9,7 @@ import { MainMenuScene } from './scenes/MainMenuScene.js';
 import { SovereignGameScene } from './scenes/SovereignGameScene.js';
 import { SovereignHudScene } from './scenes/SovereignHudScene.js';
 import { GameOverScene } from './scenes/GameOverScene.js';
+import { ArmoryScene } from './scenes/ArmoryScene.js';
 import { migrateSave } from './save.js';
 import { debugEnabled, installTestHooks } from './debug.js';
 import { pads } from './gamepad.js';
@@ -39,7 +40,7 @@ window.__NEON = new Phaser.Game({
     // MenuScene runs first (it skips itself under Playwright).
     // Menu -> Loadout (Phase 2) -> Game + UI.
     // Neon Sovereign (top-down mode) scenes are registered idle; the menu's N key starts SovBoot.
-    scene: [MenuScene, LoadoutScene, GameScene, UIScene, BootScene, MainMenuScene, SovereignGameScene, SovereignHudScene, GameOverScene],
+    scene: [MenuScene, LoadoutScene, GameScene, UIScene, BootScene, MainMenuScene, SovereignGameScene, SovereignHudScene, GameOverScene, ArmoryScene],
 });
 
 // Controllers: one snapshot per step, before any scene updates (gamepad.js).

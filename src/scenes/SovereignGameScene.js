@@ -66,7 +66,9 @@ export class SovereignGameScene extends Phaser.Scene {
         this.enemies = new EnemySystem(this, this.pools);
         this.projectiles = new ProjectileSystem(this, this.pools);
         this.combat = new CombatSystem(this);
+        this.meta = this.registry.get('sovMeta') || null;
         this.playerStats = new PlayerStats();
+        if (this.meta) this.playerStats.applyMeta(this.meta.data);
         this.player = new SovereignPlayer(this, SOV.WORLD_W / 2, SOV.WORLD_H / 2, this.playerStats);
         this.juice.drainMult = this.playerStats.slowDrainMult;
         this.splatter.density = this.playerStats.splatter;
@@ -190,7 +192,9 @@ export class SovereignGameScene extends Phaser.Scene {
         this.audioSys.death();
         this.juice.rumble(300, 0.01);
         this.fx.burst(this.player.x, this.player.y, SOV.COLORS.player, 40, 480, 700);
-        this.restartSys.death(this.summary());
+        const summary = { ...this.summary(), score: this.score(), prevHigh: this.meta ? this.meta.data.highScore : 0 };
+        if (this.meta && this.mode === 'run') this.meta.recordRun(this.summary(), summary.score);
+        this.restartSys.death(summary);
     }
 
     summary() {
