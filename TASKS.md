@@ -2,6 +2,24 @@
 
 Resume protocol: read this file first, resume at the first unchecked phase, never redo a checked one.
 
+## Final feature summary (all 5 phases done, 2026-11-29)
+
+**Neon Sovereign** is a top-down action-roguelite mode next to the untouched campaign (main menu: N).
+- Flow: `MenuScene` -N-> `SovBoot` (procedural textures, settings, save) -> `SovMenu` (Play, Armory, Settings, High Score,
+  Back) -> `SovGame` + `SovHud` -> `SovGameOver` (summary, cores, Retry / Armory / Menu) and `SovArmory`.
+- Feel: 9-state machine, 120 ms input buffer, Dash-Slash with kill refunds, Parry Riposte, hitstop burst cap,
+  camera kicks, slow-mo energy, splatter RT, VHS instant restart.
+- Density: pools (150 / 300 / 500 / 400), hordes with 60-100 bursts, 3 bosses with 3 telegraphed attacks each,
+  XP magnet + chime, perk drafts with rerolls.
+- Build-craft: 24 stacking perks (6 per archetype), 7 Mythic evolutions, shrines (bless / 20 s curse).
+- Meta: `neon_sovereign_v1_meta` (single console.warn fallback), Cyber Cores with first-clear x2, Armory 8 x 5 levels,
+  3 Katana styles via `PlayerStats.applyMeta()`.
+- Polish: look-ahead synthwave (rank layers, boss overdrive, slow-mo low-pass + 0.6 s heartbeat), touch thumbstick +
+  4 buttons with safe-area padding, settings (`neon_sovereign_v1_settings`), HUD overlap test.
+- Verification: `__feeltest` PASS, `__bosstest` PASS, `__perftest` PASS (10 restarts: 0 leaked children / tweens /
+  timers / listeners; 100-enemy burst: 0.29 ms logic per frame, 5.7 ms average frame in headless Chromium).
+  `npm test` 227 passed, `npm run build` clean, no dev hooks or `console.log` in `dist/`, `base: './'` kept.
+
 ## Existing Systems Inventory (recorded 2026-11-29, before any code change)
 
 Baseline: commit `9624fa2`, `npm test` = **193 passed** (32 files, 1.1 min), `npm run build` clean.
@@ -69,7 +87,7 @@ Settings and saves live under new keys (`neon_sovereign_v1_*`), so the campaign'
 - [x] **Phase 2 — DENSITY**: PoolManager, WaveDirector, BossDirector (3 bosses), XpSystem + PERK_DRAFT, `__bosstest` PASS
 - [x] **Phase 3 — BUILD-CRAFT**: `src/data/perks.js` (20+ perks, 4 archetypes, 6+ mythics), PerkSystem, ShrineSystem
 - [x] **Phase 4 — META**: MetaSave, Armory + ArmoryScene, 3 Katana styles, PlayerStats.applyMeta
-- [ ] **Phase 5 — POLISH**: synthwave AudioSystem, TouchControls, SettingsSystem, HUD clarity, perf + leak audit, final docs
+- [x] **Phase 5 — POLISH**: synthwave AudioSystem, TouchControls, SettingsSystem, HUD clarity, perf + leak audit, final docs
 
 ## Log
 - 2026-11-29: inventory written, baseline 193/193 green.
@@ -81,3 +99,4 @@ Settings and saves live under new keys (`neon_sovereign_v1_*`), so the campaign'
 - 2026-11-29: Phase 3 done. 24 perks (6 per archetype), 7 mythics, shrines; `tests/sovereign-phase3.spec.js` (7 tests), suite 211/211.
 - 2026-11-29: Phase 4 done. MetaSave (one console.warn call site), Armory + ArmoryScene, styles via applyMeta;
   `tests/sovereign-phase4.spec.js` (8 tests), suite 219/219.
+- 2026-11-29: Phase 5 done. `tests/sovereign-phase5.spec.js` (8 tests). Final audit in the summary at the top.

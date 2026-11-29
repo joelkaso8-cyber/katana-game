@@ -10,6 +10,7 @@
 import Phaser from 'phaser';
 import { SOV, xpForLevel } from '../data/sovereign.js';
 import { STATE } from '../systems/GameStateMachine.js';
+import { TouchControls, touchWanted } from '../systems/TouchControls.js';
 
 const W = SOV.VIEW_W;
 const H = SOV.VIEW_H;
@@ -54,7 +55,11 @@ export class SovereignHudScene extends Phaser.Scene {
         this.unbind();
         this.game_ = game;
         this.closeOverlay();
-        if (this.hint) this.hint.setVisible(!(game.input_ && game.input_.touch && game.input_.touch.active));
+        if (touchWanted(game.settings)) {
+            this.touch = new TouchControls(this, game);
+            game.input_.touch = this.touch;
+        }
+        if (this.hint) this.hint.setVisible(!this.touch);
         const ev = game.events;
         this.handlers = {
             'input:pick1': () => this.pick(0),
@@ -71,6 +76,8 @@ export class SovereignHudScene extends Phaser.Scene {
     unbind() {
         if (this.game_ && this.handlers) for (const [k, fn] of Object.entries(this.handlers)) this.game_.events.off(k, fn);
         this.handlers = null;
+        if (this.touch) this.touch.destroy();
+        this.touch = null;
     }
 
     onState(next) {
@@ -135,8 +142,9 @@ export class SovereignHudScene extends Phaser.Scene {
         this.set('rank', r ? r.rank : '');
         if (r) this.t.rank.setColor(hex(r.color));
         this.set('kpm', r ? `${Math.round(game.combo.rating)} KPM` : '');
-        this.set('perks', game.perks ? game.perks.stackLines().join('\n') : '');
+        this.set('perks', game.perks ? game.perks.stackLines().slice(0, 20).join('\n') : '');
         this.vignette.setVisible(game.fsm.is(STATE.SLOWMO));
+        if (this.touch) this.touch.draw();
     }
 
     // ----- Overlays -----
@@ -223,7 +231,8 @@ export class SovereignHudScene extends Phaser.Scene {
         c.add(this.add.rectangle(0, H / 2 + 56, W, 4, color).setOrigin(0));
         const t = this.add.text(W / 2, H / 2 - 18, title, { fontFamily: F, fontSize: '44px', fontStyle: 'bold', color: hex(color) }).setOrigin(0.5);
         c.add([t, this.add.text(W / 2, H / 2 + 28, sub, { fontFamily: F, fontSize: '18px', color: '#ffffff' }).setOrigin(0.5)]);
-        this.tweens.add({ targets: t, alpha: 0.35, yoyo: true, repeat: -1, duration: 220 });
+        const settings = this.game_ && this.game_.settings;
+        if (!settings || settings.get('flashing') !== 'Off') this.tweens.add({ targets: t, alpha: 0.35, yoyo: true, repeat: -1, duration: 220 });
         this.banner = c;
         this.time.delayedCall(ms, () => {
             if (this.banner === c) { c.destroy(); this.banner = null; }

@@ -1,5 +1,7 @@
 # Neon Katana
 
+> **New: Neon Sovereign mode.** Press **N** (or the NEON SOVEREIGN button) on the main menu for an endless top-down bullet-heaven roguelite. See [Neon Sovereign](#neon-sovereign-top-down-mode) below.
+
 A fast 2D action arena game built with Phaser 3.90 and Vite. Fight through 30 waves across a scrolling 2400 px arena with a katana, slow-mo and parries: six stages, six boss fights ending with Dr. Vance, loot, roguelite perks, a style rank, Heat 0-5 difficulty, weapon Mastery, a Run Archive, eight achievements, an in-menu Guide, touch controls for phones, controller support, two-player local co-op, four playable characters, double jump, five late-game enemy types, district hazards and a True Ending.
 
 ## Run it
@@ -209,3 +211,18 @@ Character and tile art from the "Neon Sovereign" free sidescroller kit, assets b
 - **Hazards and elevators** (`src/biomeHazards.js`, `Arena.update`). Laser grid (Rooftops), plasma floor and steam vents (Reactor), wind gusts (Sky Temple), zero-G zones and teleporter pads (Orbital Spire). They're active on fight waves and off during Warden fights. The Reactor elevators are moving one-way ledges.
 - **Records.** Biome runs bank Mastery kills and career totals, but not the Run Archive, best wave (which unlocks characters) or campaign best time.
 - **Hook sources.** `ON_HIT_SOURCES` in `hooks.js` is the full list; Kinetic Armor's slam reports `kinetic_armor`. Barrels never fire `onHit`, and their kills still count through `registerKill` as before.
+
+## Neon Sovereign (top-down mode)
+
+An endless top-down action-roguelite in a 2400 x 2400 neon arena, added next to the campaign (nothing in the campaign changed). One life; every run banks Cyber Cores for permanent upgrades. All art and audio is procedural.
+
+**Controls.** WASD / arrows move · Space or left click slash · Shift or right click Dash-Slash · E parry · Q slow-mo (tap toggles, hold = while held) · Tab reroll a draft · Esc pause · R instant restart · M mute. Controllers: stick move, X/A slash, B dash, RB/Y parry, LT/RT/LB slow-mo, Start pause. Phones: thumbstick on the left half, SLASH / DASH / PARRY / SLOW on the right (Settings > Touch Controls: Auto / On / Off).
+
+**Layers.**
+1. **Feel**: Dash-Slash (swept capsule `player.w x 0.8`, 50 damage, i-frames + 60 ms, refund 50% on 1 kill / 100% on 3), Parry Riposte (200 ms, reflects orbs at 2x, stuns melee 0.8 s, next attack crits), hitstop capped at 30 frames per second, directional camera kicks, slow-mo energy, splatter, 200 ms VHS restart.
+2. **Density**: pooled hordes (60% rushers, 30% shooters, 10% Shielded Elites), bursts of 60-100, a boss every 5th wave (Chrono Enforcer, Volt Behemoth, Crimson Samurai, 3 telegraphed attacks each), XP shards with a magnet and a rising chime, perk drafts with rerolls.
+3. **Build-craft**: 24 stacking perks in VOLT / CRIMSON / CHRONO / VOID, 7 Mythic evolutions from perk pairs, shrines (bless, or a 20 s curse for a reward).
+4. **Meta**: Cyber Cores (elite 3, boss 25, wave clear 2, x2 on a first clear), the Armory (8 upgrades x 5 levels at 15/30/60/110/180) and 3 Katana styles (Neon Katana, Twin Cyber-Daggers 75, Heavy Odachi 120). Save: `neon_sovereign_v1_meta`.
+5. **Polish**: procedural synthwave that follows your combo rank and muffles into a heartbeat in slow-mo, touch controls, settings (`neon_sovereign_v1_settings`: shake, hitstop, flashing, slow-mo intensity, touch).
+
+**Code.** Scenes `src/scenes/BootScene.js`, `MainMenuScene.js`, `SovereignGameScene.js` + `SovereignHudScene.js`, `GameOverScene.js`, `ArmoryScene.js`; one system per file in `src/systems/`; tuning in `src/data/sovereign.js`, `perks.js`, `armory.js`, `katanaStyles.js`. Plan and inventory: `TASKS.md`. Tests: `tests/sovereign-phase1..5.spec.js` (run the dev-only `__feeltest`, `__bosstest`, `__perftest`).

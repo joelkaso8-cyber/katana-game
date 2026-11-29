@@ -143,8 +143,8 @@ export class SovereignGameScene extends Phaser.Scene {
     }
 
     onStateChange(next, prev) {
-        if (next === STATE.SLOWMO && prev !== STATE.HITSTOP) this.audioSys.slowmo(true);
-        if (prev === STATE.SLOWMO && next === STATE.PLAY) this.audioSys.slowmo(false);
+        if (next === STATE.SLOWMO && prev !== STATE.HITSTOP) { this.audioSys.slowmo(true); this.audioSys.setLowPass(true); }
+        if (prev === STATE.SLOWMO && next === STATE.PLAY) { this.audioSys.slowmo(false); this.audioSys.setLowPass(false); }
     }
 
     handleAction(action) {
@@ -239,5 +239,8 @@ export class SovereignGameScene extends Phaser.Scene {
         }
         this.splatter.flush();
         this.juice.updateCamera(realDt);
+        if (!this.audioSys.music && this.audioSys.ready && !fsm.is(STATE.DEAD) && !fsm.is(STATE.RESTARTING)) this.audioSys.startMusic();
+        this.audioSys.setIntensity(this.combo.rankLevel());
+        this.audioSys.setBoss(!!(this.bosses.boss && this.bosses.boss.alive));
     }
 }

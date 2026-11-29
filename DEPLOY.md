@@ -7,7 +7,7 @@ The game is a static site. One build produces everything a host needs.
 ```bash
 npm install          # first time only
 npm run build        # writes the dist/ folder
-npm test             # optional: the full Playwright suite (179 tests)
+npm test             # optional: the full Playwright suite (227 tests)
 ```
 
 The deployable folder is **`C:\Users\Joel1\katana-game\dist`**. It holds `index.html`, `assets/` (the game code and the Phaser engine), the sprite PNGs and `sheets/`. A clean build prints no warnings.
@@ -15,6 +15,8 @@ The deployable folder is **`C:\Users\Joel1\katana-game\dist`**. It holds `index.
 - `vite.config.js` sets `base: './'`, so every URL in `dist/index.html` is relative (`./assets/...`) and the game also loads its art by relative path. The build works from a domain root, a subfolder, or an itch.io iframe without changes.
 - Rebuild after every code change. The file names in `assets/` change with each build.
 - `dist/index.html` does **not** run by double-clicking it (`file://`): browsers block ES modules there. Test it through a server instead: `npm run preview` serves `dist/` at http://localhost:4173.
+
+- Neon Sovereign (the top-down mode) needs no extra files: every texture and sound is generated at runtime, so `dist/` is the same folder. Its dev-only checks (`window.__feeltest`, `__bosstest`, `__perftest`) exist only under `npm run dev`; the production build compiles them out (`tests/sovereign-phase5.spec.js` checks this).
 
 ## 2. Netlify Drop (quickest way to share a link)
 

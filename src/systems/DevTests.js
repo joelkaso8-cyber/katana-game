@@ -64,6 +64,69 @@ export function installDevTests(game) {
         });
     };
 
+    // Phase 5: 10 restarts through the real R path must leave no extra display objects, tweens,
+    // timers or listeners; then a 100-enemy burst is timed. The game logic (scene update) must
+    // fit well inside the 60 FPS budget; whole-frame time is reported too, but headless
+    // Chromium renders WebGL in software, so it is informative there, not a pass condition.
+    window.__perftest = async () => {
+        await sov.start('bench');
+        const count = (em) => em.eventNames().reduce((n, e) => n + em.listenerCount(e), 0);
+        const snap = () => {
+            const g = sov.game();
+            const hud = game.scene.getScene('SovHud');
+            return {
+                children: g.children.length,
+                hudChildren: hud.children.length,
+                tweens: g.tweens.getTweens().length + hud.tweens.getTweens().length,
+                timers: g.time._active.length + g.time._pendingInsertion.length, // Clock has no public count
+                sceneListeners: count(g.events),
+                hudListeners: count(hud.events),
+                inputListeners: count(g.input) + count(g.input.keyboard) + count(hud.input),
+                music: !!g.audioSys.timer,
+            };
+        };
+        await wait(400);
+        const base = snap();
+        for (let i = 0; i < 10; i++) {
+            const g = sov.game();
+            g.restartSys.restart({ mode: 'bench' });
+            await until(() => { const n = sov.game(); return n && n.state === 'PLAY' && n.simNow > 50 && n.simNow < 400; }, 3000);
+        }
+        await wait(400);
+        const after = snap();
+        const g = sov.game();
+        g.player.godMode = true;
+        for (let i = 0; i < 100; i++) {
+            const a = (i / 100) * Math.PI * 2;
+            g.enemies.spawn(i % 3 ? 'rusher' : 'shooter', g.player.x + Math.cos(a) * (200 + (i % 5) * 60), g.player.y + Math.sin(a) * (200 + (i % 5) * 60), 5);
+        }
+        const orig = g.sys.sceneUpdate; // Phaser calls this bound copy of scene.update
+        const upd = [];
+        g.sys.sceneUpdate = function (t, d) { const t0 = performance.now(); orig.call(this, t, d); upd.push(performance.now() - t0); };
+        const frames = [];
+        let last = performance.now();
+        await new Promise((res) => {
+            const step = () => {
+                const now = performance.now();
+                frames.push(now - last);
+                last = now;
+                if (frames.length < 150) requestAnimationFrame(step); else res();
+            };
+            requestAnimationFrame(step);
+        });
+        g.sys.sceneUpdate = orig;
+        const avg = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+        const sorted = [...frames].sort((a, b) => a - b);
+        const perf = { enemies: g.enemies.count, avgUpdateMs: +avg(upd).toFixed(2), avgFrameMs: +avg(frames).toFixed(2), p95FrameMs: +sorted[Math.floor(sorted.length * 0.95)].toFixed(2) };
+        window.__perf = { base, after, perf };
+        const leakFree = Object.keys(base).every((k) => base[k] === after[k]);
+        return report('perftest', {
+            leakFree,
+            burst100: perf.enemies >= 100,
+            logicFitsBudget: perf.avgUpdateMs < 16.7 / 2,
+        });
+    };
+
     window.__bosstest = async () => {
         await sov.start('bosstest');
         const g = sov.game();
