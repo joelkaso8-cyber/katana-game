@@ -27,6 +27,7 @@ import { WARDEN_RULES } from '../data/biomeWaves.js';
 import { isBiomeRun, waveAt, wardenFor } from '../systems/BiomeWaves.js';
 import { createWarden } from '../wardens.js';
 import { Portal } from '../portal.js';
+import { BiomeHazards } from '../biomeHazards.js';
 import { ARCHETYPE_CLASSES } from '../archetypes.js';
 import { Hazards } from '../hazards.js';
 import { Arena } from '../arena.js';
@@ -260,17 +261,15 @@ export class GameScene extends Phaser.Scene {
             pl.skin = new CharacterSkin(this, pl, 'player', { baseTint: tint });
             this.skins.push(pl.skin);
             this.physics.add.collider(pl.sprite, this.solidPlatforms);
-            this.physics.add.collider(
-                pl.sprite,
-                this.oneWayPlatforms,
-                null,
-                (playerSprite, platform) => {
-                    if (pl.downHeld() && playerSprite.body.bottom <= platform.body.top + 6) {
-                        return false;
-                    }
-                    return true;
+            const dropThrough = (playerSprite, platform) => {
+                if (pl.downHeld() && playerSprite.body.bottom <= platform.body.top + 6) {
+                    return false;
                 }
-            );
+                return true;
+            };
+            this.physics.add.collider(pl.sprite, this.oneWayPlatforms, null, dropThrough);
+            // Biome elevators (Phase 3): one-way like the fixed ledges.
+            this.physics.add.collider(pl.sprite, this.arena.moving, null, dropThrough);
         }
         // Co-op name tags over each hero.
         this.playerTags = this.coop
@@ -327,6 +326,9 @@ export class GameScene extends Phaser.Scene {
         this.lastKineticSlam = null;
         // District hazards (Phase T): pads, barriers or vents, rebuilt every wave.
         this.hazards = new Hazards(this);
+        // Biome hazards (Phase 3, biome runs only): built per biome, off on Warden waves.
+        this.biomeHazards = new BiomeHazards(this);
+        if (this.biomeMap) this.biomeHazards.build(this.biomeMap);
         for (const pl of this.players) this.physics.add.collider(pl.sprite, this.hazards.barrierGroup);
         this.trails = [];        // VEX Afterimage trails
         this.events.once('shutdown', () => {
@@ -349,6 +351,7 @@ export class GameScene extends Phaser.Scene {
             this.events.off('player-landed', this.onPlayerLanded, this);
             this.events.off('player-dash', this.onPlayerDash, this);
             this.hazards.destroy();
+            this.biomeHazards.destroy();
             for (const t of this.trails) for (const seg of t.segments) seg.g.destroy();
             this.trails = [];
             this.perkSelectActive = false;
@@ -873,6 +876,8 @@ export class GameScene extends Phaser.Scene {
         }
         this.updateTrails();
         this.hazards.update(delta);
+        this.arena.update(delta);
+        this.biomeHazards.update(delta);
 
         this.checkSlashHits();
         this.updateArcaneWaves(delta);
@@ -1637,6 +1642,7 @@ export class GameScene extends Phaser.Scene {
             if (grounded) {
                 this.physics.add.collider(boss.sprite, this.solidPlatforms);
                 this.physics.add.collider(boss.sprite, this.oneWayPlatforms);
+                this.physics.add.collider(boss.sprite, this.arena.moving);
             }
             boss.skin = new CharacterSkin(this, boss, 'enemy', {
                 baseTint: tint,
@@ -1674,6 +1680,7 @@ export class GameScene extends Phaser.Scene {
         this.biomeMap = map;
         this.arena.applyMap(map);
         for (const pl of this.players) pl.setBiomeGravity(map.atmosphere.gravityScale);
+        this.biomeHazards.build(map);
         this.events.emit('stage-start', { index: 0, name: map.name, title: this.biomeWave ? `CYCLE ${this.biomeWave.cycle + 1}` : 'BIOME' });
     }
 
@@ -1693,6 +1700,7 @@ export class GameScene extends Phaser.Scene {
         this.props.spawnForWave(waveIndex, wave.warden, this.arena, this.focusX());
         this.startBounty(waveIndex);
         this.hazards.setup(waveIndex, true, this.focusX()); // no campaign district hazards
+        this.biomeHazards.setActive(!wave.warden);           // the biome's own, except vs a Warden
         if (wave.warden) {
             const def = wardenFor(wave);
             this.spawnBoss({ warden: def, kind: def.base === 'phantom' ? 'phantom' : undefined, name: def.name, tint: def.tint, hp: def.hp }, waveIndex);
@@ -1773,6 +1781,7 @@ export class GameScene extends Phaser.Scene {
                 if (!enemy.hovers) {
                     this.physics.add.collider(enemy.sprite, this.solidPlatforms);
                     this.physics.add.collider(enemy.sprite, this.oneWayPlatforms);
+                    this.physics.add.collider(enemy.sprite, this.arena.moving);
                     this.physics.add.collider(enemy.sprite, this.hazards.barrierGroup);
                 }
                 // One trooper sprite for every type; tints and scale tell them apart.

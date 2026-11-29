@@ -200,3 +200,12 @@ Subject Zero, an assassin dosed on the time-slowing drug Chronos, is sent by han
 ## Credits
 
 Character and tile art from the "Neon Sovereign" free sidescroller kit, assets by SiriusForge. Licensed for use in games, including commercial ones; the raw image files may not be redistributed on their own.
+
+## Loadout expansion, Phase 3: biome runs, Wardens, portals, hazards
+
+- **Biome waves** (`src/data/biomeWaves.js`, `src/systems/BiomeWaves.js`). A specific biome is a 9-wave list: two fights then a Warden, three times. **Endless Rotation** generates its waves: the biome changes every 3 waves along the rotation, enemy counts and the elite chance grow per cycle, archetypes join from cycle 3, and a wave holds at most 16 enemies. Biome runs have no intro, radio or outro, and the campaign keeps `CONFIG.WAVES` unchanged.
+- **Wardens** (`src/wardens.js`). Each biome's `biomeWarden` in `maps.js` cycles its `attackPattern`: a gap, a telegraph (orange glow and a warning shape), the move, and an active phase for moves that last. Eleven moves: aimed shot, spread, orbit shots, wind slash (all parryable), dash, teleport behind, laser sweep, billboard drop, plasma geyser, gust push, singularity pull. Each Warden in a run is tougher (more HP, telegraphs ×0.92 per cycle down to ×0.6). A Warden that isn't the last gives a bonus perk draft.
+- **Portals** (`src/portal.js`). The last Warden of a specific biome opens an EXIT portal where it fell; stepping in clears the biome (BIOME CLEAR card). In Endless, every Warden opens a portal to the next biome.
+- **Hazards and elevators** (`src/biomeHazards.js`, `Arena.update`). Laser grid (Rooftops), plasma floor and steam vents (Reactor), wind gusts (Sky Temple), zero-G zones and teleporter pads (Orbital Spire). They're active on fight waves and off during Warden fights. The Reactor elevators are moving one-way ledges.
+- **Records.** Biome runs bank Mastery kills and career totals, but not the Run Archive, best wave (which unlocks characters) or campaign best time.
+- **Hook sources.** `ON_HIT_SOURCES` in `hooks.js` is the full list; Kinetic Armor's slam reports `kinetic_armor`. Barrels never fire `onHit`, and their kills still count through `registerKill` as before.

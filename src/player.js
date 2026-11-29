@@ -66,6 +66,7 @@ export class Player {
         this.charGravity = 1;
         this.biomeGravity = 1;
         this.gravityScale = 1;    // character x biome gravity
+        this.zoneGravity = 1;     // biome zero-G zone multiplier (1 outside any zone)
         this.airControl = 1;
         this.airDashesLeft = this.airDashMax;
         // Phase R: jumps left before landing (ground jump + air jumps), and what the
@@ -155,7 +156,17 @@ export class Player {
 
     /** Character gravity x biome gravity x slow-mo boost² (velocity scales by boost). */
     applyGravity(boost = this.prevBoost) {
-        this.sprite.body.setGravityY(CONFIG.WORLD_GRAVITY_Y * (this.gravityScale * boost * boost - 1));
+        // zoneGravity: a biome zero-G zone the hero stands in (biomeHazards.js), else 1.
+        if (!this.sprite.body) return; // the scene is shutting down
+        const g = this.gravityScale * this.zoneGravity;
+        this.sprite.body.setGravityY(CONFIG.WORLD_GRAVITY_Y * (g * boost * boost - 1));
+    }
+
+    /** Sets the zero-G zone multiplier (1 = none) and reapplies gravity if it changed. */
+    setZoneGravity(scale) {
+        if (this.zoneGravity === scale) return;
+        this.zoneGravity = scale;
+        this.applyGravity();
     }
 
     /** This player's controllers, merged (all false with none). */

@@ -16,6 +16,9 @@ export class Arena {
         this.platforms = [];      // { rect, skin, top, left, right }
         this.solid = scene.physics.add.staticGroup();
         this.oneWay = scene.physics.add.staticGroup();
+        // Moving ledges (biome elevators): dynamic bodies that ignore gravity and pushes.
+        this.moving = scene.physics.add.group({ allowGravity: false, immovable: true });
+        this.moveTime = 0;
     }
 
     get theme() {
@@ -89,9 +92,16 @@ export class Arena {
         const h = CONFIG.PLATFORM_HEIGHT;
         for (const p of layout) {
             const rect = this.scene.add.rectangle(p.x, p.y, p.w, h, CONFIG.ONEWAY_COLOR);
-            this.scene.physics.add.existing(rect, true);
+            if (p.move) {
+                // Moving ledge (maps.js `move`): a dynamic, immovable, gravity-free body in
+                // its own group (static bodies can't move). update() drives it.
+                this.moving.add(rect);
+                rect.body.setAllowGravity(false).setImmovable(true);
+            } else {
+                this.scene.physics.add.existing(rect, true);
+                this.oneWay.add(rect);
+            }
             rect.body.checkCollision.down = false;
-            this.oneWay.add(rect);
             const skin = this.skin(rect);
             this.platforms.push({
                 rect,
@@ -99,9 +109,35 @@ export class Arena {
                 top: p.y - h / 2,
                 left: p.x - p.w / 2,
                 right: p.x + p.w / 2,
+                move: p.move ? { ...p.move, baseX: p.x, baseY: p.y } : null,
             });
         }
+        this.moveTime = 0;
         this.paint();
+    }
+
+    /**
+     * Moves the moving ledges along their path: offset = range * (1 - cos(2πt / period)) / 2,
+     * upward for axis 'y', rightward for 'x'. Runs on world time (slow-mo slows it,
+     * hit-stop freezes it) and steers by velocity so riders are carried by physics.
+     */
+    update(delta) {
+        const world = this.scene.physics.world;
+        const dt = world.isPaused ? 0 : delta / world.timeScale;
+        this.moveTime += dt;
+        for (const p of this.platforms) {
+            if (!p.move) continue;
+            const m = p.move;
+            const w = (Math.PI * 2) / m.periodMs;
+            const speed = (m.range / 2) * w * Math.sin(w * this.moveTime) * 1000; // px/s
+            const body = p.rect.body;
+            if (m.axis === 'y') body.setVelocity(0, -speed);
+            else body.setVelocity(speed, 0);
+            if (p.skin) p.skin.setPosition(p.rect.x, p.rect.y);
+            p.top = p.rect.y - CONFIG.PLATFORM_HEIGHT / 2;
+            p.left = p.rect.x - p.rect.width / 2;
+            p.right = p.rect.x + p.rect.width / 2;
+        }
     }
 
     paint() {
@@ -129,14 +165,15 @@ export class Arena {
         }
         // Destroys the rects and their static bodies; the colliders keep the group.
         this.oneWay.clear(true, true);
+        this.moving.clear(true, true);
         this.platforms = [];
     }
 
-    /** Standing surfaces: the floor plus every elevated platform. */
+    /** Standing surfaces: the floor plus every fixed elevated platform (spawns, loot, teleports). */
     surfaces() {
         return [
             { top: CONFIG.GROUND_TOP, left: 60, right: CONFIG.WORLD_WIDTH - 60, ground: true },
-            ...this.platforms.map((p) => ({ top: p.top, left: p.left + 16, right: p.right - 16, ground: false })),
+            ...this.platforms.filter((p) => !p.move).map((p) => ({ top: p.top, left: p.left + 16, right: p.right - 16, ground: false })),
         ];
     }
 
