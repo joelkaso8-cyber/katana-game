@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-11-30 — Neon Sovereign Part 1: characters and maps, branch `sov-part1-chars-maps`
+
+- **Characters:** each hero now has a kit (`HERO_KITS` in `src/data/sovereignHeroes.js`, merged by `getCharacter`): role, dash cooldown, armor, starting weapon, signature ability, passive, palette and silhouette traits. Every pair of heroes differs by at least 15% in at least 3 of HP, speed, dash cooldown, dash charges and armor. NYX gains +1 dash charge.
+- **Character art:** each hero's weapon edge is painted in its own glow colour inside its own sheets, and dash afterimages use the hero's trail colours.
+- **Character menu:** the menu shows role, stats, signature ability, starting weapon, passive and look. PLAY passes `characterId` to SovGame. An explicit `characterId` equips that hero's kit for the run (its weapon only if owned).
+- **Maps:** Neon Rooftops (the original arena), Obsidian Courtyard and Shrine Ruins are defined in `src/data/sovereignMaps.js`. Each has its own floor texture, at least 3 landmarks that block the player and enemies, props, a telegraphed hazard (steam vents, lantern flares, root eruptions), particles and rain level, wave table and enemy pool, mini-bosses, and wave 5 boss.
+- **Map select:** the menu has a MAP picker (key 4) with a preview of theme, hazard, boss and clear status. The save gains `selectedMap` and `mapBest`; both are additive and written only once used.
+- **Debug hook:** `__sov.snapshot()` returns character id, resolved stats, texture key and trail, ability state, map id and map state (textures, landmarks, props, hazards, particles).
+- Tests: 280 -> 296 (`tests/characters.spec.js`, `tests/maps.spec.js`).
+
 ## 2026-11-29 — Neon Sovereign expansion (Phase 1 + Phase 2), branch `sov-expansion-p1-p2`
 
 - **Heroes:** every Dash-Slash frame flares the hero's visor pure white in the same cell, so each hero's brightest pixel is identical across the animation.
