@@ -6,6 +6,7 @@
 import { SOV, bossStatsFor } from '../data/sovereign.js';
 import { STATE } from './GameStateMachine.js';
 import { animKey } from '../anim/Animations.js';
+import { getSovMap, bossArchetypeFor } from '../data/sovereignMaps.js';
 
 const INTRO_MS = 2200;
 const RED = 0xff3355;
@@ -37,7 +38,7 @@ export class BossDirector {
         const s = this.scene;
         this.done = false;
         const st = bossStatsFor(wave);
-        this.archetype = st.index % 3;
+        this.archetype = bossArchetypeFor(getSovMap(s.mapId), st.index); // the map's boss first, then the cycle
         const p = s.player;
         const bx = Math.max(200, Math.min(SOV.WORLD_W - 200, p.x));
         const by = Math.max(200, Math.min(SOV.WORLD_H - 200, p.y - 240));

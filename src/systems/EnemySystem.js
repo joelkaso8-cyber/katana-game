@@ -204,6 +204,7 @@ export class EnemySystem {
     update(dt, now, target) {
         const list = this.list;
         const p = this.scene.player;
+        const map = this.scene.map && this.scene.map.solids.length ? this.scene.map : null;
         for (const e of list) {
             if (!e.alive) continue;
             if (e.type === 'dummy') {
@@ -245,6 +246,7 @@ export class EnemySystem {
             e.kby *= kd;
             e.x = Math.max(e.r, Math.min(SOV.WORLD_W - e.r, e.x));
             e.y = Math.max(e.r, Math.min(SOV.WORLD_H - e.r, e.y));
+            if (map) { const q = map.collide(e.x, e.y, e.r); if (q.hit) { e.x = q.x; e.y = q.y; } } // landmarks block
             if (e.eliteMod === 'shielded') this.regenShield(e, now);
             if (e.shieldImg) e.shieldImg.setPosition(e.x, e.y);
             this.tint(e, now, stunned);

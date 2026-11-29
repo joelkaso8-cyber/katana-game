@@ -52,8 +52,9 @@ export class ShrineSystem {
         const s = this.scene;
         const p = s.player;
         const a = this.rng() * Math.PI * 2;
-        const x = Math.max(120, Math.min(SOV.WORLD_W - 120, p.x + Math.cos(a) * 260));
-        const y = Math.max(120, Math.min(SOV.WORLD_H - 120, p.y + Math.sin(a) * 260));
+        let x = Math.max(120, Math.min(SOV.WORLD_W - 120, p.x + Math.cos(a) * 260));
+        let y = Math.max(120, Math.min(SOV.WORLD_H - 120, p.y + Math.sin(a) * 260));
+        if (s.map) { const q = s.map.collide(x, y, 48); x = q.x; y = q.y; } // never inside a landmark
         this.shrine = s.add.image(x, y, 'sov_shrine').setDepth(6);
         s.tweens.add({ targets: this.shrine, scale: 1.15, yoyo: true, repeat: -1, duration: 600 });
         this.spawned++;

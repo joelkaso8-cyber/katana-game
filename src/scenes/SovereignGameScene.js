@@ -30,6 +30,8 @@ import { ArenaRenderer } from '../systems/ArenaRenderer.js';
 import { SovereignAbilitySystem } from '../systems/SovereignAbilitySystem.js';
 import { createRng, randomSeed } from '../systems/Rng.js';
 import { defaultMeta, resolveRunLoadout } from '../systems/MetaSave.js';
+import { SOV_MAPS, DEFAULT_SOV_MAP, getSovMap } from '../data/sovereignMaps.js';
+import { MapSystem } from '../systems/MapSystem.js';
 
 export class SovereignGameScene extends Phaser.Scene {
     constructor() {
@@ -41,6 +43,7 @@ export class SovereignGameScene extends Phaser.Scene {
         this.requestedLoadout = (data && data.loadout) || null; // what the menu's PLAY asked for
         this.requestedSeed = data && Number.isFinite(data.seed) ? data.seed : null; // tests pin a run seed
         this.requestedCharacter = (data && data.characterId) || null; // menu PLAY / debug hook
+        this.requestedMap = (data && data.mapId) || null;
     }
 
     get state() { return this.fsm.state; }
@@ -54,11 +57,16 @@ export class SovereignGameScene extends Phaser.Scene {
             kills: 0, elitesKilled: 0, bossesKilled: 0, miniBossesKilled: 0, waveReached: 0, maxComboKills: 0,
             hits: 0, crits: 0, dashHits: 0, parries: 0, cores: 0, bonusScore: 0, level: 1, startedAt: Date.now(),
         };
-        this.physics.world.setBounds(0, 0, SOV.WORLD_W, SOV.WORLD_H);
-        this.cameras.main.setBackgroundColor(SOV.COLORS.bg).setBounds(0, 0, SOV.WORLD_W, SOV.WORLD_H);
+        // Map: requested (menu PLAY / debug hook), else the saved pick, else Neon Rooftops.
+        const savedMap = this.registry.get('sovMeta')?.data?.selectedMap;
+        this.mapId = SOV_MAPS[this.requestedMap] ? this.requestedMap : SOV_MAPS[savedMap] ? savedMap : DEFAULT_SOV_MAP;
+        this.mapDef = getSovMap(this.mapId);
+        const b = this.mapDef.bounds;
+        this.physics.world.setBounds(b.x, b.y, b.w, b.h);
+        this.cameras.main.setBackgroundColor(this.mapDef.atmosphere.bg).setBounds(b.x, b.y, b.w, b.h);
 
-        // Arena: one bounded wet-asphalt rooftop with neon perimeter tubes (ArenaRenderer).
-        this.arena = new ArenaRenderer(this);
+        // Arena: the map's floor and perimeter (ArenaRenderer); landmarks, hazards, motes: MapSystem below.
+        this.arena = new ArenaRenderer(this, this.mapDef);
 
         this.fsm = new GameStateMachine(this);
         this.settings = this.registry.get('sovSettings') || null;
@@ -68,6 +76,7 @@ export class SovereignGameScene extends Phaser.Scene {
         this.splatter = new SplatterManager(this, 1);
         this.restartSys = new RestartSystem(this);
         this.rain = new RainSystem(this);
+        this.rain.cap = this.mapDef.atmosphere.rain;
         this.perfGuard = new PerfGuard(this);
         this.audioSys = new AudioSystem(this);
         this.pools = new PoolManager(this);
@@ -84,6 +93,7 @@ export class SovereignGameScene extends Phaser.Scene {
         }
         this.characterId = this.playerStats.hero;
         this.player = new SovereignPlayer(this, SOV.WORLD_W / 2, SOV.WORLD_H / 2, this.playerStats);
+        this.map = new MapSystem(this, this.mapDef);
         // Loadout (hero / weapon / ability) comes from MetaSave via PlayerStats; PLAY's request must agree.
         this.loadout = { hero: this.playerStats.hero, style: this.playerStats.style, ability: this.playerStats.ability };
         const want = this.requestedLoadout;
@@ -209,7 +219,10 @@ export class SovereignGameScene extends Phaser.Scene {
 
     onWaveEnd(wave) {
         if (wave % SOV.BOSS_EVERY !== 0) this.awardCores(SOV.CORES.waveClear, true);
-        if (this.meta) this.meta.markCleared(wave);
+        if (this.meta) {
+            this.meta.markCleared(wave);
+            this.meta.recordMapWave(this.mapId, wave);
+        }
     }
 
     // ----- Death -----
@@ -255,6 +268,7 @@ export class SovereignGameScene extends Phaser.Scene {
             const pScale = fsm.is(STATE.SLOWMO) ? SOV.SLOWMO_PLAYER : fsm.is(STATE.DEAD) ? 0 : 1;
             this.player.update(realDt, pScale, this.input_);
             this.enemies.update(simDt, this.simNow, this.abilities.target(this.player));
+            this.map.update(this.simNow);
             this.abilities.update(simDt);
             this.projectiles.update(simDt);
             this.combat.update();

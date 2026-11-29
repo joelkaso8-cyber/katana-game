@@ -7,13 +7,15 @@
 // Composition (getWaveComposition, seeded): who may spawn, the mini-boss and the full spawn plan
 // with its elite rolls, all from createRng(runSeed + wave * 7919), so the same seed always gives
 // the same wave.
-//   1-2   rusher / shooter (plus the original Shielded Elite at 10%)
+// Per map (src/data/sovereignMaps.js: waveTable, miniBosses). The default map, Neon Rooftops:
+//   1-2   rusher / shooter only (the Shielded Elite joins from wave 3)
 //   3     + swarm packs (4-6)
 //   4     + splitter mini-boss at 60% of the quota
 //   5     full boss (no mini-boss)
 //   6     + stalker, brute mini-boss
 //   7     + sniper, splitter mini-boss
 //   8+    full mix; mini-boss alternates brute (even) / splitter (odd); never on a boss wave
+// Spawn points skip the map's solids (landmarks).
 // Elite modifiers: getEliteChance(wave) = wave < 5 ? 0 : min(0.30, 0.10 + (wave - 5) * 0.03).
 //
 // A wave resolves only when its quota is met AND its mini-boss and every clone it split into are
@@ -22,31 +24,24 @@
 // enemy pool slot released, no projectiles or ground hazards left.
 import { SOV } from '../data/sovereign.js';
 import { createRng, waveSeed, rngPick, rngInt } from './Rng.js';
+import { getSovMap, DEFAULT_SOV_MAP, pushOutOfSolids } from '../data/sovereignMaps.js';
 
 const ELITE_IDS = Object.keys(SOV.ELITES);
 
-// Spawn weights per pick (a swarm pick spawns a whole pack, so its weight is low).
-const WEIGHTS = [
-    [2, { rusher: 0.67, shooter: 0.33 }], // waves 1-2: no Shielded Elite until wave 3
-    [4, { rusher: 0.52, shooter: 0.3, elite: 0.1, swarm: 0.06 }],
-    [6, { rusher: 0.42, shooter: 0.24, elite: 0.1, swarm: 0.07, stalker: 0.17 }],
-    [7, { rusher: 0.36, shooter: 0.2, elite: 0.1, swarm: 0.07, stalker: 0.14, sniper: 0.13 }],
-    [Infinity, { rusher: 0.3, shooter: 0.18, elite: 0.1, swarm: 0.08, stalker: 0.17, sniper: 0.17 }],
-];
-
-/** Spawn weights of wave N ({} on a boss wave). */
-export function waveWeights(n) {
+/** Spawn weights of wave N on a map ({} on a boss wave). A swarm pick spawns a whole pack, so its weight is low. */
+export function waveWeights(n, mapId = DEFAULT_SOV_MAP) {
     if (isBossWave(n)) return {};
-    return { ...WEIGHTS.find(([max]) => n <= max)[1] };
+    return { ...getSovMap(mapId).waveTable.find(([max]) => n <= max)[1] };
 }
 
 export const isBossWave = (n) => n > 0 && n % SOV.BOSS_EVERY === 0;
 
-/** Mini-boss of wave N, or null (none before wave 4, none on wave 5, never on a boss wave). */
-export function miniBossFor(n) {
+/** Mini-boss of wave N on a map, or null (none before wave 4, none on wave 5, never on a boss wave). */
+export function miniBossFor(n, mapId = DEFAULT_SOV_MAP) {
     if (isBossWave(n)) return null;
-    if (n === 4) return 'splitter';
-    if (n >= 6) return n % 2 === 0 ? 'brute' : 'splitter';
+    const list = getSovMap(mapId).miniBosses;
+    if (n === 4) return list[0];
+    if (n >= 6) return list.length > 1 && n % 2 === 0 ? list[1] : list[0];
     return null;
 }
 
@@ -61,9 +56,9 @@ export class WaveDirector {
      * Pure and seeded: { wave, seed, isBossWave, enemies, weights, miniBoss, midWaveProgress, quota,
      * eliteChance, plan }. plan is the spawn order: [{ type, count, elites: [mod | null per member] }].
      */
-    static getWaveComposition(wave, { seed = 0 } = {}) {
+    static getWaveComposition(wave, { seed = 0, mapId = DEFAULT_SOV_MAP } = {}) {
         const boss = isBossWave(wave);
-        const weights = waveWeights(wave);
+        const weights = waveWeights(wave, mapId);
         const quota = 60 + wave * 10;
         const s = waveSeed(seed, wave);
         const rng = createRng(s);
@@ -78,9 +73,9 @@ export class WaveDirector {
             plan.push({ type, count, elites });
             n += count;
         }
-        const miniBoss = miniBossFor(wave);
+        const miniBoss = miniBossFor(wave, mapId);
         return {
-            wave, seed: s, isBossWave: boss, enemies: Object.keys(weights), weights, miniBoss,
+            mapId, wave, seed: s, isBossWave: boss, enemies: Object.keys(weights), weights, miniBoss,
             midWaveProgress: miniBoss ? SOV.MINIBOSS_PROGRESS : null, quota, eliteChance, plan,
         };
     }
@@ -96,6 +91,7 @@ export class WaveDirector {
         this.burstDone = false;
         this.spawnCd = 0;
         this.runSeed = (scene.runSeed || 0) >>> 0;
+        this.mapId = scene.mapId || DEFAULT_SOV_MAP;
         this.seedStreams(startWave);
         this.comp = null;
         this.planIdx = 0;
@@ -147,7 +143,7 @@ export class WaveDirector {
         this.killed = 0;
         this.spawned = 0;
         this.burstDone = false;
-        this.comp = WaveDirector.getWaveComposition(this.wave, { seed: this.runSeed });
+        this.comp = WaveDirector.getWaveComposition(this.wave, { seed: this.runSeed, mapId: this.mapId });
         this.planIdx = 0;
         this.seedStreams(this.wave);
         this.quota = this.comp.quota;
@@ -187,6 +183,7 @@ export class WaveDirector {
             const x = p.x + Math.cos(a) * d;
             const y = p.y + Math.sin(a) * d;
             if (x < 40 || y < 40 || x > SOV.WORLD_W - 40 || y > SOV.WORLD_H - 40) continue;
+            if (this.scene.map && pushOutOfSolids(this.scene.map.solids, x, y, 40).hit) continue; // not inside a landmark
             return { x, y };
         }
         return null;
@@ -206,7 +203,7 @@ export class WaveDirector {
 
     /** Weighted pick for the current wave (seeded wave stream). */
     pickType() {
-        return rngPick(this.rng, waveWeights(this.wave));
+        return rngPick(this.rng, waveWeights(this.wave, this.mapId));
     }
 
     /** Spawns the next plan entry (a single or a pack). Returns how many enemies appeared. */

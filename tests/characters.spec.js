@@ -167,8 +167,14 @@ test('signature abilities: F casts each kit ability, the cooldown starts, a seco
         const want = HERO_KITS[id].signatureAbility;
         expect(r.id).toBe(want);
         expect(r.remainingMs).toBeGreaterThan(ABILITIES[want].cooldownMs - 1500);
-        await page.keyboard.press('f');
-        await expect.poll(() => page.evaluate(() => window.__sov.snapshot().ability.lastFailReason)).toBe('cooldown');
+        // Phase Blink's backstab starts a hitstop; presses then wait in the 120 ms buffer, which a slow
+        // frame under test load can outlast. Press again once input is live, until the denial shows.
+        await page.waitForFunction(() => window.__sov.game().fsm.acceptsInput);
+        await expect(async () => {
+            await page.keyboard.press('f');
+            expect(await page.evaluate(() => window.__sov.snapshot().ability.lastFailReason), `${id} second F`).toBe('cooldown');
+        }).toPass({ timeout: 5000 });
+        expect(await page.evaluate(() => window.__sov.game().abilities.casts), `${id}: denied, not recast`).toBe(1);
     }
 });
 

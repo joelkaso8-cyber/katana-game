@@ -7,11 +7,15 @@
 // save without them silently gets the defaults and keeps everything else.
 // Loadout validation runs on load and on every save: an unknown hero or ability id, or a weapon
 // style that is unknown or not owned, falls back to its default (kairo / neon_katana / phase_blink).
+// Map keys (Part 1, additive, same version 1): selectedMap (unknown -> neon_rooftops) and mapBest
+// ({ mapId: highest wave cleared on that map }). Written only once used, so a fresh save keeps
+// the original shape; a save without them loads silently and reads as the defaults.
 import { SOV } from '../data/sovereign.js';
 import { ARMORY_UPGRADES } from '../data/armory.js';
 import { KATANA_STYLES } from '../data/katanaStyles.js';
 import { HEROES, HERO_KITS, DEFAULT_HERO } from '../data/sovereignHeroes.js';
 import { ABILITIES, DEFAULT_ABILITY } from '../data/sovereignAbilities.js';
+import { SOV_MAPS, DEFAULT_SOV_MAP } from '../data/sovereignMaps.js';
 
 export const META_KEY = 'neon_sovereign_v1_meta';
 
@@ -109,6 +113,13 @@ export class MetaSave {
         // Additive loadout keys: absent = legacy save (defaults, no warning); present but unknown = repaired.
         if ('selectedHero' in parsed) { if (HEROES[parsed.selectedHero]) d.selectedHero = parsed.selectedHero; else repaired = true; }
         if ('selectedAbility' in parsed) { if (ABILITIES[parsed.selectedAbility]) d.selectedAbility = parsed.selectedAbility; else repaired = true; }
+        if ('selectedMap' in parsed) { if (SOV_MAPS[parsed.selectedMap]) d.selectedMap = parsed.selectedMap; else repaired = true; }
+        if ('mapBest' in parsed) {
+            const mb = parsed.mapBest;
+            d.mapBest = {};
+            if (mb && typeof mb === 'object') for (const [id, w] of Object.entries(mb)) { if (SOV_MAPS[id] && isInt(w)) d.mapBest[id] = w; else repaired = true; }
+            else repaired = true;
+        }
         const up = parsed.upgrades && typeof parsed.upgrades === 'object' ? parsed.upgrades : null;
         if (!up) repaired = true;
         for (const id of Object.keys(d.upgrades)) {
@@ -120,6 +131,7 @@ export class MetaSave {
 
     save() {
         Object.assign(this.data, sanitizeLoadout(this.data));
+        if ('selectedMap' in this.data && !SOV_MAPS[this.data.selectedMap]) this.data.selectedMap = DEFAULT_SOV_MAP;
         try {
             window.localStorage.setItem(META_KEY, JSON.stringify(this.data));
             return true;
@@ -178,6 +190,27 @@ export class MetaSave {
         this.data.selectedStyle = id;
         this.save();
         return true;
+    }
+
+    /** Map pick (main menu): validated, saved at once. False for an unknown id. */
+    selectMap(id) {
+        if (!SOV_MAPS[id]) return false;
+        this.data.selectedMap = id;
+        this.save();
+        return true;
+    }
+
+    /** The picked map (neon_rooftops until one is picked). */
+    get selectedMap() { return SOV_MAPS[this.data.selectedMap] ? this.data.selectedMap : DEFAULT_SOV_MAP; }
+
+    /** Highest wave cleared on a map (0 when none). */
+    mapBest(mapId) { return (this.data.mapBest && this.data.mapBest[mapId]) || 0; }
+
+    /** Records a cleared wave on a map (the menu's clear status); never lowers the best. */
+    recordMapWave(mapId, wave) {
+        if (!SOV_MAPS[mapId] || !(wave > this.mapBest(mapId))) return;
+        this.data.mapBest = { ...(this.data.mapBest || {}), [mapId]: wave };
+        this.save();
     }
 
     recordRun(summary, score) {

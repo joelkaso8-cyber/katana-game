@@ -7,7 +7,8 @@ export const RAIN_MAX = 200;
 export class RainSystem {
     constructor(scene, depth = 40) {
         this.scene = scene;
-        this.limit = RAIN_MAX;
+        this.limit = RAIN_MAX;   // PerfGuard's level
+        this.cap = RAIN_MAX;     // the map's atmosphere (0 = no rain)
         this.drops = [];
         for (let i = 0; i < RAIN_MAX; i++) {
             const d = scene.add.image(Math.random() * SOV.VIEW_W, Math.random() * SOV.VIEW_H, 'fx-rain')
@@ -17,14 +18,14 @@ export class RainSystem {
         }
     }
 
-    get active() { return Math.min(this.limit, this.drops.length); }
+    get active() { return Math.min(this.limit, this.cap, this.drops.length); }
 
     /** realDt in seconds: rain keeps falling in slow-mo, just slower (it is atmosphere). */
     update(realDt, timeScale = 1) {
         const k = realDt * (0.4 + 0.6 * timeScale);
         for (let i = 0; i < this.drops.length; i++) {
             const d = this.drops[i];
-            const on = i < this.limit;
+            const on = i < this.limit && i < this.cap;
             if (d.visible !== on) d.setVisible(on);
             if (!on) continue;
             d.y += d.speed * k;

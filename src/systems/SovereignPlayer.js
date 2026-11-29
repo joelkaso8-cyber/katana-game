@@ -258,5 +258,10 @@ export class SovereignPlayer {
         const s = this.sprite;
         s.x = Math.max(this.r, Math.min(SOV.WORLD_W - this.r, s.x));
         s.y = Math.max(this.r, Math.min(SOV.WORLD_H - this.r, s.y));
+        const map = this.scene.map;
+        if (map && map.solids.length) { // landmarks block the player (dashes included)
+            const q = map.collide(s.x, s.y, this.r);
+            if (q.hit) { s.x = q.x; s.y = q.y; }
+        }
     }
 }
