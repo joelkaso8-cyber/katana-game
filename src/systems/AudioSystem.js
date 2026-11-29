@@ -61,6 +61,16 @@ export class AudioSystem {
     ui() { audio.playBlip(660, 'triangle'); }
     /** Soft deny blip (ability not castable). */
     deny() { audio.tone({ freq: 240, freqEnd: 170, dur: 0.08, type: 'triangle', vol: 0.1 }); }
+    /** Map hazard telegraph: vent hiss, flare hum, cracking soil. */
+    hazardWarn(kind) {
+        if (kind === 'steam_vent') audio.noise({ dur: 0.5, vol: 0.12, highpass: 3200 });
+        else if (kind === 'lantern_flare') audio.tone({ freq: 110, freqEnd: 150, dur: 0.6, type: 'triangle', vol: 0.14 });
+        else audio.noise({ dur: 0.22, vol: 0.2, highpass: 400 });
+    }
+
+    /** Boss phase change: a low roar under the shockwave. */
+    roar() { audio.tone({ freq: 90, freqEnd: 45, dur: 0.9, type: 'sawtooth', vol: 0.3 }); audio.noise({ dur: 0.4, vol: 0.3, highpass: 200 }); }
+
     toggleMute() { return audio.toggleMute(); }
 
     // ----- Procedural synthwave (Phase 5) -----

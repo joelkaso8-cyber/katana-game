@@ -74,16 +74,15 @@ test.describe('maps (Node)', () => {
         expect(SOV_MAPS.obsidian_courtyard.enemyPool).not.toContain('sniper');
     });
 
-    test('hazard clock: idle -> telegraph -> active on sim time, first warning >= 2.5 s in; solids push bodies out', () => {
+    test('hazard clock: idle -> telegraph -> active -> cooldown -> telegraph on sim time, first warning >= 2.5 s in; solids push bodies out', () => {
         for (const id of SOV_MAP_ORDER) {
             for (const h of mapHazards(SOV_MAPS[id])) {
-                const idle = h.periodMs - h.telegraphMs - h.activeMs;
-                const tStart = idle - h.offsetMs;
+                const tStart = h.anchor;
                 expect(tStart, `${id} ${h.kind}`).toBeGreaterThanOrEqual(2500);
                 expect(hazardPhase(h, tStart - 1).state).toBe('idle');
                 expect(hazardPhase(h, tStart + 1).state).toBe('telegraph');
                 expect(hazardPhase(h, tStart + h.telegraphMs + 1).state).toBe('active');
-                expect(hazardPhase(h, tStart + h.telegraphMs + h.activeMs + 1).state).toBe('idle');
+                expect(hazardPhase(h, tStart + h.telegraphMs + h.activeMs + 1).state).toBe('cooldown');
                 expect(hazardPhase(h, tStart + h.periodMs + 1)).toMatchObject({ state: 'telegraph', cycle: hazardPhase(h, tStart + 1).cycle + 1 });
             }
         }
@@ -181,9 +180,10 @@ test('landmarks block the player and enemies; a telegraphed hazard warns, then h
             g.enemies.clear();
             g.player.sprite.setPosition(sol.x + 3, sol.y);
             const e = g.enemies.spawn('rusher', sol.x - 3, sol.y, 1, { hp: 100000 });
-            return { sol, er: e.r };
+            return { sol, er: e.r, s0: g.simNow };
         });
-        await page.waitForTimeout(120);
+        // 120 ms of game time (the first frames of a run can stall on texture uploads).
+        await page.waitForFunction((s0) => window.__sov.game().simNow >= s0 + 120, block.s0);
         const after = await page.evaluate(() => {
             const g = window.__sov.game();
             const e = g.enemies.list.find((x) => x.alive && x.type === 'rusher');
@@ -201,18 +201,20 @@ test('landmarks block the player and enemies; a telegraphed hazard warns, then h
             g.player.sprite.setPosition(h.x, h.y);
             g.player.hp = g.player.maxHp;
             g.player.invulnUntil = 0;
-            const idle = h.periodMs - h.telegraphMs - h.activeMs;
-            g.simNow = idle - h.offsetMs - 60;
-            return { hp: g.player.hp, damage: h.damage, telegraphMs: h.telegraphMs, activeMs: h.activeMs };
+            g.map.enemyHazards = false;
+            g.simNow = h.anchor - 60;
+            return { hp: g.player.hp, damage: h.damage, burn: (h.burnDps || 0) * (h.burnMs || 0) / 1000 };
         });
         await page.waitForFunction(() => window.__sov.snapshot().map.hazards[0].state === 'telegraph', null, { timeout: 3000 });
         const during = await page.evaluate(() => window.__sov.game().player.hp);
         expect(during, `${id}: the warning itself does no damage`).toBe(h0.hp);
         await page.waitForFunction(() => window.__sov.snapshot().map.hazards[0].hits > 0, null, { timeout: 4000 });
-        await page.waitForFunction(() => window.__sov.snapshot().map.hazards[0].state === 'idle', null, { timeout: 4000 });
+        await page.waitForFunction(() => window.__sov.snapshot().map.hazards[0].state === 'cooldown', null, { timeout: 4000 });
         const r = await page.evaluate(() => ({ hp: window.__sov.game().player.hp, hits: window.__sov.snapshot().map.hazards[0].hits }));
         expect(r.hits, `${id}: once per cycle`).toBe(1);
-        expect(r.hp).toBe(h0.hp - h0.damage); // kairo: no armor
+        // kairo: no armor. A flare also burns (up to 5 dmg/s for 2 s on top of the burst).
+        expect(r.hp).toBeLessThanOrEqual(h0.hp - h0.damage);
+        expect(r.hp).toBeGreaterThanOrEqual(h0.hp - h0.damage - h0.burn - 0.01);
     }
 });
 

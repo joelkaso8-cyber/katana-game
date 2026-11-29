@@ -9,10 +9,15 @@
 //
 // landmarks: { kind, x, y } with the kind's solids from LANDMARK_KINDS (circles that block the
 //   player and enemies; projectiles fly over them). props: { kind, x, y } ground decor, no collision.
-// hazardRules: one rule per hazard kind, `at` lists its spots. Cycle (sim ms, deterministic, no
-//   RNG): idle -> telegraph (telegraphMs, warning ring fills) -> active (activeMs, hurts the
-//   player once per cycle) -> idle. `offsetMs` staggers spots; the first telegraph starts at
-//   periodMs - telegraphMs - activeMs - offset (>= 2.5 s into the run).
+// hazardRules: one rule per hazard kind, `at` lists its spots [x, y, offsetMs]. State machine on
+//   sim time (deterministic, no RNG): idle (before the first cycle) -> telegraph (warning drawn and
+//   heard, no damage) -> active (hurts the player once per cycle: damage + the rule's effects) ->
+//   cooldown -> telegraph ... A spot's first telegraph starts at its anchor = startMs + offsetMs
+//   (>= 2.5 s into the run); a boss can re-anchor spots to fire together (MapSystem.syncHazards).
+//   Effects: armorPen (share of the player's armor ignored), knockback (px/s away from the centre),
+//   burnDps / burnMs (damage over time), slow / slowMs (move speed x (1 - slow)).
+// HAZARD_ENEMY: non-boss enemies inside an active hazard take damageMult of its damage, once per
+//   cycle, plus knockback and a short stagger. `enabled` switches it off as a whole.
 // waveTable: [[maxWave, weights]] like the original WEIGHTS; only enemyPool types appear in it.
 // miniBosses: wave 4 -> [0]; from wave 6 even waves -> [1] (when there is one), odd -> [0].
 // mapBoss: the boss of wave 5; later bosses continue the cycle from it (SOV_BOSS_IDS order).
@@ -23,6 +28,10 @@ import { SOV } from './sovereign.js';
 /** Boss ids in BossDirector archetype order (SOV.BOSS_NAMES). */
 export const SOV_BOSS_IDS = ['chrono_enforcer', 'volt_behemoth', 'crimson_samurai'];
 export const CENTRE_CLEAR = 450;
+
+/** Hazards against non-boss enemies (mini-bosses included): half damage, a shove and a stagger. */
+export const HAZARD_ENEMY = { enabled: true, damageMult: 0.5, knockback: 200, staggerMs: 350 };
+export const HAZARD_START_MS = 2500;
 
 const FULL = { x: 0, y: 0, w: SOV.WORLD_W, h: SOV.WORLD_H };
 
@@ -61,7 +70,8 @@ export const SOV_MAPS = {
         mapBoss: 'chrono_enforcer',
         hazardRules: [
             {
-                kind: 'steam_vent', label: 'Steam vents', radius: 70, periodMs: 6500, telegraphMs: 900, activeMs: 600, damage: 10,
+                kind: 'steam_vent', label: 'Steam vents', radius: 70, telegraphMs: 1100, activeMs: 1400, cooldownMs: 5500,
+                damage: 15, armorPen: 0.5, knockback: 260,
                 at: [[900, 560, 0], [1720, 1240, 800], [760, 1560, 1600], [1500, 1820, 2400]],
             },
         ],
@@ -97,10 +107,11 @@ export const SOV_MAPS = {
         ],
         enemyPool: ['rusher', 'shooter', 'elite', 'stalker', 'swarm'],
         miniBosses: ['brute', 'splitter'],
-        mapBoss: 'crimson_samurai',
+        mapBoss: 'volt_behemoth',
         hazardRules: [
             {
-                kind: 'lantern_flare', label: 'Lantern flares', radius: 110, periodMs: 7000, telegraphMs: 1000, activeMs: 500, damage: 14,
+                kind: 'lantern_flare', label: 'Lantern flares', radius: 90, telegraphMs: 1300, activeMs: 1000, cooldownMs: 6500,
+                damage: 25, burnDps: 5, burnMs: 2000,
                 at: [[760, 760, 0], [1640, 760, 1000], [1640, 1640, 2000], [760, 1640, 3000]],
             },
         ],
@@ -140,11 +151,13 @@ export const SOV_MAPS = {
         ],
         enemyPool: ['rusher', 'shooter', 'elite', 'swarm', 'sniper', 'stalker'],
         miniBosses: ['splitter'],
-        mapBoss: 'volt_behemoth',
+        mapBoss: 'crimson_samurai',
         hazardRules: [
             {
-                kind: 'root_eruption', label: 'Root eruptions', radius: 90, periodMs: 5500, telegraphMs: 1100, activeMs: 700, damage: 12,
-                at: [[1500, 600, 0], [1700, 1500, 400], [840, 1700, 800], [640, 1300, 1200]],
+                // Wide patches by the sacred tree and on both torii approaches.
+                kind: 'root_eruption', label: 'Root eruptions', radius: 130, telegraphMs: 1200, activeMs: 1800, cooldownMs: 6000,
+                damage: 10, slow: 0.4, slowMs: 2000,
+                at: [[700, 900, 0], [1200, 470, 400], [1200, 1930, 800], [1700, 1500, 1200]],
             },
         ],
         landmarks: [
@@ -208,23 +221,27 @@ export function pushOutOfSolids(solids, x, y, r) {
     return { x, y, hit };
 }
 
-/** Every hazard spot of a map: [{ kind, label, x, y, radius, periodMs, telegraphMs, activeMs, damage, offsetMs }]. */
+/**
+ * Every hazard spot of a map: [{ ...rule (no `at`), x, y, offsetMs, anchor, periodMs }]. periodMs =
+ * telegraph + active + cooldown; anchor = when the first telegraph starts (sim ms).
+ */
 export function mapHazards(map) {
-    return map.hazardRules.flatMap((h) => h.at.map(([x, y, offsetMs]) => ({
-        kind: h.kind, label: h.label, x, y, radius: h.radius, periodMs: h.periodMs, telegraphMs: h.telegraphMs, activeMs: h.activeMs, damage: h.damage, offsetMs,
+    return map.hazardRules.flatMap(({ at, ...rule }) => at.map(([x, y, offsetMs]) => ({
+        ...rule, x, y, offsetMs, anchor: HAZARD_START_MS + offsetMs, periodMs: rule.telegraphMs + rule.activeMs + rule.cooldownMs,
     })));
 }
 
 /**
- * Hazard state at sim time `now`: { state: 'idle' | 'telegraph' | 'active', t (0..1 through that
- * state), cycle (index of the current period, for once-per-cycle damage) }.
+ * Hazard state at sim time `now`: { state: 'idle' | 'telegraph' | 'active' | 'cooldown', t (0..1
+ * through that state), cycle (index since the anchor, for once-per-cycle damage; -1 while idle) }.
+ * A spot with `once` (a boss's temporary eruption) runs one cycle, then stays 'cooldown'.
  */
 export function hazardPhase(h, now) {
-    const tt = now + h.offsetMs;
-    const cycle = Math.floor(tt / h.periodMs);
-    const p = tt - cycle * h.periodMs;
-    const idleMs = h.periodMs - h.telegraphMs - h.activeMs;
-    if (p < idleMs) return { state: 'idle', t: p / idleMs, cycle };
-    if (p < idleMs + h.telegraphMs) return { state: 'telegraph', t: (p - idleMs) / h.telegraphMs, cycle };
-    return { state: 'active', t: (p - idleMs - h.telegraphMs) / h.activeMs, cycle };
+    const tt = now - h.anchor;
+    if (tt < 0) return { state: 'idle', t: h.anchor > 0 ? 1 + tt / h.anchor : 0, cycle: -1 };
+    const cycle = h.once ? 0 : Math.floor(tt / h.periodMs);
+    const p = h.once ? Math.min(tt, h.periodMs) : tt - cycle * h.periodMs;
+    if (p < h.telegraphMs) return { state: 'telegraph', t: p / h.telegraphMs, cycle };
+    if (p < h.telegraphMs + h.activeMs) return { state: 'active', t: (p - h.telegraphMs) / h.activeMs, cycle };
+    return { state: 'cooldown', t: Math.min(1, (p - h.telegraphMs - h.activeMs) / h.cooldownMs), cycle };
 }

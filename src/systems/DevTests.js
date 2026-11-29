@@ -62,6 +62,11 @@ export function installDevTests(game) {
                 ability: { id: ab.id, remainingMs: ab.remaining(), lastFailReason: ab.lastFailReason },
                 mapId: g.mapId || null,
                 map: g.map && g.map.snapshot ? g.map.snapshot() : null,
+                player: { x: g.player.x, y: g.player.y, hp: g.player.hp, maxHp: g.player.maxHp, ...g.player.statuses },
+                wave: g.waves && g.waves.snapshot ? g.waves.snapshot() : null,
+                boss: g.bosses && g.bosses.snapshot ? g.bosses.snapshot() : null,
+                pickups: g.pickups ? g.pickups.snapshot() : [],
+                mapCleared: g.meta && g.meta.isMapCleared ? g.meta.isMapCleared(g.mapId) : false,
             };
         },
     };

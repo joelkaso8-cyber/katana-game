@@ -161,6 +161,7 @@ export class WaveDirector {
         for (const e of [...s.enemies.list]) s.combat.kill(e, 'waveClear');
         s.projectiles.clear();
         s.enemies.clearHazards();
+        if (s.map) s.map.clearTemp(); // boss / mini-boss one-shot hazards
         this.mini = null;
         const t = {
             wave: this.wave, liveEnemies: s.enemies.count, slots: s.enemies.slots,

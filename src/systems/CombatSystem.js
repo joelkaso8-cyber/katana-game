@@ -90,6 +90,34 @@ export class CombatSystem {
     }
 
     /**
+     * Environment damage (map hazards): flat `amount` (no player stats, no crit), shield blocks as
+     * usual, knockback away from (fromX, fromY) and a stagger. Immune targets take nothing.
+     * Returns the damage dealt.
+     */
+    environmentDamage(e, amount, fromX, fromY, knock = 0, staggerMs = 0, source = 'hazard') {
+        if (!e.alive) return 0;
+        const now = this.scene.simNow;
+        if (now >= (e.immuneFrom || 0) && now < (e.immuneUntil || 0)) return 0;
+        let dmg = amount;
+        if (e.shield > 0) {
+            e.shield = Math.max(0, e.shield - dmg);
+            dmg *= 1 - SOV.SHIELD_BLOCK;
+            if (e.shield <= 0) this.scene.enemies.dropShield(e, true);
+        }
+        e.hp -= dmg;
+        e.lastHitAt = now;
+        e.flashUntil = now + 60;
+        let dx = e.x - fromX;
+        let dy = e.y - fromY;
+        if (Math.hypot(dx, dy) < 1) { dx = 0; dy = 1; } // dead centre: shoved south
+        const len = Math.hypot(dx, dy);
+        if (knock && !e.isBoss) { e.kbx += (dx / len) * knock * (e.kbMult || 1); e.kby += (dy / len) * knock * (e.kbMult || 1); }
+        if (staggerMs && !e.isBoss) e.stunUntil = Math.max(e.stunUntil, now + staggerMs);
+        if (e.hp <= 0) this.kill(e, source, dx, dy);
+        return dmg;
+    }
+
+    /**
      * Score above the flat kill score, and Cyber Cores, for a kill. Phase 2 archetypes pay their own
      * score / cores, the Shielded Elite its 3 cores; elite modifiers x1.5. Clones pay a plain kill.
      */

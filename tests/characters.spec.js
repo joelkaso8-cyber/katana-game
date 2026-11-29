@@ -161,6 +161,8 @@ test('signature abilities: F casts each kit ability, the cooldown starts, a seco
             g.input_.mouseAimAt = -1e9; // aim from player.aim, not the mouse
             g.enemies.spawn('dummy', g.player.x + 160, g.player.y, 1, { hp: 100000 }).speed = 0;
         });
+        // Past the first frames of the run (texture uploads can stall them longer than the 120 ms input buffer).
+        await page.waitForFunction(() => window.__sov.game().simNow > 300 && window.__sov.game().fsm.acceptsInput);
         await page.keyboard.press('f');
         await expect.poll(() => page.evaluate(() => window.__sov.snapshot().ability.remainingMs), { message: `${id} cast` }).toBeGreaterThan(0);
         const r = await page.evaluate(() => window.__sov.snapshot().ability);

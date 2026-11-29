@@ -1,13 +1,19 @@
-// The run's map (Part 1): places the landmark and prop images, owns the blocking solids, runs
-// the telegraphed hazards on sim time and the atmosphere particles. Data and pure rules live in
+// The run's map: places the landmark and prop images, owns the blocking solids, runs the
+// telegraphed hazards on sim time and the atmosphere particles. Data and pure rules live in
 // src/data/sovereignMaps.js; the pixels in MapArt.js. The floor itself is ArenaRenderer's.
 //
-// Hazards hurt the player only (enemies walk through them), once per cycle, and respect the
-// player's i-frames like any other hit. Landmarks block the player and enemies (pushOutOfSolids
-// in SovereignPlayer.clamp and EnemySystem); projectiles fly over them.
+// Hazards (Part 2): idle -> telegraph -> active -> cooldown -> telegraph ... (hazardPhase). The
+// telegraph is drawn and heard before any damage. Active: the player is hit once per cycle (damage,
+// armor penetration, knockback, burn or slow per the rule) and respects i-frames like any hit.
+// Non-boss enemies take HAZARD_ENEMY.damageMult of it with a shove and a stagger, once per cycle
+// each (this.enemyHazards switches that off). Bosses and mini-bosses can re-anchor the map's spots
+// (syncHazards / triggerHazards) or add one-shot spots (addTempHazard), cleared at every wave end.
+// Landmarks block the player and enemies (pushOutOfSolids); projectiles fly over them.
 import Phaser from 'phaser';
-import { mapSolids, mapHazards, hazardPhase, pushOutOfSolids, LANDMARK_KINDS } from '../data/sovereignMaps.js';
+import { mapSolids, mapHazards, hazardPhase, pushOutOfSolids, LANDMARK_KINDS, HAZARD_ENEMY } from '../data/sovereignMaps.js';
 import { K, landmarkTexture, propTexture, moteTexture } from './MapArt.js';
+
+const WARN_HEAR_PX = 900; // telegraph sounds only for spots near the player
 
 export class MapSystem {
     constructor(scene, map) {
@@ -15,6 +21,7 @@ export class MapSystem {
         this.def = map;
         this.id = map.id;
         this.solids = mapSolids(map);
+        this.enemyHazards = HAZARD_ENEMY.enabled;
         this.landmarks = map.landmarks.map((l) => {
             const img = scene.add.image(l.x, l.y, landmarkTexture(scene, l.kind)).setOrigin(0.5, 0.86).setScale(K).setDepth(18);
             return { ...l, label: LANDMARK_KINDS[l.kind].label, img };
@@ -24,7 +31,7 @@ export class MapSystem {
             if (p.kind === 'railing' && (p.x < 200 || p.x > scene.physics.world.bounds.width - 200)) img.setRotation(Math.PI / 2);
             return { ...p, img };
         });
-        this.hazards = mapHazards(map).map((h) => ({ ...h, state: 'idle', t: 0, cycle: -1, hitCycle: -1, hits: 0 }));
+        this.hazards = mapHazards(map).map((h) => this.prepare(h));
         this.gfx = scene.add.graphics().setDepth(-3);
         const m = map.atmosphere.mote;
         this.moteKey = moteTexture(scene, map);
@@ -43,44 +50,139 @@ export class MapSystem {
         if (scene.player) this.emitter.startFollow(scene.player.sprite);
     }
 
+    /** Runtime fields of a hazard spot. */
+    prepare(h) {
+        return { ...h, state: 'idle', t: 0, cycle: -1, hitKey: null, hits: 0, enemyHits: 0, enemyKey: null, enemyHit: new Set(), warnedKey: null };
+    }
+
     /** Circle (x, y, r) pushed out of every landmark: { x, y, hit }. */
     collide(x, y, r) {
         return pushOutOfSolids(this.solids, x, y, r);
     }
 
-    /** now: sim ms. Advances every hazard, hurts the player once per active cycle, redraws. */
+    /** Every permanent spot starts its next telegraph together at sim ms `at` (boss cadence). */
+    syncHazards(at) {
+        for (const h of this.hazards) if (!h.temp) h.anchor = at;
+    }
+
+    /** Spots matching `filter` (all by default) start a telegraph now; returns how many. */
+    triggerHazards(now, filter = () => true) {
+        let n = 0;
+        for (const h of this.hazards) {
+            if (h.temp || !filter(h)) continue;
+            const ph = hazardPhase(h, now);
+            if (ph.state === 'telegraph' || ph.state === 'active') continue; // already firing
+            h.anchor = now;
+            n++;
+        }
+        return n;
+    }
+
+    /** A one-shot spot (boss / mini-boss): one telegraph + active, then removed. */
+    addTempHazard(spec, now) {
+        const h = this.prepare({
+            label: spec.kind, armorPen: 0, knockback: 0, ...spec, temp: true, once: true,
+            cooldownMs: spec.cooldownMs ?? 300, anchor: now + (spec.delayMs || 0), offsetMs: 0,
+        });
+        h.periodMs = h.telegraphMs + h.activeMs + h.cooldownMs;
+        h.expireAt = h.anchor + h.periodMs;
+        this.hazards.push(h);
+        return h;
+    }
+
+    /** Wave transitions: every temporary spot goes. */
+    clearTemp() {
+        this.hazards = this.hazards.filter((h) => !h.temp);
+    }
+
+    /** now: sim ms. Advances every spot, applies hits, redraws. */
     update(now) {
-        const p = this.scene.player;
+        const s = this.scene;
+        const p = s.player;
         const g = this.gfx;
         const warn = this.def.atmosphere.warn;
         g.clear();
+        let keep = 0;
         for (const h of this.hazards) {
+            if (h.temp && now >= h.expireAt) continue;
+            this.hazards[keep++] = h;
             const ph = hazardPhase(h, now);
             h.state = ph.state;
             h.t = ph.t;
             h.cycle = ph.cycle;
-            if (h.state === 'active' && h.hitCycle !== h.cycle && p && !p.dead && Math.hypot(p.x - h.x, p.y - h.y) <= h.radius + p.r) {
-                if (p.takeDamage(h.damage, h.x, h.y)) h.hits++;
-                h.hitCycle = h.cycle; // once per cycle, i-frames or not
+            const key = `${h.anchor}:${h.cycle}`;
+            if (h.state === 'telegraph' && h.warnedKey !== key) {
+                h.warnedKey = key;
+                if (p && Math.hypot(p.x - h.x, p.y - h.y) < WARN_HEAR_PX && s.audioSys.hazardWarn) s.audioSys.hazardWarn(h.kind);
             }
-            this.drawHazard(g, h, warn);
+            if (h.state === 'active') {
+                if (h.hitKey !== key && p && !p.dead && Math.hypot(p.x - h.x, p.y - h.y) <= h.radius + p.r) {
+                    h.hitKey = key; // once per cycle, i-frames or not
+                    this.hitPlayer(h, p);
+                }
+                if (this.enemyHazards) this.hitEnemies(h, key);
+            }
+            this.drawHazard(g, h, now, warn);
+        }
+        this.hazards.length = keep;
+    }
+
+    hitPlayer(h, p) {
+        if (!p.takeDamage(h.damage, h.x, h.y, { armorPen: h.armorPen || 0 })) return;
+        h.hits++;
+        const d = Math.hypot(p.x - h.x, p.y - h.y);
+        const ang = d > 1 ? Math.atan2(p.y - h.y, p.x - h.x) : p.aim + Math.PI; // dead centre: shoved backwards
+        if (h.knockback && p.knock) p.knock(Math.cos(ang), Math.sin(ang), h.knockback);
+        if (h.burnDps) p.burn(h.burnDps, h.burnMs);
+        if (h.slow) p.slow(h.slow, h.slowMs);
+    }
+
+    hitEnemies(h, key) {
+        if (h.enemyKey !== key) { h.enemyKey = key; h.enemyHit.clear(); }
+        const s = this.scene;
+        for (const e of [...s.enemies.list]) {
+            if (!e.alive || e.isBoss || e.type === 'dummy' || h.enemyHit.has(e.uid)) continue;
+            if (Math.hypot(e.x - h.x, e.y - h.y) > h.radius + e.r) continue;
+            h.enemyHit.add(e.uid);
+            h.enemyHits++;
+            s.combat.environmentDamage(e, h.damage * HAZARD_ENEMY.damageMult, h.x, h.y, HAZARD_ENEMY.knockback, HAZARD_ENEMY.staggerMs);
         }
     }
 
-    drawHazard(g, h, warn) {
+    drawHazard(g, h, now, warn) {
         const { x, y, radius: R } = h;
-        if (h.state === 'idle') {
-            g.lineStyle(1, warn, 0.14).strokeCircle(x, y, R);
+        if (h.state === 'idle' || h.state === 'cooldown') {
+            g.lineStyle(1, warn, h.state === 'cooldown' ? 0.1 + 0.1 * h.t : 0.14).strokeCircle(x, y, R);
             return;
         }
         if (h.state === 'telegraph') {
-            // Warning: the ring pulses and a disc fills inward-out as the burst approaches.
-            const pulse = 0.5 + 0.5 * Math.sin(h.t * Math.PI * 6);
+            const pulse = 0.5 + 0.5 * Math.sin(now / 70);
             g.lineStyle(2, warn, 0.45 + 0.45 * pulse).strokeCircle(x, y, R);
-            g.fillStyle(warn, 0.08 + 0.22 * h.t).fillCircle(x, y, R * h.t);
+            g.fillStyle(warn, 0.06 + 0.2 * h.t).fillCircle(x, y, R * h.t);
+            if (h.kind === 'steam_vent') {
+                // Rising ring: grows from the grate out to the burst edge, steam puffs lift.
+                g.lineStyle(3, 0xe8fbff, 0.7).strokeCircle(x, y, R * (0.25 + 0.75 * h.t));
+                for (let i = 0; i < 5; i++) g.fillStyle(0xe8fbff, 0.35).fillCircle(x + Math.cos(i * 1.3) * R * 0.4, y - 10 - ((now / 6 + i * 23) % 40), 3);
+            } else if (h.kind === 'lantern_flare') {
+                // Amber rune: a slow-turning glyph ring around the lantern.
+                const turn = now / 600;
+                g.lineStyle(2, 0xffb347, 0.85).strokeCircle(x, y, R * 0.62);
+                for (let i = 0; i < 6; i++) {
+                    const a = turn + (i / 6) * Math.PI * 2;
+                    g.fillStyle(0xffb347, 0.9).fillRect(x + Math.cos(a) * R * 0.8 - 3, y + Math.sin(a) * R * 0.8 - 3, 6, 6);
+                }
+            } else {
+                // Cracking soil and spores: cracks run out from the centre, spores drift up.
+                g.lineStyle(2, 0x2a1a10, 0.9);
+                for (let i = 0; i < 8; i++) {
+                    const a = (i / 8) * Math.PI * 2 + 0.2;
+                    g.lineBetween(x, y, x + Math.cos(a) * R * h.t, y + Math.sin(a) * R * h.t);
+                }
+                for (let i = 0; i < 6; i++) g.fillStyle(0xd4ff8a, 0.6).fillCircle(x + Math.cos(i * 2.2) * R * 0.6, y - ((now / 9 + i * 31) % 50), 2);
+            }
             return;
         }
-        // Active burst, per kind.
+        // Active, per kind.
         const a = 0.65 * (1 - h.t) + 0.15;
         if (h.kind === 'steam_vent') {
             g.fillStyle(0xe8fbff, a).fillCircle(x, y, R);
@@ -110,7 +212,12 @@ export class MapSystem {
             landmarks: this.landmarks.map((l) => ({ kind: l.kind, x: l.x, y: l.y, textureKey: l.img.texture.key })),
             props: this.props.map((p) => ({ kind: p.kind, textureKey: p.img.texture.key })),
             solids: this.solids.length,
-            hazards: this.hazards.map((h) => ({ kind: h.kind, x: h.x, y: h.y, radius: h.radius, state: h.state, hits: h.hits })),
+            enemyHazards: this.enemyHazards,
+            hazards: this.hazards.map((h) => ({
+                kind: h.kind, x: h.x, y: h.y, radius: h.radius, state: h.state, t: h.t, cycle: h.cycle, anchor: h.anchor,
+                telegraphMs: h.telegraphMs, activeMs: h.activeMs, cooldownMs: h.cooldownMs, damage: h.damage,
+                hits: h.hits, enemyHits: h.enemyHits, temp: !!h.temp,
+            })),
             particles: { textureKey: this.moteKey, alive: this.emitter.getAliveParticleCount(), max: this.def.atmosphere.mote.count, emitting: this.emitter.emitting },
             rainCap: this.def.atmosphere.rain,
         };

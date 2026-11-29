@@ -40,6 +40,10 @@ export class SovereignPlayer {
         this.critReadyUntil = 0;
         this.invulnUntil = 0;
         this.godMode = false;        // dev tests only
+        this.burnUntil = 0;          // hazard statuses on the player clock: burn (damage over time)
+        this.burnDps = 0;
+        this.slowUntil = 0;          // and slow (move speed x slowMult)
+        this.slowMult = 1;
         this.dead = false;
         this.lastDash = null;        // { hits, kills, refund } of the last finished dash
     }
@@ -126,9 +130,10 @@ export class SovereignPlayer {
         return false;
     }
 
-    takeDamage(amount, fromX, fromY) {
+    /** opts.armorPen: share of the kit armor this hit ignores (steam vents: 0.5). */
+    takeDamage(amount, fromX, fromY, opts = {}) {
         if (this.dead || this.invulnerable) return false;
-        const armor = this.stats.armor || 0;
+        const armor = (this.stats.armor || 0) * (1 - (opts.armorPen || 0));
         if (armor > 0) amount = Math.max(1, Math.round(amount * (1 - armor))); // character kit plating
         this.hp = Math.max(0, this.hp - amount);
         this.invulnUntil = this.pNow + SOV.HURT_GRACE_MS;
@@ -153,6 +158,23 @@ export class SovereignPlayer {
         this.hp = Math.min(this.stats.maxHp, this.hp + amount);
     }
 
+    /** Hazard burn: dps for ms (refreshes, never stacks). Ticks through i-frames; armor still applies. */
+    burn(dps, ms) {
+        this.burnDps = Math.max(this.burnUntil > this.pNow ? this.burnDps : 0, dps);
+        this.burnUntil = Math.max(this.burnUntil, this.pNow + ms);
+    }
+
+    /** Hazard slow: move speed x (1 - frac) for ms (the strongest active slow wins). */
+    slow(frac, ms) {
+        this.slowMult = Math.min(this.slowUntil > this.pNow ? this.slowMult : 1, 1 - frac);
+        this.slowUntil = Math.max(this.slowUntil, this.pNow + ms);
+    }
+
+    /** ms left of each hazard status (debug hook). */
+    get statuses() {
+        return { burnMs: Math.max(0, this.burnUntil - this.pNow), burnDps: this.burnDps, slowMs: Math.max(0, this.slowUntil - this.pNow), slowMult: this.slowUntil > this.pNow ? this.slowMult : 1 };
+    }
+
     // ----- Frame -----
 
     /** realDt: real seconds; scale: player time scale (1, or 0.85 in slow-mo). */
@@ -170,6 +192,14 @@ export class SovereignPlayer {
         if (this.dead) {
             this.animate();
             return;
+        }
+        if (this.pNow < this.burnUntil && !this.godMode) {
+            this.hp = Math.max(0, this.hp - this.burnDps * dt * (1 - (this.stats.armor || 0)));
+            if (this.hp <= 0) {
+                this.dead = true;
+                this.scene.onPlayerDeath();
+                return;
+            }
         }
 
         const move = input.moveVector();
@@ -199,7 +229,7 @@ export class SovereignPlayer {
             }
             if (age >= SOV.DASH_DURATION_MS) this.endDash();
         } else {
-            const target = this.stats.moveSpeed;
+            const target = this.stats.moveSpeed * (this.pNow < this.slowUntil ? this.slowMult : 1);
             const ax = move.x * target - this.vx;
             const ay = move.y * target - this.vy;
             const rate = (move.x || move.y ? SOV.ACCEL : SOV.DECEL) * dt;
