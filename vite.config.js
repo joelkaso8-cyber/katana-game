@@ -1,6 +1,11 @@
 import { defineConfig } from 'vite';
 
 export default defineConfig({
+    // NEON_TEST=1 (set only by the Playwright web server) turns __TEST__ on; every other
+    // build has it false, so test-only branches are compiled out of the shipped game.
+    define: {
+        __TEST__: JSON.stringify(process.env.NEON_TEST === '1'),
+    },
     // Relative asset URLs, so the build runs from any folder (itch.io iframe,
     // a subfolder on a host, Netlify Drop). Game assets also load by relative path.
     base: './',

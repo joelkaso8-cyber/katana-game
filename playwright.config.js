@@ -12,12 +12,15 @@ export default defineConfig({
     retries: process.env.CI ? 1 : 0,
     reporter: 'list',
     use: {
-        baseURL: 'http://localhost:3000',
+        baseURL: 'http://localhost:3100',
         trace: 'on-first-retry',
     },
     webServer: {
-        command: 'npm run dev',
-        url: 'http://localhost:3000',
+        // Its own test server (NEON_TEST=1 -> __TEST__, see vite.config.js) on its own
+        // port, so a `npm run dev` on 3000 is never reused for tests.
+        command: 'npx vite --port 3100 --strictPort',
+        env: { NEON_TEST: '1' },
+        url: 'http://localhost:3100',
         reuseExistingServer: !process.env.CI,
         timeout: 60_000,
     },

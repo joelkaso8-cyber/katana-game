@@ -65,6 +65,17 @@ export class SoundFX {
         }
     }
 
+    /**
+     * True while the browser holds Web Audio until a user gesture (the menu's start
+     * gate then asks for one). Asking creates the context now; it stays suspended
+     * until the first key, click or tap, which the window listeners above resume.
+     * No Web Audio at all counts as not locked: there is nothing to unlock.
+     */
+    isLocked() {
+        this.unlock();
+        return !!this.ctx && this.ctx.state !== 'running';
+    }
+
     // ----- Mute (M key), saved in localStorage -----
 
     setMuted(muted) {

@@ -19,6 +19,18 @@ import { getCharacterState, acquireCharacter, selectCharacter, syncCharacterUnlo
 const MONO = { fontFamily: CONFIG.UI_FONT };
 
 /** Stops a Phaser pointer event from reaching anything under it. */
+// Audio unlock gate: decided on the first menu of the page session only, so R and the
+// Loadout's ESC never bring it back (module scope lives as long as the page).
+let startGateDecided = false;
+const START_GATE_PROMPT = 'PRESS ANY KEY OR CLICK TO START';
+
+// Test Chromium also holds audio until a gesture, but Playwright's evaluate() calls count
+// as one, so whether a test meets the gate would depend on timing. Under the test server
+// (__TEST__) it stays off unless a test opts in; production builds compile this to `true`.
+function startGateAllowed() {
+    return __TEST__ ? window.__forceStartGate === true : true;
+}
+
 function stopEvent(event) {
     if (event && event.stopPropagation) event.stopPropagation();
 }
@@ -337,6 +349,55 @@ export class MenuScene extends Phaser.Scene {
         this.events.once('shutdown', this.cleanup, this);
         this.refresh();
         this.resumeCoopLobby();
+        this.startGate = null;
+        if (!startGateDecided) {
+            startGateDecided = true;
+            if (startGateAllowed() && audio.isLocked()) this.showStartGate();
+        }
+    }
+
+    /**
+     * Start gate: browsers keep Web Audio silent until a key, click or tap, and a
+     * controller press does not count. While audio is still locked on the first menu,
+     * this prompt covers it; the first key / click / tap resumes audio (audio.js
+     * listens on window in the capture phase, inside the gesture) and closes it.
+     * That input is used up here, so it does not also press a menu button.
+     */
+    showStartGate() {
+        const cy = CONFIG.ARENA_HEIGHT / 2;
+        const c = this.add.container(0, 0).setDepth(200);
+        // Full-screen and interactive: a click lands here, never on a button below.
+        const dim = this.add
+            .rectangle(CX, cy, CONFIG.ARENA_WIDTH, CONFIG.ARENA_HEIGHT, 0x05070b, 0.9)
+            .setInteractive({ useHandCursor: true });
+        dim.on('pointerdown', (_p, _x, _y, event) => {
+            stopEvent(event);
+            this.dismissStartGate();
+        });
+        const touch = touchControlsEnabled();
+        const prompt = this.add
+            .text(CX, cy - 10, touch ? 'TAP TO START' : START_GATE_PROMPT, {
+                ...MONO, fontSize: '30px', fontStyle: 'bold', color: '#66e0ff',
+            })
+            .setOrigin(0.5);
+        const sub = this.add
+            .text(CX, cy + 34, 'Sound starts with your first key, click or tap. Playing on a controller? Press any key once.', {
+                ...MONO, fontSize: '14px', color: '#8899aa',
+            })
+            .setOrigin(0.5);
+        c.add([dim, prompt, sub]);
+        this.tweens.add({ targets: prompt, alpha: 0.45, yoyo: true, repeat: -1, duration: 700 });
+        this.startGate = { container: c, prompt };
+    }
+
+    dismissStartGate() {
+        const gate = this.startGate;
+        if (!gate) return;
+        this.startGate = null;
+        audio.unlock(); // the window listener already resumed it inside the gesture; harmless again
+        this.tweens.killTweensOf(gate.prompt);
+        gate.container.destroy();
+        this.armCloseLock(); // same guard as a closing panel: the click can't reach a button
     }
 
     /**
@@ -443,6 +504,10 @@ export class MenuScene extends Phaser.Scene {
         if (!firstKeyEvent(event, 'menu')) return; // Phaser replayed it: toggle once, not twice
         if (!this.scene.isActive()) return; // H / A / T / I are menu-only hotkeys
         this.unlockAudio();
+        if (this.startGate) { // the key that unlocks audio only closes the gate
+            this.dismissStartGate();
+            return;
+        }
         const K = Phaser.Input.Keyboard.KeyCodes;
         // Panel hotkeys toggle through the modal state machine; ESC closes whatever is open.
         const target = this.modalForKey(event, K);
@@ -498,6 +563,7 @@ export class MenuScene extends Phaser.Scene {
     update() {
         if (this.rotateHint) this.rotateHint.setVisible(window.innerHeight > window.innerWidth);
         if (this.padHint) this.padHint.setVisible(pads.count() > 0);
+        if (this.startGate) return; // controllers wait: a pad press cannot unlock audio
         this.handlePads();
         if (this.coopPanel) this.refreshCoop();
     }
