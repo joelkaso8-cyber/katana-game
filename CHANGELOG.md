@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-11-29 — Neon Sovereign expansion (Phase 1 + Phase 2), branch `sov-expansion-p1-p2`
+
+- **Heroes:** every Dash-Slash frame flares the hero's visor pure white in the same cell, so each hero's brightest pixel is identical across the animation.
+- **Abilities:** casts validate first. A denied cast (cooldown, no target, out of range) changes nothing, sets `lastFailReason`, flashes the HUD icon red for 200 ms and plays a soft deny blip. EMP stuns mini-bosses for 1 s; bosses are immune.
+- **Loadout:** `MetaSave.saveLoadout`; unknown or unowned picks fall back to KAIRO / Neon Katana / Phase Blink on load and on save.
+- **Enemies:** Stalker, Sniper, Swarm packs, and the Brute and Splitter mini-bosses (3 pool slots each; the Splitter dies into 2 clones that never split again). Elite modifiers (swift, armored, shielded) from wave 5 at 10% + 3% per wave, capped at 30%.
+- **Waves:** seeded composition (`runSeed + wave * 7919`, mulberry32 in `src/systems/Rng.js`): swarm from wave 3, Splitter at 60% of wave 4, Stalker + Brute on 6, Sniper + Splitter on 7, full mix from 8. A wave ends only when its mini-boss and clones are dead, and every transition leaves no enemies, slots, shots or slam rings behind.
+- **Determinism:** gameplay rolls (spawns, elites, crits, perks, shrines, XP scatter) use the seeded run RNG; `Math.random` is left only for cosmetic effects.
+- Tests: 261 -> 280 (`tests/sovereign-enemies.spec.js`, helpers in `tests/helpers/sovereignTestUtils.js`).
+
 ## 2026-11-29 — Neon Sovereign pixel art
 
 - `PixelArtFactory` draws all Sovereign characters and backgrounds at runtime (no image files): 3 Katana-style player sets, 3 enemy archetypes, 3 bosses, 4 seamless parallax layers, rain streaks. Old placeholder shapes removed.
