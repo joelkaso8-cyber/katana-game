@@ -14,3 +14,4 @@ blob-report/
 
 # Netlify CLI site link (local only)
 .netlify/
+.playwright-mcp/
