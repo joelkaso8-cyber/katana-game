@@ -19,6 +19,12 @@
 // HAZARD_ENEMY: non-boss enemies inside an active hazard take damageMult of its damage, once per
 //   cycle, plus knockback and a short stagger. `enabled` switches it off as a whole.
 // waveTable: [[maxWave, weights]] like the original WEIGHTS; only enemyPool types appear in it.
+//   Waves 1-5 per map (Part 2): 1 onboarding (rusher / shooter, one hazard cycle), 2 flankers
+//   (wavePatterns[2] = 'flank': spawns come from behind landmarks), 3 the named mini-boss mid-wave
+//   with its escorts, 4 an elite-synergy mix (Shielded Elite units + ranged pressure; no modifier
+//   rolls before wave 5), 5 the map boss.
+// namedMiniBoss: wave 3's named mini-boss (SOV.ENEMIES), joining at NAMED_MINI_PROGRESS of the
+//   quota with miniEscorts [[type, count]] around it.
 // miniBosses: wave 4 -> [0]; from wave 6 even waves -> [1] (when there is one), odd -> [0].
 // mapBoss: the boss of wave 5; later bosses continue the cycle from it (SOV_BOSS_IDS order).
 // atmosphere: camera bg, perimeter colours, rain streak cap, the particle `mote` (MapArt draws
@@ -32,6 +38,8 @@ export const CENTRE_CLEAR = 450;
 /** Hazards against non-boss enemies (mini-bosses included): half damage, a shove and a stagger. */
 export const HAZARD_ENEMY = { enabled: true, damageMult: 0.5, knockback: 200, staggerMs: 350 };
 export const HAZARD_START_MS = 2500;
+/** Wave 3's named mini-boss joins once this share of the quota is down (mid-wave). */
+export const NAMED_MINI_PROGRESS = 0.5;
 
 const FULL = { x: 0, y: 0, w: SOV.WORLD_W, h: SOV.WORLD_H };
 
@@ -59,14 +67,19 @@ export const SOV_MAPS = {
         floorKey: 'sov-arena',
         // The original wave mix (Phase 2), unchanged: the default map plays as before.
         waveTable: [
-            [2, { rusher: 0.67, shooter: 0.33 }],
-            [4, { rusher: 0.52, shooter: 0.3, elite: 0.1, swarm: 0.06 }],
+            [1, { rusher: 0.67, shooter: 0.33 }],
+            [2, { rusher: 0.6, shooter: 0.4 }],
+            [3, { rusher: 0.52, shooter: 0.3, elite: 0.1, swarm: 0.06 }],
+            [4, { rusher: 0.3, shooter: 0.3, elite: 0.25, swarm: 0.07, sniper: 0.08 }],
             [6, { rusher: 0.42, shooter: 0.24, elite: 0.1, swarm: 0.07, stalker: 0.17 }],
             [7, { rusher: 0.36, shooter: 0.2, elite: 0.1, swarm: 0.07, stalker: 0.14, sniper: 0.13 }],
             [Infinity, { rusher: 0.3, shooter: 0.18, elite: 0.1, swarm: 0.08, stalker: 0.17, sniper: 0.17 }],
         ],
         enemyPool: ['rusher', 'shooter', 'elite', 'swarm', 'stalker', 'sniper'],
         miniBosses: ['splitter', 'brute'],
+        namedMiniBoss: 'overclocked_enforcer',
+        miniEscorts: [['rusher', 2], ['shooter', 1]],
+        wavePatterns: { 2: 'flank' },
         mapBoss: 'chrono_enforcer',
         hazardRules: [
             {
@@ -100,13 +113,18 @@ export const SOV_MAPS = {
         bounds: FULL,
         floorKey: 'sov-floor-obsidian_courtyard',
         waveTable: [
-            [2, { rusher: 0.67, shooter: 0.33 }],
-            [4, { rusher: 0.5, shooter: 0.25, elite: 0.15, stalker: 0.1 }],
+            [1, { rusher: 0.67, shooter: 0.33 }],
+            [2, { rusher: 0.45, shooter: 0.2, stalker: 0.35 }],
+            [3, { rusher: 0.45, shooter: 0.25, stalker: 0.15, elite: 0.15 }],
+            [4, { rusher: 0.25, shooter: 0.3, elite: 0.3, stalker: 0.15 }],
             [6, { rusher: 0.4, shooter: 0.2, elite: 0.15, stalker: 0.17, swarm: 0.08 }],
             [Infinity, { rusher: 0.32, shooter: 0.18, elite: 0.16, stalker: 0.22, swarm: 0.12 }],
         ],
         enemyPool: ['rusher', 'shooter', 'elite', 'stalker', 'swarm'],
         miniBosses: ['brute', 'splitter'],
+        namedMiniBoss: 'lantern_warden',
+        miniEscorts: [['shooter', 2], ['rusher', 1]],
+        wavePatterns: { 2: 'flank' },
         mapBoss: 'volt_behemoth',
         hazardRules: [
             {
@@ -144,13 +162,18 @@ export const SOV_MAPS = {
         bounds: FULL,
         floorKey: 'sov-floor-shrine_ruins',
         waveTable: [
-            [2, { rusher: 0.67, shooter: 0.33 }],
-            [4, { rusher: 0.45, shooter: 0.3, swarm: 0.15, elite: 0.1 }],
+            [1, { rusher: 0.67, shooter: 0.33 }],
+            [2, { rusher: 0.4, shooter: 0.25, swarm: 0.35 }],
+            [3, { rusher: 0.4, shooter: 0.25, swarm: 0.2, elite: 0.15 }],
+            [4, { rusher: 0.25, shooter: 0.2, elite: 0.3, sniper: 0.15, swarm: 0.1 }],
             [6, { rusher: 0.36, shooter: 0.22, swarm: 0.16, elite: 0.1, sniper: 0.16 }],
             [Infinity, { rusher: 0.3, shooter: 0.17, swarm: 0.16, elite: 0.1, sniper: 0.17, stalker: 0.1 }],
         ],
         enemyPool: ['rusher', 'shooter', 'elite', 'swarm', 'sniper', 'stalker'],
         miniBosses: ['splitter'],
+        namedMiniBoss: 'rootbound_tengu',
+        miniEscorts: [['swarm', 4], ['rusher', 1]],
+        wavePatterns: { 2: 'flank' },
         mapBoss: 'crimson_samurai',
         hazardRules: [
             {

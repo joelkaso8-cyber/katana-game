@@ -6,7 +6,7 @@
 import { SOV, bossStatsFor } from '../data/sovereign.js';
 import { STATE } from './GameStateMachine.js';
 import { animKey } from '../anim/Animations.js';
-import { getSovMap, bossArchetypeFor } from '../data/sovereignMaps.js';
+import { getSovMap, bossArchetypeFor, SOV_BOSS_IDS } from '../data/sovereignMaps.js';
 
 const INTRO_MS = 2200;
 const RED = 0xff3355;
@@ -33,6 +33,9 @@ export class BossDirector {
         scene.events.on('enemy:killed', this.onKill, this);
         scene.events.once('shutdown', () => scene.events.off('enemy:killed', this.onKill, this));
     }
+
+    /** Boss id of the current / last boss ('chrono_enforcer' | 'volt_behemoth' | 'crimson_samurai'), null before any. */
+    get bossId() { return this.archetype == null ? null : SOV_BOSS_IDS[this.archetype]; }
 
     begin(wave) {
         const s = this.scene;

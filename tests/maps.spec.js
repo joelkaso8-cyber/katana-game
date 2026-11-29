@@ -51,7 +51,7 @@ test.describe('maps (Node)', () => {
         }
     });
 
-    test('waves follow the map: only its enemy pool, rusher / shooter in waves 1-2, its mini-bosses, its boss, seeded', () => {
+    test('waves follow the map: only its enemy pool, rusher / shooter in wave 1 (and 2 on the rooftops), its mini-bosses, its boss, seeded', () => {
         for (const id of SOV_MAP_ORDER) {
             const m = SOV_MAPS[id];
             for (let w = 1; w <= 14; w++) {
@@ -59,9 +59,9 @@ test.describe('maps (Node)', () => {
                 expect(comp.mapId).toBe(id);
                 for (const t of comp.enemies) expect(m.enemyPool, `${id} wave ${w}: ${t}`).toContain(t);
                 for (const p of comp.plan) expect(m.enemyPool).toContain(p.type);
-                if (w <= 2) expect(Object.keys(waveWeights(w, id)).sort()).toEqual(['rusher', 'shooter']);
+                if (w === 1 || (w === 2 && id === DEFAULT_SOV_MAP)) expect(Object.keys(waveWeights(w, id)).sort()).toEqual(['rusher', 'shooter']);
                 const mb = miniBossFor(w, id);
-                if (mb) expect(m.miniBosses).toContain(mb);
+                if (mb) expect([...m.miniBosses, m.namedMiniBoss]).toContain(mb);
                 expect(comp).toEqual(WaveDirector.getWaveComposition(w, { seed: 77, mapId: id })); // same seed, same wave
             }
             expect(miniBossFor(4, id)).toBe(m.miniBosses[0]);

@@ -24,7 +24,7 @@
 // enemy pool slot released, no projectiles or ground hazards left.
 import { SOV } from '../data/sovereign.js';
 import { createRng, waveSeed, rngPick, rngInt } from './Rng.js';
-import { getSovMap, DEFAULT_SOV_MAP, pushOutOfSolids } from '../data/sovereignMaps.js';
+import { getSovMap, DEFAULT_SOV_MAP, pushOutOfSolids, NAMED_MINI_PROGRESS } from '../data/sovereignMaps.js';
 
 const ELITE_IDS = Object.keys(SOV.ELITES);
 
@@ -36,10 +36,12 @@ export function waveWeights(n, mapId = DEFAULT_SOV_MAP) {
 
 export const isBossWave = (n) => n > 0 && n % SOV.BOSS_EVERY === 0;
 
-/** Mini-boss of wave N on a map, or null (none before wave 4, none on wave 5, never on a boss wave). */
+/** Mini-boss of wave N on a map, or null: wave 3 the map's named one, wave 4 / 6+ the generic ones, never with a boss. */
 export function miniBossFor(n, mapId = DEFAULT_SOV_MAP) {
     if (isBossWave(n)) return null;
-    const list = getSovMap(mapId).miniBosses;
+    const map = getSovMap(mapId);
+    if (n === 3) return map.namedMiniBoss || null;
+    const list = map.miniBosses;
     if (n === 4) return list[0];
     if (n >= 6) return list.length > 1 && n % 2 === 0 ? list[1] : list[0];
     return null;
@@ -74,9 +76,14 @@ export class WaveDirector {
             n += count;
         }
         const miniBoss = miniBossFor(wave, mapId);
+        const map = getSovMap(mapId);
+        const named = !!miniBoss && miniBoss === map.namedMiniBoss;
         return {
             mapId, wave, seed: s, isBossWave: boss, enemies: Object.keys(weights), weights, miniBoss,
-            midWaveProgress: miniBoss ? SOV.MINIBOSS_PROGRESS : null, quota, eliteChance, plan,
+            midWaveProgress: miniBoss ? (named ? NAMED_MINI_PROGRESS : SOV.MINIBOSS_PROGRESS) : null,
+            escorts: named ? map.miniEscorts.map(([type, count]) => ({ type, count })) : [],
+            pattern: (map.wavePatterns && map.wavePatterns[wave]) || 'ring',
+            quota, eliteChance, plan,
         };
     }
 
@@ -97,6 +104,7 @@ export class WaveDirector {
         this.planIdx = 0;
         this.mini = null;         // { type, at, spawned, handles: Map(enemy -> uid) }
         this.lastTransition = null;
+        this.log = [];            // [{ wave, miniBoss } | { wave, boss }] what each wave fielded (debug hook)
         scene.events.on('enemy:killed', this.onKill, this);
         scene.events.once('shutdown', () => scene.events.off('enemy:killed', this.onKill, this));
     }
@@ -147,11 +155,14 @@ export class WaveDirector {
         this.planIdx = 0;
         this.seedStreams(this.wave);
         this.quota = this.comp.quota;
-        this.mini = this.comp.miniBoss ? { type: this.comp.miniBoss, at: this.comp.midWaveProgress, spawned: false, handles: new Map() } : null;
+        this.mini = this.comp.miniBoss ? { type: this.comp.miniBoss, at: this.comp.midWaveProgress, escorts: this.comp.escorts, spawned: false, handles: new Map(), uid: 0 } : null;
         const s = this.scene;
         s.stats.waveReached = this.wave;
         s.events.emit('wave:start', this.wave);
-        if (this.isBossWave) s.bosses.begin(this.wave);
+        if (this.isBossWave) {
+            s.bosses.begin(this.wave);
+            this.log.push({ wave: this.wave, boss: s.bosses.bossId });
+        }
     }
 
     /** Ends the wave with a clean slate (see the leak definition above) and records it. */
@@ -175,8 +186,31 @@ export class WaveDirector {
         s.events.emit('wave:end', this.wave);
     }
 
-    /** A spawn point 620-840 px from the player inside the arena, or null. */
+    /**
+     * Flank spawn (wave pattern 'flank'): behind a landmark 300-1000 px from the player, on its far
+     * side, so enemies round the cover. Seeded; null when no landmark fits (ring spawn instead).
+     */
+    flankPoint() {
+        const s = this.scene;
+        const p = s.player;
+        if (!s.map) return null;
+        const near = s.map.solids.filter((o) => { const d = Math.hypot(o.x - p.x, o.y - p.y); return d >= 300 && d <= 1000; });
+        if (!near.length) return null;
+        const o = near[Math.floor(this.posRng() * near.length)];
+        const d = Math.hypot(o.x - p.x, o.y - p.y);
+        const x = o.x + ((o.x - p.x) / d) * (o.r + 50);
+        const y = o.y + ((o.y - p.y) / d) * (o.r + 50);
+        if (x < 40 || y < 40 || x > SOV.WORLD_W - 40 || y > SOV.WORLD_H - 40) return null;
+        if (pushOutOfSolids(s.map.solids, x, y, 30).hit) return null;
+        return { x, y };
+    }
+
+    /** A spawn point 620-840 px from the player inside the arena (or behind cover on a flank wave), or null. */
     spawnPoint() {
+        if (this.comp && this.comp.pattern === 'flank') {
+            const f = this.flankPoint();
+            if (f) return f;
+        }
         const p = this.scene.player;
         for (let tries = 0; tries < 6; tries++) {
             const a = this.posRng() * Math.PI * 2;
@@ -231,11 +265,38 @@ export class WaveDirector {
         const e = this.scene.enemies.spawn(m.type, pt.x, pt.y, this.wave);
         if (!e) return;
         m.spawned = true;
+        m.uid = e.uid;
+        this.log.push({ wave: this.wave, miniBoss: m.type });
         m.handles.set(e, e.uid);
         const s = this.scene;
-        s.events.emit('wave:miniboss', { type: m.type, wave: this.wave, enemy: e });
+        // Escorts ring the mini-boss (they count as wave enemies, the wave does not wait on them).
+        m.escortUids = [];
+        (m.escorts || []).forEach(({ type, count }, i) => {
+            const a = (i / Math.max(1, m.escorts.length)) * Math.PI * 2;
+            const x = pt.x + Math.cos(a) * 90;
+            const y = pt.y + Math.sin(a) * 90;
+            const got = SOV.ENEMIES[type] && SOV.ENEMIES[type].packMin ? s.enemies.spawnPack(type, x, y, this.wave, count)
+                : Array.from({ length: count }, (_, k) => s.enemies.spawn(type, x + k * 26, y, this.wave)).filter(Boolean);
+            for (const g of got) m.escortUids.push(g.uid);
+        });
+        s.events.emit('wave:miniboss', { type: m.type, wave: this.wave, enemy: e, escorts: m.escortUids.length });
         const hud = s.scene && s.scene.get ? s.scene.get('SovHud') : null;
-        if (hud && hud.toast) hud.toast(`MINI-BOSS  ·  ${m.type.toUpperCase()} INBOUND`, 0xff3355);
+        const name = SOV.ENEMIES[m.type].name || m.type.toUpperCase();
+        if (hud && hud.toast) hud.toast(`MINI-BOSS  ·  ${name} INBOUND`, 0xff3355);
+    }
+
+    /** Debug-hook view of the wave: number, phase, progress, pattern and mini-boss state. */
+    snapshot() {
+        const m = this.mini;
+        return {
+            wave: this.wave, phase: this.phase, isBossWave: this.isBossWave, quota: this.quota, killed: this.killed, spawned: this.spawned,
+            pattern: this.comp ? this.comp.pattern : null,
+            miniBoss: this.comp && this.comp.miniBoss ? {
+                type: this.comp.miniBoss, spawned: !!(m && m.spawned), alive: !!(m && m.handles.size), escorts: m && m.escortUids ? m.escortUids.length : 0,
+            } : null,
+            lastTransition: this.lastTransition,
+            log: this.log.map((x) => ({ ...x })),
+        };
     }
 
     /** dt: sim seconds. */

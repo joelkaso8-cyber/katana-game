@@ -424,3 +424,75 @@ export function moteTexture(scene, map) {
     const [w, h, paint] = MOTES[m.kind];
     return canvas(scene, `sov-mote-${map.id}`, w, h, (c) => paint(c, m.colors[0]));
 }
+
+// ----- Named mini-bosses (Part 2): 'sov-mb-<id>', frames f0 (move) and f1 (attack), 48 x 48 at 2x -----
+
+const MB = 48;
+
+function px(c, col, x, y, w = 1, h = 1) { c.fillStyle = col; c.fillRect(x, y, w, h); }
+
+const MINIBOSS_ART = {
+    // A lean combat frame with a cyan visor slit and a long arc-blade arm; f1 lunges, blade forward, sparking.
+    overclocked_enforcer: (c, f, o) => {
+        const lean = f ? 3 : 0;
+        px(c, 'rgba(0,0,0,0.4)', o + 12, 42, 24, 3);
+        px(c, '#1b1f2b', o + 18 + lean, 26, 12, 14);          // torso
+        px(c, '#2b3244', o + 18 + lean, 26, 4, 14);
+        px(c, '#11141c', o + 17 + lean, 39, 5, 6); px(c, '#11141c', o + 26 + lean, 39, 5, 6); // legs
+        px(c, '#232a3a', o + 19 + lean, 15, 11, 11);          // head
+        px(c, '#5ef2ff', o + 21 + lean, 19, 8, 2);            // visor
+        px(c, '#d8fbff', o + 24 + lean, 19, 2, 2);
+        px(c, '#5ef2ff', o + 17 + lean, 28, 1, 10);           // energy seam
+        const bx = o + 30 + lean;
+        if (f) { px(c, '#5ef2ff', bx, 30, 16, 2); px(c, '#e8fdff', bx + 2, 30, 12, 1); for (const [x, y] of [[bx + 6, 27], [bx + 12, 33], [bx + 15, 28]]) px(c, '#9ffcff', x, y, 2, 1); }
+        else { px(c, '#5ef2ff', bx, 14, 2, 18); px(c, '#e8fdff', bx, 16, 1, 14); }
+    },
+    // A hooded stone priest with a lantern staff; f1 raises the lantern, brighter, with a rune ring.
+    lantern_warden: (c, f, o) => {
+        px(c, 'rgba(0,0,0,0.4)', o + 12, 43, 24, 3);
+        px(c, '#3a3640', o + 15, 22, 18, 22);                  // robe
+        px(c, '#4c4754', o + 15, 22, 5, 22);
+        px(c, '#2a2730', o + 17, 12, 14, 12);                  // hood
+        px(c, '#0c0a10', o + 20, 16, 8, 6);                    // face shadow
+        px(c, '#ffb347', o + 21, 18, 2, 1); px(c, '#ffb347', o + 25, 18, 2, 1); // eyes
+        const ly = f ? 4 : 14;
+        px(c, '#6b5a40', o + 35, ly + 6, 2, 38 - ly);          // staff
+        px(c, '#5d5c66', o + 32, ly, 8, 7);                    // lantern
+        px(c, f ? '#ffe0a0' : '#ff8a3d', o + 34, ly + 2, 4, 3);
+        if (f) { c.strokeStyle = 'rgba(255,179,71,0.8)'; c.lineWidth = 1; c.beginPath(); c.arc(o + 36, ly + 3, 9, 0, Math.PI * 2); c.stroke(); }
+    },
+    // A crow-winged tengu in a red long-nosed mask, roots trailing from its feet; f1 folds the wings to dive.
+    rootbound_tengu: (c, f, o) => {
+        px(c, 'rgba(0,0,0,0.35)', o + 14, 43, 20, 3);
+        if (f) { px(c, '#14161a', o + 14, 14, 6, 20); px(c, '#14161a', o + 28, 14, 6, 20); }
+        else { px(c, '#14161a', o + 2, 16, 14, 8); px(c, '#14161a', o + 32, 16, 14, 8); px(c, '#1e2128', o + 4, 24, 10, 4); px(c, '#1e2128', o + 34, 24, 10, 4); }
+        px(c, '#2a2f26', o + 18, 18, 12, 16);                  // body
+        px(c, '#c8463a', o + 19, 9, 10, 9);                    // mask
+        px(c, '#c8463a', o + 28, 12, 6, 3);                    // long nose
+        px(c, '#f3efe2', o + 21, 11, 2, 2); px(c, '#f3efe2', o + 25, 11, 2, 2);
+        px(c, '#d4ff8a', o + 20, 33, 2, 6); px(c, '#3b2a1c', o + 26, 34, 2, 7); px(c, '#3b2a1c', o + 17, 36, 2, 5); // root tendrils
+    },
+};
+
+/** Texture key of a named mini-boss ('sov-mb-<id>', frames 'f0' / 'f1'), painted on first use. */
+export function minibossTexture(scene, type) {
+    const key = `sov-mb-${type}`;
+    if (scene.textures.exists(key)) return key;
+    const tex = scene.textures.createCanvas(key, MB * 2, MB);
+    const ctx = tex.getContext();
+    for (const f of [0, 1]) MINIBOSS_ART[type](ctx, f, f * MB);
+    tex.add('f0', 0, 0, 0, MB, MB);
+    tex.add('f1', 0, MB, 0, MB, MB);
+    tex.refresh();
+    return key;
+}
+
+/** The recovery pickup a named mini-boss drops ('sov-pickup-recovery'). */
+export function pickupTexture(scene) {
+    return canvas(scene, 'sov-pickup-recovery', 14, 14, (c) => {
+        blob(c, 7, 7, 7, 'rgba(120,255,170,0.55)');
+        px(c, '#eafff0', 6, 3, 2, 8);
+        px(c, '#eafff0', 3, 6, 8, 2);
+        px(c, '#5effa0', 6, 6, 2, 2);
+    });
+}

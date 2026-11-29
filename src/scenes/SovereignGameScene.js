@@ -32,6 +32,7 @@ import { createRng, randomSeed } from '../systems/Rng.js';
 import { defaultMeta, resolveRunLoadout } from '../systems/MetaSave.js';
 import { SOV_MAPS, DEFAULT_SOV_MAP, getSovMap } from '../data/sovereignMaps.js';
 import { MapSystem } from '../systems/MapSystem.js';
+import { PickupSystem } from '../systems/PickupSystem.js';
 
 export class SovereignGameScene extends Phaser.Scene {
     constructor() {
@@ -103,6 +104,7 @@ export class SovereignGameScene extends Phaser.Scene {
         this.juice.drainMult = this.playerStats.slowDrainMult;
         this.splatter.density = this.playerStats.splatter;
         this.xp = new XpSystem(this, this.pools);
+        this.pickups = new PickupSystem(this);
         this.perks = new PerkSystem(this);
         this.bosses = new BossDirector(this);
         this.shrines = new ShrineSystem(this);
@@ -276,6 +278,7 @@ export class SovereignGameScene extends Phaser.Scene {
             this.combo.update(this.simNow, simDt);
             this.stats.maxComboKills = this.combo.maxChain;
             this.xp.update(simDt);
+            this.pickups.update(simDt);
             this.bosses.update(simDt, this.simNow);
             this.perks.update();
             this.shrines.update(simDt);

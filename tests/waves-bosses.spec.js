@@ -131,3 +131,106 @@ test('non-boss enemies take 50% hazard damage with a shove (switchable); bosses 
         expect(await page.evaluate(() => window.__sov.game().enemies.list.find((x) => x.type === 'rusher').hp)).toBe(1000);
     }
 });
+
+// ----- Waves 1-5 and named mini-bosses -----
+
+test.describe('waves 1-5 (Node)', () => {
+    test('each map: wave 1 onboarding, wave 2 flank, wave 3 named mini-boss + escorts mid-wave, wave 4 elite synergy, wave 5 boss', async () => {
+        const { WaveDirector } = await import('../src/systems/WaveDirector.js');
+        const { SOV } = await import('../src/data/sovereign.js');
+        const named = {};
+        for (const id of SOV_MAP_ORDER) {
+            const m = SOV_MAPS[id];
+            const c = (w) => WaveDirector.getWaveComposition(w, { seed: 3, mapId: id });
+            expect(Object.keys(c(1).weights).sort()).toEqual(['rusher', 'shooter']);
+            expect(c(1).miniBoss).toBeNull();
+            expect(c(2).pattern).toBe('flank');
+            const w3 = c(3);
+            expect(w3.miniBoss).toBe(m.namedMiniBoss);
+            expect(w3.midWaveProgress).toBe(0.5);
+            expect(w3.escorts.length).toBeGreaterThan(0);
+            const def = SOV.ENEMIES[m.namedMiniBoss];
+            expect(def).toMatchObject({ named: true, miniBoss: true, poolCost: 3 });
+            named[id] = m.namedMiniBoss;
+            const w4 = c(4);
+            expect(w4.weights.elite).toBeGreaterThanOrEqual(0.25); // Shielded Elite units
+            expect((w4.weights.shooter || 0) + (w4.weights.sniper || 0)).toBeGreaterThanOrEqual(0.3); // ranged pressure
+            expect(w4.plan.every((p) => p.elites.every((x) => x === null))).toBe(true); // no modifier rolls before wave 5
+            expect(w4.miniBoss).toBe(m.miniBosses[0]);
+            expect(c(5)).toMatchObject({ isBossWave: true, miniBoss: null, plan: [] });
+        }
+        expect(named).toEqual({ neon_rooftops: 'overclocked_enforcer', obsidian_courtyard: 'lantern_warden', shrine_ruins: 'rootbound_tengu' });
+        expect(SOV_MAPS.neon_rooftops.mapBoss).toBe('chrono_enforcer');
+        expect(SOV_MAPS.obsidian_courtyard.mapBoss).toBe('volt_behemoth');
+        expect(SOV_MAPS.shrine_ruins.mapBoss).toBe('crimson_samurai');
+    });
+});
+
+/** Spawns `type` 260 px left of the player in feeltest; the player is godMode only when asked. */
+async function spawnMini(page, type, { god = true } = {}) {
+    return page.evaluate(([t, gm]) => {
+        const g = window.__sov.game();
+        g.enemies.clear();
+        g.player.godMode = gm;
+        g.map.enemyHazards = false;
+        const e = g.enemies.spawn(t, g.player.x - 260, g.player.y, 3);
+        e.readyAt = 0;
+        return { uid: e.uid, key: e.texture.key, frame: e.frame.name, miniBoss: e.isMiniBoss };
+    }, [type, god]);
+}
+
+test('Overclocked Enforcer: aim line first, then a dash that leaves electric trails', async ({ page }) => {
+    await start(page, 'neon_rooftops');
+    const r = await spawnMini(page, 'overclocked_enforcer');
+    expect(r).toMatchObject({ key: 'sov-mb-overclocked_enforcer', frame: 'f0', miniBoss: true });
+    await page.waitForFunction(() => window.__sov.game().enemies.list.some((e) => e.ai === 'aim'), null, { timeout: 5000 });
+    expect(await page.evaluate(() => window.__sov.game().enemies.hazards.length)).toBe(0); // nothing laid down while aiming
+    await page.waitForFunction(() => window.__sov.game().enemies.hazards.some((h) => h.kind === 'trail'), null, { timeout: 3000 });
+});
+
+test('Lantern Warden: channels on a lantern and fires its flare; 40 damage mid-channel interrupts it', async ({ page }) => {
+    await start(page, 'obsidian_courtyard');
+    await spawnMini(page, 'lantern_warden');
+    await page.waitForFunction(() => window.__sov.game().enemies.list.some((e) => e.ai === 'channel'), null, { timeout: 6000 });
+    const spot = await page.evaluate(() => { const e = window.__sov.game().enemies.list.find((x) => x.ai === 'channel'); return { x: e.channelSpot.x, y: e.channelSpot.y }; });
+    await page.waitForFunction(() => window.__sov.game().enemies.list.some((e) => e.flaresTriggered > 0), null, { timeout: 4000 });
+    const st = await page.evaluate((sp) => window.__sov.snapshot().map.hazards.find((h) => h.x === sp.x && h.y === sp.y).state, spot);
+    expect(['telegraph', 'active']).toContain(st); // the triggered lantern warns first
+    // Interrupt: hit it hard while it channels.
+    await start(page, 'obsidian_courtyard');
+    await spawnMini(page, 'lantern_warden');
+    await page.waitForFunction(() => window.__sov.game().enemies.list.some((e) => e.ai === 'channel'), null, { timeout: 6000 });
+    await page.evaluate(() => { const g = window.__sov.game(); const e = g.enemies.list.find((x) => x.ai === 'channel'); g.combat.environmentDamage(e, 60, e.x, e.y); });
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => { const e = window.__sov.game().enemies.list.find((x) => x.type === 'lantern_warden'); return { i: e.interrupted || 0, f: e.flaresTriggered || 0 }; })).toEqual({ i: 1, f: 0 });
+});
+
+test('Rootbound Tengu: marks the spot, dives, and spawns telegraphed root eruptions on impact', async ({ page }) => {
+    await start(page, 'shrine_ruins');
+    await spawnMini(page, 'rootbound_tengu');
+    await page.waitForFunction(() => window.__sov.game().enemies.list.some((e) => e.ai === 'mark'), null, { timeout: 6000 });
+    await page.waitForFunction(() => window.__sov.game().enemies.list.some((e) => e.dives > 0), null, { timeout: 4000 });
+    const temps = await page.evaluate(() => window.__sov.snapshot().map.hazards.filter((h) => h.temp));
+    expect(temps.length).toBe(3);
+    expect(temps.every((h) => h.kind === 'root_eruption' && ['idle', 'telegraph'].includes(h.state))).toBe(true);
+});
+
+test('a named mini-boss drops a recovery pickup that heals and fills slow-mo energy', async ({ page }) => {
+    await start(page, 'neon_rooftops');
+    await spawnMini(page, 'overclocked_enforcer');
+    const r = await page.evaluate(() => {
+        const g = window.__sov.game();
+        const e = g.enemies.list.find((x) => x.type === 'overclocked_enforcer');
+        g.player.hp = 40;
+        g.juice.energy = 0;
+        g.combat.kill(e, 'test');
+        const drops = window.__sov.snapshot().pickups;
+        g.player.sprite.setPosition(drops[0].x, drops[0].y);
+        return { drops: drops.length };
+    });
+    expect(r.drops).toBe(1);
+    await page.waitForFunction(() => window.__sov.snapshot().pickups.length === 0, null, { timeout: 3000 });
+    const after = await page.evaluate(() => ({ hp: window.__sov.game().player.hp, max: window.__sov.game().player.maxHp, energy: window.__sov.game().juice.energy }));
+    expect(after.hp).toBeCloseTo(40 + after.max * 0.3);
+    expect(after.energy).toBeGreaterThan(0.3);
+});

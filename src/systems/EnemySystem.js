@@ -12,12 +12,20 @@
 //              (18 dmg, 220 knockback, 200 ms shake), 800 ms recovery, 4 s cooldown
 //   splitter — mini-boss (3 slots): quick melee with 300 ms recovery; dies into 2 mini-clones
 //              (120 HP, 0.75x, half damage, 200 ms immunity) that can never split again
+// Named wave 3 mini-bosses (Part 2, own textures, frame f1 while attacking):
+//   overclocked_enforcer — 600 ms aim line, a 460 px dash (16 dmg on contact), leaves an electric
+//              trail (8 dmg, 2.6 s) to the dash start and, near one, to a steam vent
+//   lantern_warden — keeps 320 px, warned amber orbs; channels 1.6 s on the nearest map hazard spot
+//              and fires it unless 40 damage interrupts the channel (then staggers 0.9 s)
+//   rootbound_tengu — marks the player's spot (750 ms), dives in 300 ms (14 dmg in 80 px) and
+//              spawns 3 small root eruptions around the impact, then 1 s of recovery
 // Elite modifiers (spawn extra.elite): swift, armored, shielded (30% max-HP shield that comes back
 // after 5 s without taking a hit). Bosses use the same entity fields (BossDirector drives them).
 // Pool slots: every enemy costs poolCost (mini-bosses 3) and spawn() refuses past POOL_CAPS.enemies.
 // All randomness comes from scene.rng (seeded per run, see Rng.js).
 import { SOV, enemyDef, enemyBaseSpeed, waveHpMult, waveSpeedMult } from '../data/sovereign.js';
 import { animKey } from '../anim/Animations.js';
+import { minibossTexture } from './MapArt.js';
 
 // Pixel-art animation per archetype (PixelArtFactory); bosses pass their own via extra.anim.
 const ANIM = {
@@ -28,6 +36,15 @@ const ANIM = {
 /** Kill sources that never split a splitter (the wave or the boss is already over). */
 const NO_SPLIT = new Set(['waveClear', 'bossDeath']);
 const MELEE = new Set(['stalker', 'swarm', 'splitter']);
+
+/** Distance from (px, py) to the segment (x0, y0)-(x1, y1). */
+function segDist(px, py, x0, y0, x1, y1) {
+    const vx = x1 - x0;
+    const vy = y1 - y0;
+    const l2 = vx * vx + vy * vy || 1;
+    const t = Math.max(0, Math.min(1, ((px - x0) * vx + (py - y0) * vy) / l2));
+    return Math.hypot(x0 + vx * t - px, y0 + vy * t - py);
+}
 
 export class EnemySystem {
     constructor(scene, pools) {
@@ -60,8 +77,10 @@ export class EnemySystem {
         const cost = extra.poolCost ?? def.poolCost ?? 1;
         if (this.list.length >= SOV.POOL_CAPS.enemies || !this.canFit(cost)) return null;
         const anim = extra.anim || ANIM[type];
-        const e = this.pools.get('enemies', anim || 'sov_dummy', x, y);
+        const tex = def.named ? minibossTexture(this.scene, type) : null; // named mini-bosses: own 2-frame texture
+        const e = this.pools.get('enemies', anim || tex || 'sov_dummy', x, y);
         if (!e) return null;
+        if (tex) e.setFrame('f0');
         const now = this.scene.simNow;
         const phase2 = !!SOV.ENEMIES[type];
         const mod = extra.elite ? SOV.ELITES[extra.elite] : null;
@@ -90,7 +109,7 @@ export class EnemySystem {
         e.maxShield = e.shield;
         const curse = this.scene.shrines && this.scene.shrines.curse;
         if (curse && curse.onSpawn) curse.onSpawn(e);
-        e.setDepth(extra.isBoss ? 12 : e.isMiniBoss ? 11 : 10).setScale(anim ? 2 * scale : 1).setAlpha(1).setFlipX(false);
+        e.setDepth(extra.isBoss ? 12 : e.isMiniBoss ? 11 : 10).setScale(anim || tex ? 2 * scale : 1).setAlpha(1).setFlipX(false);
         if (anim) e.play({ key: animKey(anim), startFrame: Math.floor(this.rand() * 3) });
         if (type === 'elite' || e.eliteMod === 'shielded') this.addShield(e);
         this.list.push(e);
@@ -198,6 +217,7 @@ export class EnemySystem {
         e.ai = 'move';
         e.telegraphUntil = 0;
         if (ANIM[e.type]) this.anim(e, ANIM[e.type]);
+        if (SOV.ENEMIES[e.type] && SOV.ENEMIES[e.type].named) e.setFrame('f0');
     }
 
     /** dt: sim seconds; now: sim ms; target: what enemies chase (the player, or the decoy). */
@@ -288,6 +308,9 @@ export class EnemySystem {
             case 'sniper': return this.sniper(e, now, ux, uy, dist);
             case 'swarm': return this.swarm(e, now, ux, uy, dist);
             case 'brute': return this.brute(e, now, ux, uy, dist);
+            case 'overclocked_enforcer': return this.enforcer(e, now, ux, uy, dist, p);
+            case 'lantern_warden': return this.warden(e, now, ux, uy, dist);
+            case 'rootbound_tengu': return this.tengu(e, now, ux, uy, dist, p);
             case 'splitter':
                 if (now >= e.recoverUntil) { this.vx = ux * e.speed; this.vy = uy * e.speed; }
                 return;
@@ -428,11 +451,172 @@ export class EnemySystem {
         } else if (now >= e.aiUntil) this.resetAi(e);
     }
 
-    /** Slam rings grow 0 -> maxR over ms and hit the player once as the front crosses them. */
+    // ----- Named mini-bosses (Part 2) -----
+
+    enforcer(e, now, ux, uy, dist, p) {
+        const D = SOV.ENEMIES.overclocked_enforcer;
+        if (e.ai === 'move') {
+            this.vx = ux * e.speed;
+            this.vy = uy * e.speed;
+            if (dist <= D.triggerRange && now >= e.readyAt) {
+                e.ai = 'aim';
+                e.aiUntil = now + D.telegraphMs;
+                e.telegraphUntil = e.aiUntil;
+                e.dirX = ux;
+                e.dirY = uy;
+                e.setFrame('f1');
+                this.scene.audioSys.telegraph();
+            }
+        } else if (e.ai === 'aim') {
+            if (now < e.aiUntil) return;
+            e.ai = 'dash';
+            e.aiUntil = now + D.dashMs;
+            e.dashX0 = e.x;
+            e.dashY0 = e.y;
+            e.dashHit = false;
+            e.telegraphUntil = 0;
+        } else if (e.ai === 'dash') {
+            const v = D.dashDist / (D.dashMs / 1000);
+            this.vx = e.dirX * v;
+            this.vy = e.dirY * v;
+            if (!e.dashHit && p && !p.dead && Math.hypot(p.x - e.x, p.y - e.y) <= e.r + p.r + 6) {
+                e.dashHit = true;
+                p.takeDamage(D.damage * e.dmgMult, e.x, e.y);
+            }
+            this.scene.fx.afterimage(e.x, e.y, e, D.color);
+            if (now < e.aiUntil) return;
+            this.addTrail(e.dashX0, e.dashY0, e.x, e.y, D);
+            // Electric line on to the nearest steam vent, when one is close (rooftop vents).
+            const map = this.scene.map;
+            const vent = map ? map.hazards.filter((h) => h.kind === 'steam_vent' && !h.temp)
+                .sort((a, b) => Math.hypot(a.x - e.x, a.y - e.y) - Math.hypot(b.x - e.x, b.y - e.y))[0] : null;
+            if (vent && Math.hypot(vent.x - e.x, vent.y - e.y) <= D.ventLinkRange) this.addTrail(e.x, e.y, vent.x, vent.y, D);
+            e.ai = 'recover';
+            e.aiUntil = now + D.recoveryMs;
+            e.readyAt = now + D.cooldownMs;
+            e.setFrame('f0');
+        } else if (now >= e.aiUntil) this.resetAi(e);
+    }
+
+    addTrail(x0, y0, x1, y1, D) {
+        this.hazards.push({ kind: 'trail', x0, y0, x1, y1, w: D.trailWidth, t: 0, ms: D.trailMs, damage: D.trailDamage, hit: false });
+    }
+
+    warden(e, now, ux, uy, dist) {
+        const D = SOV.ENEMIES.lantern_warden;
+        const s = this.scene;
+        if (e.ai === 'move') {
+            const dir = dist > D.keepRange + 40 ? 1 : dist < D.keepRange - 60 ? -1 : 0;
+            this.vx = ux * e.speed * dir;
+            this.vy = uy * e.speed * dir;
+            if (!e.orbAt) e.orbAt = now + D.orbMs;
+            if (now >= e.orbAt - D.orbWarnMs) e.warnUntil = e.orbAt;
+            if (now >= e.orbAt) {
+                e.orbAt = now + D.orbMs;
+                s.projectiles.fire(e.x + ux * e.r, e.y + uy * e.r, ux * D.orbSpeed, uy * D.orbSpeed, { tint: D.color });
+                s.audioSys.shoot();
+            }
+            const map = s.map;
+            if (now >= e.readyAt && map) {
+                const spot = map.hazards.filter((h) => !h.temp && Math.hypot(h.x - e.x, h.y - e.y) <= D.channelRange)
+                    .sort((a, b) => Math.hypot(a.x - e.x, a.y - e.y) - Math.hypot(b.x - e.x, b.y - e.y))[0];
+                if (spot) {
+                    e.ai = 'channel';
+                    e.aiUntil = now + D.channelMs;
+                    e.telegraphUntil = e.aiUntil;
+                    e.channelSpot = spot;
+                    e.channelHp = e.hp;
+                    e.setFrame('f1');
+                    s.audioSys.telegraph();
+                }
+            }
+        } else if (e.ai === 'channel') {
+            if (e.channelHp - e.hp >= D.interruptDamage) {
+                // Interrupted: the flare fizzles and the Warden reels.
+                e.ai = 'recover';
+                e.aiUntil = now + D.staggerMs;
+                e.stunUntil = now + D.staggerMs;
+                e.readyAt = now + D.cooldownMs;
+                e.telegraphUntil = 0;
+                e.interrupted = (e.interrupted || 0) + 1;
+                s.fx.ring(e.x, e.y, D.color, 0.8, 200);
+                e.setFrame('f0');
+                return;
+            }
+            if (now < e.aiUntil) return;
+            if (s.map) s.map.triggerHazards(now, (h) => h === e.channelSpot);
+            e.flaresTriggered = (e.flaresTriggered || 0) + 1;
+            e.ai = 'recover';
+            e.aiUntil = now + D.recoveryMs;
+            e.readyAt = now + D.cooldownMs;
+            e.telegraphUntil = 0;
+            e.setFrame('f0');
+        } else if (now >= e.aiUntil) this.resetAi(e);
+    }
+
+    tengu(e, now, ux, uy, dist, p) {
+        const D = SOV.ENEMIES.rootbound_tengu;
+        const s = this.scene;
+        if (e.ai === 'move') {
+            // Circles in while closing.
+            this.vx = (ux * 0.8 - uy * 0.6) * e.speed;
+            this.vy = (uy * 0.8 + ux * 0.6) * e.speed;
+            if (dist <= D.triggerRange && now >= e.readyAt && p) {
+                e.ai = 'mark';
+                e.aiUntil = now + D.markMs;
+                e.telegraphUntil = e.aiUntil;
+                e.markX = p.x;
+                e.markY = p.y;
+                e.setFrame('f1');
+                s.audioSys.telegraph();
+            }
+        } else if (e.ai === 'mark') {
+            if (now < e.aiUntil) return;
+            e.ai = 'dive';
+            e.aiUntil = now + D.diveMs;
+            e.diveX0 = e.x;
+            e.diveY0 = e.y;
+            e.telegraphUntil = 0;
+        } else if (e.ai === 'dive') {
+            const t = Math.min(1, 1 - (e.aiUntil - now) / D.diveMs);
+            e.x = e.diveX0 + (e.markX - e.diveX0) * t;
+            e.y = e.diveY0 + (e.markY - e.diveY0) * t;
+            if (t < 1) return;
+            if (p && !p.dead && Math.hypot(p.x - e.x, p.y - e.y) <= D.impactRadius + p.r) p.takeDamage(D.damage * e.dmgMult, e.x, e.y);
+            s.fx.ring(e.x, e.y, D.color, 1, 220);
+            s.juice.rumble(150, 0.006);
+            if (s.map) {
+                const a0 = this.rand() * Math.PI * 2;
+                for (let i = 0; i < D.eruptions; i++) {
+                    const a = a0 + (i / D.eruptions) * Math.PI * 2;
+                    s.map.addTempHazard({
+                        kind: 'root_eruption', label: 'Tengu roots', x: e.x + Math.cos(a) * D.eruptionRing, y: e.y + Math.sin(a) * D.eruptionRing,
+                        radius: D.eruptionRadius, telegraphMs: D.eruptionTelegraphMs, activeMs: D.eruptionActiveMs, damage: D.eruptionDamage,
+                        slow: D.slow, slowMs: D.slowMs,
+                    }, now);
+                }
+            }
+            e.dives = (e.dives || 0) + 1;
+            e.ai = 'recover';
+            e.aiUntil = now + D.recoveryMs;
+            e.readyAt = now + D.cooldownMs;
+            e.setFrame('f0');
+        } else if (now >= e.aiUntil) this.resetAi(e);
+    }
+
+    /** Slam rings grow 0 -> maxR over ms and hit the player once as the front crosses them; trails hurt on touch. */
     updateHazards(dt, p) {
         let k = 0;
         for (const h of this.hazards) {
             h.t += dt * 1000;
+            if (h.kind === 'trail') {
+                if (!h.hit && p && !p.dead && segDist(p.x, p.y, h.x0, h.y0, h.x1, h.y1) <= h.w / 2 + p.r) {
+                    h.hit = true;
+                    p.takeDamage(h.damage, (h.x0 + h.x1) / 2, (h.y0 + h.y1) / 2);
+                }
+                if (h.t < h.ms) this.hazards[k++] = h;
+                continue;
+            }
             h.prevR = h.r;
             h.r = h.maxR * Math.min(1, h.t / h.ms);
             if (!h.hit && p && !p.dead) {
@@ -469,8 +653,30 @@ export class EnemySystem {
                 g.fillStyle(enemyDef(e.type).color, 1).fillRect(e.x - w / 2, y, w * Math.max(0, e.hp / e.maxHp), 4);
             }
         }
+        for (const e of this.list) {
+            if (!e.alive || !e.telegraphUntil || now >= e.telegraphUntil) continue;
+            if (e.type === 'overclocked_enforcer' && e.ai === 'aim') {
+                const D = SOV.ENEMIES.overclocked_enforcer;
+                g.lineStyle(D.trailWidth, D.color, 0.18 + 0.3 * Math.abs(Math.sin(now / 60))).lineBetween(e.x, e.y, e.x + e.dirX * D.dashDist, e.y + e.dirY * D.dashDist);
+            } else if (e.type === 'rootbound_tengu' && e.ai === 'mark') {
+                const D = SOV.ENEMIES.rootbound_tengu;
+                const t = 1 - (e.aiUntil - now) / D.markMs;
+                g.fillStyle(0xff3355, 0.1 + 0.2 * t).fillCircle(e.markX, e.markY, D.impactRadius * t);
+                g.lineStyle(2, 0xff3355, 0.8).strokeCircle(e.markX, e.markY, D.impactRadius);
+            } else if (e.type === 'lantern_warden' && e.ai === 'channel' && e.channelSpot) {
+                const c = e.channelSpot;
+                g.lineStyle(3, SOV.ENEMIES.lantern_warden.color, 0.5 + 0.4 * Math.abs(Math.sin(now / 80))).lineBetween(e.x, e.y, c.x, c.y);
+                g.lineStyle(2, SOV.ENEMIES.lantern_warden.color, 0.8).strokeCircle(c.x, c.y, 24 + 8 * Math.sin(now / 90));
+            }
+        }
         for (const h of this.hazards) {
             const f = Math.min(1, h.t / h.ms);
+            if (h.kind === 'trail') {
+                const flick = 0.55 + 0.45 * Math.abs(Math.sin(h.t / 37));
+                g.lineStyle(h.w, 0x5ef2ff, 0.25 * (1 - f) * flick).lineBetween(h.x0, h.y0, h.x1, h.y1);
+                g.lineStyle(2, 0xe8fdff, 0.9 * (1 - f) * flick).lineBetween(h.x0, h.y0, h.x1, h.y1);
+                continue;
+            }
             g.lineStyle(6 * (1 - f) + 2, 0xff3355, 1 - f * 0.6).strokeCircle(h.x, h.y, h.r);
             g.lineStyle(2, 0xffe14a, 0.8 * (1 - f)).strokeCircle(h.x, h.y, Math.max(0, h.r - 8));
         }

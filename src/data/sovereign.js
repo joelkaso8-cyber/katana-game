@@ -141,7 +141,33 @@ export const SOV = {
             clone: { count: 2, hp: 120, scale: 0.75, dmgMult: 0.5, immuneMs: 200 },
             score: 400, cores: 20,
         },
+        // Named wave 3 mini-bosses (Part 2), one per map (sovereignMaps.js namedMiniBoss). Own
+        // textures (MapArt 'sov-mb-<id>', frame 0 move / 1 attack), 3 pool slots, a recovery pickup
+        // on death (PickupSystem).
+        overclocked_enforcer: {
+            name: 'OVERCLOCKED ENFORCER', named: true, hp: 360, speedMult: 1.25, damage: 16, radius: 20, color: 0x5ef2ff,
+            miniBoss: true, poolCost: 3, kbMult: 0.35,
+            telegraphMs: 600, dashDist: 460, dashMs: 260, recoveryMs: 700, cooldownMs: 2600, triggerRange: 420,
+            trailMs: 2600, trailDamage: 8, trailWidth: 14, ventLinkRange: 360,
+            score: 450, cores: 22,
+        },
+        lantern_warden: {
+            name: 'LANTERN WARDEN', named: true, hp: 420, speedMult: 0.7, damage: 12, radius: 20, color: 0xffb347,
+            miniBoss: true, poolCost: 3, kbMult: 0.3,
+            keepRange: 320, channelMs: 1600, channelRange: 900, interruptDamage: 40, staggerMs: 900, recoveryMs: 900, cooldownMs: 5200,
+            orbMs: 1800, orbWarnMs: 250, orbSpeed: 240,
+            score: 450, cores: 22,
+        },
+        rootbound_tengu: {
+            name: 'ROOTBOUND TENGU', named: true, hp: 380, speedMult: 1.1, damage: 14, radius: 20, color: 0xd4ff8a,
+            miniBoss: true, poolCost: 3, kbMult: 0.3,
+            markMs: 750, diveMs: 300, impactRadius: 80, recoveryMs: 1000, cooldownMs: 3200, triggerRange: 520,
+            eruptions: 3, eruptionRing: 95, eruptionRadius: 60, eruptionTelegraphMs: 600, eruptionActiveMs: 700, eruptionDamage: 6, slow: 0.4, slowMs: 1200,
+            score: 450, cores: 22,
+        },
     },
+    /** Recovery pickup a named mini-boss drops: heal a share of max HP and slow-mo energy. */
+    RECOVERY: { heal: 0.3, energy: 0.5, magnet: 180, collect: 30 },
     // Elite modifiers on normal enemies (never mini-bosses or bosses): rolled per spawn with the
     // wave's seeded RNG at getEliteChance(wave) = wave < 5 ? 0 : min(0.30, 0.10 + (wave - 5) * 0.03).
     ELITES: {
