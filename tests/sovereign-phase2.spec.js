@@ -32,23 +32,31 @@ test('pools refuse spawns past their hard caps', async ({ page }) => {
     expect(r).toEqual({ e: 150, p: 300, f: 500, s: 400 });
 });
 
-test('waves: quota, 60/30/10 mix, HP and speed scaling, boss every 5th wave', async ({ page }) => {
+test('waves: quota, wave 1 67/33 rusher/shooter (no elite), 10% elite from wave 3, HP and speed scaling, boss every 5th wave', async ({ page }) => {
     await boot(page, 'run');
     const r = await page.evaluate(async () => {
         const { SOV, waveHpMult, waveSpeedMult, bossStatsFor } = await import('/src/data/sovereign.js');
         const g = window.__sov.game();
-        g.waves.wave = 1;
-        const counts = { rusher: 0, shooter: 0, elite: 0 };
-        for (let i = 0; i < 4000; i++) counts[g.waves.pickType()]++;
+        const sample = (wave) => { // % of 4000 picks per type
+            g.waves.wave = wave;
+            const counts = { rusher: 0, shooter: 0, elite: 0 };
+            for (let i = 0; i < 4000; i++) { const t = g.waves.pickType(); counts[t] = (counts[t] || 0) + 1; }
+            return Object.fromEntries(Object.entries(counts).map(([k, v]) => [k, Math.round(v / 40)]));
+        };
+        const mix3 = sample(3);
+        const mix = sample(1); // last, so target() and burstSize() below read wave 1
         return {
-            mix: Object.fromEntries(Object.entries(counts).map(([k, v]) => [k, Math.round(v / 40)])),
+            mix, mix3,
             hp3: waveHpMult(3), sp20: waveSpeedMult(20), boss5: bossStatsFor(5), boss10: bossStatsFor(10),
             target1: g.waves.target(), burst1: g.waves.burstSize(), cap: SOV.MAX_ACTIVE_ENEMIES,
         };
     });
-    expect(Math.abs(r.mix.rusher - 60)).toBeLessThan(5);
-    expect(Math.abs(r.mix.shooter - 30)).toBeLessThan(5);
-    expect(Math.abs(r.mix.elite - 10)).toBeLessThan(4);
+    // Wave 1
+    expect(Math.abs(r.mix.rusher - 67)).toBeLessThan(5);
+    expect(Math.abs(r.mix.shooter - 33)).toBeLessThan(5);
+    expect(r.mix.elite).toBe(0);
+    // Wave 3: the Shielded Elite joins at 10%
+    expect(Math.abs(r.mix3.elite - 10)).toBeLessThan(4);
     expect(r.hp3).toBeCloseTo(1.45);
     expect(r.sp20).toBe(1.6);
     expect(r.boss5).toEqual({ index: 0, hp: 450, armor: 150 });

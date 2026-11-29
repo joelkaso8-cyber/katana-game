@@ -27,7 +27,7 @@ const ELITE_IDS = Object.keys(SOV.ELITES);
 
 // Spawn weights per pick (a swarm pick spawns a whole pack, so its weight is low).
 const WEIGHTS = [
-    [2, { rusher: 0.6, shooter: 0.3, elite: 0.1 }],
+    [2, { rusher: 0.67, shooter: 0.33 }], // waves 1-2: no Shielded Elite until wave 3
     [4, { rusher: 0.52, shooter: 0.3, elite: 0.1, swarm: 0.06 }],
     [6, { rusher: 0.42, shooter: 0.24, elite: 0.1, swarm: 0.07, stalker: 0.17 }],
     [7, { rusher: 0.36, shooter: 0.2, elite: 0.1, swarm: 0.07, stalker: 0.14, sniper: 0.13 }],
