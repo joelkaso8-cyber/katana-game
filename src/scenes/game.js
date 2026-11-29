@@ -19,6 +19,10 @@ import { touchControlsEnabled } from '../touch.js';
 import { pads, padsForPlayer } from '../gamepad.js';
 import { firstKeyEvent } from '../keyonce.js';
 import { CHARACTERS, PASSIVES, resolveCharacter, characterMaxHp } from '../characters.js';
+import { HookBus } from '../systems/HookBus.js';
+import { AbilityController } from '../systems/AbilitySystem.js';
+import { getLoadout, resolveRunConfig } from '../loadout.js';
+import { MAPS } from '../data/maps.js';
 import { ARCHETYPE_CLASSES } from '../archetypes.js';
 import { Hazards } from '../hazards.js';
 import { Arena } from '../arena.js';
@@ -86,7 +90,22 @@ export class GameScene extends Phaser.Scene {
         preloadSprites(this);
     }
 
-    create() {
+    create(data) {
+        // RunConfig (Phase 2): from LoadoutScene (start data, kept in the registry so
+        // R-restarts reuse it), else the saved loadout. Locked picks fall back to defaults.
+        const fromStart = data && data.runConfig;
+        if (fromStart) this.registry.set('runConfig', fromStart);
+        const picked = fromStart || this.registry.get('runConfig');
+        this.runConfig = resolveRunConfig(picked ? {
+            character: picked.characterId, weapon: picked.weaponId, ability: picked.abilityId, biome: picked.biomeId,
+        } : getLoadout());
+        this.biomeMap = this.runConfig.mapId ? MAPS[this.runConfig.mapId] : null;
+        // Hooks (src/data/hooks.js) go out on this scene's emitter as 'hook:<name>'.
+        this.hooks = new HookBus(this.events);
+        this.decoys = [];        // live Shadow Decoys (nearestPlayer prefers them)
+        this.kunais = [];        // Twin Kunai throwing daggers in flight
+        this.worldWidth = CONFIG.WORLD_WIDTH;
+        this.worldMargin = CONFIG.PLAYER_WIDTH;
         if (this.physics.world.isPaused) this.physics.world.resume();
         this.time.paused = false; // the clock keeps its paused flag across restarts
         audio.stopSlowmoHum();
@@ -139,8 +158,8 @@ export class GameScene extends Phaser.Scene {
         this.heatUnlocked = null;    // set on a full clear that unlocks the next Heat
         this.runFinalized = false;   // finalizeRun banks the run once (archive, Mastery)
         this.runSummary = null;
-        // Armory weapon. A fresh save has KATANA (all multipliers 1).
-        this.weapon = CONFIG.WEAPONS[getEquippedWeapon()];
+        // Loadout weapon (weapons.js via CONFIG.WEAPONS). A fresh save has KATANA.
+        this.weapon = CONFIG.WEAPONS[this.runConfig.weaponId];
         this.shards = getShards();
         this.shardsEarned = 0;
         this.shardsAwarded = false;
@@ -164,7 +183,8 @@ export class GameScene extends Phaser.Scene {
         // Floor, walls, backdrop and the first stage's platforms (arena.js).
         this.arena = new Arena(this);
         this.arena.buildStatic();
-        this.arena.applyTheme(0);
+        if (this.biomeMap) this.arena.applyMap(this.biomeMap);
+        else this.arena.applyTheme(0);
         this.solidPlatforms = this.arena.solid;
         this.oneWayPlatforms = this.arena.oneWay;
         this.props = new Props(this);
@@ -180,7 +200,7 @@ export class GameScene extends Phaser.Scene {
         this.coop = !!(coop && Number.isInteger(coop.p2Pad));
         this.p2Pad = this.coop ? coop.p2Pad : null;
         // Character (Phase S): picked in the menu, shared by both heroes in co-op.
-        this.character = resolveCharacter(getCharacterState().selected);
+        this.character = resolveCharacter(this.runConfig.characterId);
         const maxHp = characterMaxHp(Math.round(this.stats.maxHp * this.heatMods.playerHpMult), this.character.id);
 
         this.player = new Player(
@@ -207,6 +227,16 @@ export class GameScene extends Phaser.Scene {
             pl.facingIndicator.setVisible(false);
             pl.setWeapon(this.weapon);
             pl.setCharacter(this.character);
+            if (this.biomeMap) pl.setBiomeGravity(this.biomeMap.atmosphere.gravityScale);
+            // Active ability: its own slot in the player's AbilitySystem.
+            pl.abilityCtl = new AbilityController(this, pl, this.runConfig.abilityId);
+            pl.kineticCount = 0; // Kinetic Armor: hits taken + blocked since the last slam
+            pl.abilities.on('activate', (e) => {
+                if (e.slot !== 'ability') return;
+                this.hooks.emit('onAbilityActivate', {
+                    player: pl, abilityId: e.abilityId, effectType: e.effectType, cooldownMs: e.cooldownMs,
+                });
+            });
         }
         // Armory closed moments ago (menu.js): keep its click from turning into a slash.
         // A button held since a menu panel opened must be released before it slashes.
@@ -278,13 +308,23 @@ export class GameScene extends Phaser.Scene {
         this.events.on('player-damaged', this.onPlayerDamaged, this);
         this.events.on('player-landed', this.onPlayerLanded, this);
         this.events.on('player-dash', this.onPlayerDash, this);
+        this.hooks.on('onDamaged', this.onHookDamaged, this);
+        this.hooks.on('onParry', this.onHookParry, this);
+        this.hooks.on('onHit', this.onHookHit, this);
         this.lastLandShock = null;
+        this.lastKineticSlam = null;
         // District hazards (Phase T): pads, barriers or vents, rebuilt every wave.
         this.hazards = new Hazards(this);
         for (const pl of this.players) this.physics.add.collider(pl.sprite, this.hazards.barrierGroup);
-        this.trails = [];        // VEX shadow trails
-        this.lastChain = null;   // NYX chain lightning (for tests)
+        this.trails = [];        // VEX Afterimage trails
         this.events.once('shutdown', () => {
+            for (const pl of this.players) if (pl.abilityCtl) pl.abilityCtl.destroy();
+            this.hooks.off('onDamaged', this.onHookDamaged, this);
+            this.hooks.off('onParry', this.onHookParry, this);
+            this.hooks.off('onHit', this.onHookHit, this);
+            for (const k of this.kunais) k.g.destroy();
+            this.kunais = [];
+            this.decoys = [];
             this.input.keyboard.off('keydown-R', this.handleRestart, this);
             this.input.keyboard.off('keydown-M', this.toggleMute, this);
             this.bounty = null;
@@ -334,107 +374,218 @@ export class GameScene extends Phaser.Scene {
 
     /** A hero landed. After an aerial slash (and off cooldown) the landing pushes enemies away. */
     onPlayerLanded(pl, info) {
-        if (!info || pl.downed) return;
-        const quake = pl.passive === 'landStun' && info.doubleJumped; // TITAN-X
-        if (!info.aerialSlash && !quake) return;
+        if (!info || pl.downed || !info.aerialSlash) return;
         const now = performance.now();
         if (now < pl.landShockReadyAt) return; // one landing wave per cooldown, never stacked
         pl.landShockReadyAt = now + CONFIG.LAND_SHOCK_COOLDOWN_MS;
-        this.landShockwave(pl, { knockback: !!info.aerialSlash, stun: quake });
+        this.landShockwave(pl);
     }
 
-    landShockwave(pl, { knockback = true, stun = false } = {}) {
+    landShockwave(pl) {
         const x = pl.sprite.x;
         const y = pl.sprite.y + CONFIG.PLAYER_HEIGHT / 2;
         const R = CONFIG.LAND_SHOCK_RADIUS;
         this.vfx.landShock(x, y, R, pl.slot === 2 ? CONFIG.COOP_P2_TINT : CONFIG.PLAYER_COLOR);
         let hits = 0;
-        let stunned = 0;
-        const S = PASSIVES.landStun;
         for (const e of this.enemies) {
             if (e.dead || e.hovers || !e.sprite.body) continue;
             const dx = Math.abs(e.sprite.x - x) - e.width / 2;
             const dy = Math.abs(e.sprite.y - pl.sprite.y);
-            if (stun && e.type !== 'boss' && dx <= S.radius && dy <= S.radius) {
-                e.stunnedUntil = this.runTime + S.stunMs;
-                stunned++;
-            }
-            if (!knockback || dx > R || dy > R) continue;
+            if (dx > R || dy > R) continue;
             const dir = Math.sign(e.sprite.x - x) || 1;
             e.sprite.body.setVelocity(dir * CONFIG.LAND_SHOCK_KNOCKBACK, CONFIG.LAND_SHOCK_LIFT);
             hits++;
         }
-        this.lastLandShock = { x, y, hits, stunned, at: performance.now() };
+        this.lastLandShock = { x, y, hits, at: performance.now() };
         this.events.emit('land-shockwave', this.lastLandShock);
     }
 
-    // ----- Phase S: character passives -----
+    // ----- Phase 2: hooks, character passives and weapon traits -----
+    // Every number comes from src/data (PASSIVES = characters.js passive.params,
+    // weapon.special.params = weapons.js).
 
-    /** VEX: every dash lays a shadow trail. */
-    onPlayerDash(pl) {
-        if (pl.passive !== 'shadowTrail' || pl.downed) return;
-        this.trails.push({ pl, segments: [], hit: new Set(), until: this.runTime + PASSIVES.shadowTrail.lifeMs, lastDrop: -1e9 });
+    /**
+     * Player-caused damage that landed: emits onHit, then registers a kill. Every
+     * source (slash, trail, kunai, deflect, ability) reports through here.
+     */
+    reportHit(pl, e, res, damage, source, comboStep = null) {
+        if (res !== 'hit' && res !== 'kill') return;
+        this.hooks.emit('onHit', { player: pl, enemy: e, damage, source, comboStep, result: res });
     }
 
-    /** Trails grow while their dash lasts, cut each enemy once, then fade out. */
+    /** Damages an enemy from a player-side effect (trail, kunai, ability): spark, onHit, kill. */
+    hitEnemy(pl, e, damage, { source, fromX = pl.sprite.x, dir = pl.facing, combo = true } = {}) {
+        if (!e || e.dead) return null;
+        const res = e.takeHit(fromX, dir, damage);
+        if (res !== 'hit' && res !== 'kill') return res;
+        this.vfx.hitSpark(e.sprite.x, e.sprite.y, dir);
+        this.reportHit(pl, e, res, damage, source);
+        if (res === 'kill') this.registerKill(e, { combo });
+        return res;
+    }
+
+    /** What a blocked melee attack would have dealt (for onDamaged { blocked: true }). */
+    meleeDamageOf(e) {
+        if (e.def && typeof e.def.damage === 'number') return e.def.damage; // archetypes
+        if (e.kind === 'vance') return CONFIG.VANCE_LUNGE_DAMAGE;
+        if (e.kind === 'phantom') return CONFIG.PHANTOM_DASH_DAMAGE;
+        if (e.type === 'drone') return CONFIG.DRONE_DAMAGE;
+        return CONFIG.RUSHER_DAMAGE;
+    }
+
+    /** A parry: onParry, then onDamaged { blocked: true } (the fixed order in hooks.js). */
+    reportParry(pl, { kind, bullet = null, enemy = null, amount }) {
+        this.hooks.emit('onParry', { player: pl, kind, bullet, enemy, amount });
+        this.hooks.emit('onDamaged', { player: pl, amount, blocked: true, source: kind });
+    }
+
+    /** KINETIC ARMOR (Titan-09): every Nth hit taken or blocked fires a shockwave slam. */
+    onHookDamaged({ player: pl }) {
+        if (!pl || pl.passive !== 'KINETIC_ARMOR' || pl.downed) return;
+        const P = PASSIVES.KINETIC_ARMOR;
+        pl.kineticCount += 1;
+        if (pl.kineticCount % P.every === 0) this.kineticSlam(pl, P);
+    }
+
+    kineticSlam(pl, P) {
+        const x = pl.sprite.x;
+        const y = pl.sprite.y;
+        this.vfx.landShock(x, y + CONFIG.PLAYER_HEIGHT / 2, P.radius, CHARACTERS[pl.character].color);
+        this.cameras.main.shake(CONFIG.SHAKE_DURATION, CONFIG.SHAKE_INTENSITY);
+        let hits = 0;
+        for (const e of this.enemies.slice()) {
+            if (e.dead || Math.hypot(e.sprite.x - x, e.sprite.y - y) > P.radius + e.width / 2) continue;
+            const dir = Math.sign(e.sprite.x - x) || 1;
+            e.invincibleUntil = 0;
+            const res = this.hitEnemy(pl, e, this.playerDamage() * P.damage, { source: 'ability', fromX: x, dir, combo: false });
+            if (res && !e.dead && !e.hovers && e.sprite.body) e.sprite.body.setVelocity(dir * P.knockback, P.lift);
+            if (res) hits++;
+        }
+        this.lastKineticSlam = { x, y, hits, count: pl.kineticCount, at: this.runTime };
+    }
+
+    /** OVERCLOCK (Nyx): any parry cuts the ability cooldown and refunds slow-mo energy. */
+    onHookParry({ player: pl }) {
+        if (!pl || pl.passive !== 'OVERCLOCK') return;
+        const P = PASSIVES.OVERCLOCK;
+        if (pl.abilities.has('ability')) pl.abilities.reduce('ability', P.abilityCooldownCutSec * 1000);
+        this.refundFocus(P.focusRefund);
+    }
+
+    /** TWIN KUNAI: every Nth landed slash hit throws a piercing kunai forward. */
+    onHookHit({ player: pl, source }) {
+        if (!pl || source !== 'slash' || this.weapon.special.trait !== 'thrownKunai') return;
+        const K = this.weapon.special.params;
+        pl.slashHitCount = (pl.slashHitCount || 0) + 1;
+        if (pl.slashHitCount % K.every === 0) this.fireKunai(pl, K);
+    }
+
+    fireKunai(pl, K) {
+        const dir = pl.facing < 0 ? -1 : 1;
+        const x = pl.sprite.x + dir * (CONFIG.PLAYER_WIDTH / 2 + K.size);
+        const g = this.add.rectangle(x, pl.sprite.y, K.size * 2, K.size / 2, this.weapon.trail.color).setDepth(15);
+        this.kunais.push({ g, dir, pl, travelled: 0, hits: new Set(), K });
+    }
+
+    // Kunai move on world time like the Arcane Slash waves (slowed in slow-mo, frozen in hit-stop).
+    updateKunais(delta) {
+        if (this.kunais.length === 0) return;
+        const world = this.physics.world;
+        const dt = world.isPaused ? 0 : delta / world.timeScale;
+        for (let i = this.kunais.length - 1; i >= 0; i--) {
+            const k = this.kunais[i];
+            const step = (k.K.speed * dt) / 1000;
+            k.g.x += k.dir * step;
+            k.travelled += step;
+            const r = { x: k.g.x - k.K.size, y: k.g.y - k.K.size / 2, w: k.K.size * 2, h: k.K.size };
+            let spent = false;
+            for (const e of this.enemies) {
+                if (e.dead || k.hits.has(e) || !rectsOverlap(r, enemyRect(e))) continue;
+                k.hits.add(e);
+                e.invincibleUntil = 0;
+                this.hitEnemy(k.pl, e, this.bladeDamage() * k.K.damageMult, { source: 'kunai', fromX: k.g.x, dir: k.dir });
+                if (!k.K.pierce) { spent = true; break; }
+            }
+            if (spent || k.travelled >= k.K.range || k.g.x < 0 || k.g.x > CONFIG.WORLD_WIDTH) {
+                k.g.destroy();
+                this.kunais.splice(i, 1);
+            }
+        }
+    }
+
+    /** onDash bridge, then AFTERIMAGE (Vex): track the dash for a crossing. */
+    onPlayerDash(pl) {
+        this.hooks.emit('onDash', { player: pl });
+        if (pl.passive !== 'AFTERIMAGE' || pl.downed) return;
+        this.trails.push({ pl, segments: [], hit: new Set(), crossed: false, until: Infinity, lastDrop: -1e9 });
+    }
+
+    /**
+     * AFTERIMAGE: while a dash lasts, its path is recorded. The first enemy the dash
+     * passes through makes the trail live (it cuts each enemy once, never feeds the
+     * combo) and refunds part of the dash cooldown. A dash that crosses nobody
+     * leaves nothing behind.
+     */
     updateTrails() {
-        const T = PASSIVES.shadowTrail;
+        const T = PASSIVES.AFTERIMAGE;
         for (let i = this.trails.length - 1; i >= 0; i--) {
             const t = this.trails[i];
+            const color = CHARACTERS[t.pl.character].color;
             const ps = t.pl.sprite;
-            if (t.pl.dashActiveTimer > 0 && this.runTime - t.lastDrop >= T.dropMs) {
+            const dashing = t.pl.dashActiveTimer > 0;
+            if (dashing && this.runTime - t.lastDrop >= CONFIG.AFTERIMAGE_INTERVAL) {
                 t.lastDrop = this.runTime;
-                const g = this.add.rectangle(ps.x, ps.y, 22, CONFIG.PLAYER_HEIGHT - 6, 0xb46aff, 0.35).setDepth(8);
+                const g = this.add.rectangle(ps.x, ps.y, T.trailRadius, CONFIG.PLAYER_HEIGHT - 6, color, 0.35).setDepth(8);
                 t.segments.push({ x: ps.x, y: ps.y, g });
             }
-            const life = Math.max(0, (t.until - this.runTime) / T.lifeMs);
+            if (dashing && !t.crossed) {
+                const pr = { x: ps.x - CONFIG.PLAYER_WIDTH / 2, y: ps.y - CONFIG.PLAYER_HEIGHT / 2, w: CONFIG.PLAYER_WIDTH, h: CONFIG.PLAYER_HEIGHT };
+                if (this.enemies.some((e) => !e.dead && rectsOverlap(pr, enemyRect(e)))) {
+                    t.crossed = true;
+                    t.until = this.runTime + T.trailLifeMs;
+                    t.pl.abilities.refund('dash', T.dashCooldownRefund);
+                }
+            }
+            if (!t.crossed) {
+                if (!dashing) { // the dash ended without passing through anyone
+                    for (const seg of t.segments) seg.g.destroy();
+                    this.trails.splice(i, 1);
+                }
+                continue;
+            }
+            const life = Math.max(0, (t.until - this.runTime) / T.trailLifeMs);
             for (const seg of t.segments) seg.g.setAlpha(0.35 * life);
-            for (const e of this.enemies) {
+            for (const e of this.enemies.slice()) {
                 if (e.dead || t.hit.has(e)) continue;
-                const touch = t.segments.some((seg) => Math.abs(e.sprite.x - seg.x) <= T.radius + e.width / 2
-                    && Math.abs(e.sprite.y - seg.y) <= T.radius + e.height / 2);
+                const touch = t.segments.some((seg) => Math.abs(e.sprite.x - seg.x) <= T.trailRadius + e.width / 2
+                    && Math.abs(e.sprite.y - seg.y) <= T.trailRadius + e.height / 2);
                 if (!touch) continue;
                 t.hit.add(e);
                 e.invincibleUntil = 0;
-                const res = e.takeHit(e.sprite.x, Math.sign(e.sprite.x - ps.x) || 1, this.playerDamage() * T.damageMult);
-                if (res === 'hit' || res === 'kill') this.vfx.hitSpark(e.sprite.x, e.sprite.y, 1);
-                if (res === 'kill') this.registerKill(e, { combo: false }); // the trail never feeds the combo
+                this.hitEnemy(t.pl, e, this.playerDamage() * T.trailDamageMult, {
+                    source: 'trail', fromX: e.sprite.x, dir: Math.sign(e.sprite.x - ps.x) || 1, combo: false,
+                });
             }
-            if (this.runTime >= t.until) {
+            if (this.runTime >= t.until && !dashing) {
                 for (const seg of t.segments) seg.g.destroy();
                 this.trails.splice(i, 1);
             }
         }
     }
 
-    /** NYX: the 4th slash arcs from the first enemy it cut to up to 3 more nearby. */
-    chainLightning(pl, first, damage) {
-        const C = PASSIVES.chainLightning;
-        const hit = new Set([first]);
-        const dealt = [];
-        let from = first;
-        const g = this.add.graphics().setDepth(16);
-        g.lineStyle(2, 0x9fffe0, 1);
-        for (const share of C.falloff) {
-            let next = null;
-            let best = Infinity;
-            for (const e of this.enemies) {
-                if (e.dead || hit.has(e)) continue;
-                const d = Math.hypot(e.sprite.x - from.sprite.x, e.sprite.y - from.sprite.y);
-                if (d <= C.range && d < best) { best = d; next = e; }
-            }
-            if (!next) break;
-            hit.add(next);
-            g.lineBetween(from.sprite.x, from.sprite.y, next.sprite.x, next.sprite.y);
-            next.invincibleUntil = 0;
-            const res = next.takeHit(from.sprite.x, Math.sign(next.sprite.x - from.sprite.x) || 1, damage * share);
-            dealt.push(damage * share);
-            if (res === 'kill') this.registerKill(next);
-            from = next;
-        }
-        this.tweens.add({ targets: g, alpha: 0, duration: 220, onComplete: () => g.destroy() });
-        this.lastChain = { count: dealt.length, dealt, at: this.runTime };
-        if (dealt.length) audio.playParry();
+    /** FLOW STATE (Kairo): the combo window, stretched by 1 / comboDecayRate. */
+    comboWindowMs() {
+        const P = this.character.passive === 'FLOW_STATE' ? PASSIVES.FLOW_STATE : null;
+        return P ? CONFIG.COMBO_DECAY_MS / P.comboDecayRate : CONFIG.COMBO_DECAY_MS;
+    }
+
+    /** FLOW STATE: true while the combo rank is at or above minRank. */
+    flowStateActive() {
+        if (this.character.passive !== 'FLOW_STATE') return false;
+        const rank = this.comboRank();
+        if (!rank) return false;
+        const ranks = CONFIG.COMBO_RANKS.map((r) => r.rank);
+        return ranks.indexOf(rank.rank) >= ranks.indexOf(PASSIVES.FLOW_STATE.minRank);
     }
 
     /**
@@ -445,7 +596,7 @@ export class GameScene extends Phaser.Scene {
         if (!pl || pl.downed || pl.isAirborne()) return 0;
         // A brute's ring isn't dodged by dashing through it: only by being in the air.
         if (pierceDash && pl.invincibleUntil === pl.dashIframesUntil) pl.invincibleUntil = 0;
-        return pl.takeDamage(damage, fromX) ? damage : 0;
+        return pl.takeDamage(damage, fromX, 'hazard') ? damage : 0;
     }
 
     /**
@@ -486,6 +637,17 @@ export class GameScene extends Phaser.Scene {
         const live = this.livePlayers();
         const list = live.length ? live : [this.player];
         return list.reduce((sum, pl) => sum + pl.sprite.x, 0) / list.length;
+    }
+
+    /**
+     * What an enemy at (x, y) targets: a live Shadow Decoy within its aggro radius,
+     * else the nearest standing hero. (nearestPlayer stays hero-only for loot and HUD.)
+     */
+    enemyTarget(x, y) {
+        for (const d of this.decoys) {
+            if (!d.dead && Math.hypot(d.sprite.x - x, d.sprite.y - y) <= d.aggroRadius) return d;
+        }
+        return this.nearestPlayer(x, y);
     }
 
     /** The standing player nearest to (x, y): every enemy chases its closest hero. */
@@ -684,19 +846,23 @@ export class GameScene extends Phaser.Scene {
         this.wasSlowmoActive = this.timeController.slowmoActive;
 
         this.updateCombo(delta);
-        for (const pl of this.livePlayers()) pl.update(time, delta);
+        for (const pl of this.livePlayers()) {
+            pl.update(time, delta);
+            if (pl.abilityCtl) pl.abilityCtl.update(delta);
+        }
         for (const e of this.enemies) {
-            if (e.stunnedUntil > this.runTime) { // TITAN-X quake: frozen in place
+            if (e.stunnedUntil > this.runTime) { // EMP Shockwave stun: frozen in place
                 if (!e.hovers && e.sprite.body) e.sprite.body.setVelocityX(0);
                 continue;
             }
-            e.update(time, delta, this.nearestPlayer(e.sprite.x, e.sprite.y));
+            e.update(time, delta, this.enemyTarget(e.sprite.x, e.sprite.y));
         }
         this.updateTrails();
         this.hazards.update(delta);
 
         this.checkSlashHits();
         this.updateArcaneWaves(delta);
+        this.updateKunais(delta);
 
         for (let i = this.bullets.length - 1; i >= 0; i--) {
             const b = this.bullets[i];
@@ -718,8 +884,7 @@ export class GameScene extends Phaser.Scene {
             pl.justDamaged = false;
             if (this.boss && this.boss.kind === 'vance' && !this.boss.dead) this.vanceDamageTaken = true;
             this.bountyEvent('damage');
-            this.combo = 0;
-            this.comboTimer = 0;
+            this.dropCombo('damage');
             this.cameras.main.shake(CONFIG.SHAKE_DURATION, CONFIG.SHAKE_INTENSITY);
             audio.playHurt();
             this.hapticHit(pl);
@@ -763,6 +928,8 @@ export class GameScene extends Phaser.Scene {
     checkSlashHitsFor(pl) {
         if (pl.slashState !== 'active') return;
         const sr = pl.getSlashRect();
+        const swing = pl.currentSwing();
+        const special = this.weapon.special;
         let hitSomething = false;
 
         for (const e of this.enemies) {
@@ -777,28 +944,32 @@ export class GameScene extends Phaser.Scene {
                 pl.slashHits.add(e);
                 // Cutting a rusher or drone mid wind-up or attack interrupts it: a melee parry.
                 const parried = e.state === 'telegraph' || e.state === 'lunge' || e.state === 'dive';
-                const aerial = pl.slashAerial ? CONFIG.AERIAL_SLASH_DAMAGE_MULT : 1;
+                const damage = this.slashDamage(pl, swing);
                 // Shields (AEGIS front arc) and immunities (SWARM vs grounded cuts).
-                const guarded = e.guard ? e.guard(pl.sprite.x, pl.sprite.y, pl.isAirborne(), this.bladeDamage() * aerial) : null;
+                // Rail-Spear (armorPierce) goes straight through shields.
+                const pierce = special.trait === 'armorPierce' && special.params.ignoresArmor && typeof e.shieldHp === 'number';
+                const guarded = !pierce && e.guard ? e.guard(pl.sprite.x, pl.sprite.y, pl.isAirborne(), damage) : null;
                 if (guarded) {
-                    if (guarded === 'blocked') this.vfx.hitSpark(e.sprite.x + (e.facing || 1) * e.width / 2, e.sprite.y, -pl.facing);
+                    if (guarded === 'blocked') {
+                        // Heavy Nodachi (shieldBreaker): one blocked cut shatters the shield.
+                        if (special.trait === 'shieldBreaker' && special.params.shieldHits <= 1) e.shieldHp = 0;
+                        this.vfx.hitSpark(e.sprite.x + (e.facing || 1) * e.width / 2, e.sprite.y, -pl.facing);
+                    }
                     continue;
                 }
-                const res = e.takeHit(pl.sprite.x, pl.facing, this.bladeDamage() * aerial);
+                const res = e.takeHit(pl.sprite.x, pl.facing, damage);
                 if (res === 'hit' || res === 'kill') {
                     hitSomething = true;
-                    if (pl.chainSlash && !pl.chainFired) {
-                        pl.chainFired = true;
-                        this.chainLightning(pl, e, this.bladeDamage() * aerial);
-                    }
                     this.heavyKnockback(e);
-                    this.weaponKnockback(e);
+                    this.weaponKnockback(e, swing);
                     this.vfx.hitSpark(e.sprite.x, e.sprite.y, pl.facing);
+                    this.reportHit(pl, e, res, damage, 'slash', pl.chainStep);
                     if (parried) {
                         this.vfx.parryImpact(e.sprite.x, e.sprite.y, pl.facing);
                         this.bumpCombo();
                         this.bountyEvent('parry');
                         this.onParry();
+                        this.reportParry(pl, { kind: 'melee', enemy: e, amount: this.meleeDamageOf(e) });
                     }
                     audio.playHit();
                     if (res === 'kill') this.registerKill(e);
@@ -829,12 +1000,21 @@ export class GameScene extends Phaser.Scene {
                     aim = { x: bs.x + bs.body.velocity.x * travel, y: bs.y };
                 }
                 if (b.deflect(pl.sprite.x, pl.facing, targetX, aim)) {
+                    b.deflectedBy = pl;
+                    // Heavy Nodachi: parried shots fly back faster and bigger.
+                    if (special.trait === 'shieldBreaker') {
+                        const v = b.sprite.body.velocity;
+                        b.sprite.body.setVelocity(v.x * special.params.reflectSpeedMult, v.y * special.params.reflectSpeedMult);
+                        b.size *= special.params.reflectSizeMult;
+                        b.sprite.setRadius(b.size / 2);
+                    }
                     // parryImpact brings its own flash + micro-shake.
                     this.vfx.parryImpact(b.sprite.x, b.sprite.y, pl.facing);
                     audio.playParry();
                     this.timeController.triggerHitstop(CONFIG.DEFLECT_HITSTOP);
                     this.onProjectileParried(pl);
                     this.onParry();
+                    this.reportParry(pl, { kind: 'bullet', bullet: b, amount: b.damage });
                 }
             }
         }
@@ -843,6 +1023,21 @@ export class GameScene extends Phaser.Scene {
             this.timeController.triggerHitstop(CONFIG.HITSTOP);
             this.cameras.main.shake(CONFIG.SHAKE_DURATION, CONFIG.SHAKE_INTENSITY);
         }
+    }
+
+    /**
+     * One cut's damage: blade damage x the swing's dmgMult x aerial bonus, plus the
+     * Cyber-Katana dash strike (a cut within windowMs after a dash ends).
+     */
+    slashDamage(pl, swing) {
+        const aerial = pl.slashAerial ? CONFIG.AERIAL_SLASH_DAMAGE_MULT : 1;
+        const special = this.weapon.special;
+        let mult = 1;
+        if (special.trait === 'dashStrike'
+            && pl.abilities.sinceUse('dash') <= CONFIG.DASH_DURATION + special.params.windowMs) {
+            mult = special.params.damageMult;
+        }
+        return this.bladeDamage() * swing.dmgMult * aerial * mult;
     }
 
     checkBulletHits(b) {
@@ -871,6 +1066,7 @@ export class GameScene extends Phaser.Scene {
                         this.vfx.hitSpark(e.sprite.x, e.sprite.y, dir);
                         audio.playHit();
                         this.timeController.triggerHitstop(CONFIG.HITSTOP);
+                        this.reportHit(b.deflectedBy || this.player, e, res, this.playerDamage(), 'deflect');
                         if (res === 'kill') this.registerKill(e);
                     }
                     return true;
@@ -886,7 +1082,7 @@ export class GameScene extends Phaser.Scene {
                     h: CONFIG.PLAYER_HEIGHT,
                 };
                 if (rectsOverlap(br, pr)) {
-                    pl.takeDamage(b.damage, b.sprite.x);
+                    pl.takeDamage(b.damage, b.sprite.x, 'bullet');
                     return true;
                 }
             }
@@ -941,9 +1137,9 @@ export class GameScene extends Phaser.Scene {
     // ----- Combo rank -----
 
     bumpCombo() {
-        this.combo += this.weapon ? this.weapon.comboGain : 1; // Twin Daggers count double
+        this.combo += this.weapon ? this.weapon.comboGain : 1; // Twin Kunai count double
         this.maxCombo = Math.max(this.maxCombo, this.combo);
-        this.comboTimer = CONFIG.COMBO_DECAY_MS;
+        this.comboTimer = this.comboWindowMs();
         this.bountyEvent('combo');
     }
 
@@ -1012,13 +1208,19 @@ export class GameScene extends Phaser.Scene {
         return best;
     }
 
+    /** The combo falls to 0 (timeout or damage): emits onComboDecay with what was lost. */
+    dropCombo(reason) {
+        const combo = this.combo;
+        const rank = this.comboRank();
+        this.combo = 0;
+        this.comboTimer = 0;
+        if (combo > 0) this.hooks.emit('onComboDecay', { combo, rank: rank ? rank.rank : null, reason });
+    }
+
     updateCombo(delta) {
         if (this.combo > 0) {
             this.comboTimer -= delta;
-            if (this.comboTimer <= 0) {
-                this.combo = 0;
-                this.comboTimer = 0;
-            }
+            if (this.comboTimer <= 0) this.dropCombo('timeout');
         }
         const rank = this.comboRank();
         for (const pl of this.players) pl.slashCooldownMult = rank ? rank.slashCooldownMult : 1;
@@ -1151,7 +1353,8 @@ export class GameScene extends Phaser.Scene {
     playerDamage() {
         return this.stats.damage
             * (this.perks.heavyBlade ? CONFIG.HEAVY_BLADE_DAMAGE_MULT : 1)
-            * (this.overdriveActive() ? CONFIG.OVERDRIVE_DAMAGE_MULT : 1);
+            * (this.overdriveActive() ? CONFIG.OVERDRIVE_DAMAGE_MULT : 1)
+            * (this.flowStateActive() ? 1 + PASSIVES.FLOW_STATE.damageBonus : 1);
     }
 
     /** Damage of a cut (slash or Arcane Slash crescent): base damage x the weapon's multiplier. */
@@ -1159,9 +1362,16 @@ export class GameScene extends Phaser.Scene {
         return this.playerDamage() * this.weapon.damage;
     }
 
-    weaponKnockback(e) {
-        if (this.weapon.knockback === 1 || e.dead || e.hovers || !e.sprite.body) return;
-        e.sprite.body.velocity.x *= this.weapon.knockback;
+    /**
+     * Scales the push an enemy's takeHit applied (based on SLASH_KNOCKBACK) to the
+     * swing's knockback; Rail-Spear adds its bonus against armoured types.
+     */
+    weaponKnockback(e, swing) {
+        if (e.dead || e.hovers || !e.sprite.body) return;
+        const sp = this.weapon.special;
+        let mult = (swing ? swing.knockback : CONFIG.SLASH_KNOCKBACK * this.weapon.knockback) / CONFIG.SLASH_KNOCKBACK;
+        if (sp.trait === 'armorPierce' && sp.params.armoredTypes.includes(e.type)) mult *= sp.params.armoredKnockbackMult;
+        if (mult !== 1) e.sprite.body.velocity.x *= mult;
     }
 
     heavyKnockback(e) {
@@ -1218,10 +1428,12 @@ export class GameScene extends Phaser.Scene {
             for (const e of this.enemies) {
                 if (e.dead || w.hits.has(e) || !rectsOverlap(r, enemyRect(e))) continue;
                 w.hits.add(e);
-                const res = e.takeHit(w.g.x, w.dir, this.bladeDamage() * CONFIG.ARCANE_WAVE_DAMAGE_MULT);
+                const dmg = this.bladeDamage() * CONFIG.ARCANE_WAVE_DAMAGE_MULT;
+                const res = e.takeHit(w.g.x, w.dir, dmg);
                 if (res === 'hit' || res === 'kill') {
                     this.vfx.hitSpark(e.sprite.x, e.sprite.y, w.dir);
                     audio.playHit();
+                    this.reportHit(this.player, e, res, dmg, 'slash');
                     if (res === 'kill') this.registerKill(e);
                 }
             }
@@ -1442,7 +1654,8 @@ export class GameScene extends Phaser.Scene {
         if (this.coop) this.revivePlayers();
         this.props.spawnForWave(waveIndex, !!wave.boss, this.arena, this.focusX());
         this.startBounty(waveIndex);
-        this.hazards.setup(waveIndex, !!wave.boss, this.focusX());
+        // Biome runs skip the campaign's district hazards (biome hazards arrive in Phase 3).
+        this.hazards.setup(waveIndex, !!wave.boss || !!this.biomeMap, this.focusX());
 
         if (wave.boss) {
             this.spawnBoss(wave.boss === true ? {} : wave.boss, waveIndex);

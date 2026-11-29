@@ -101,6 +101,14 @@ test.describe('src/data registries', () => {
             expect(typeof w.trail.color).toBe('number');
             expect(HOOKS[w.special.hook], `${w.id} hook`).toBeTruthy();
         }
+        // The original three keep their old single swing as step 0 (Phase G tests rely on it).
+        for (const id of ['KATANA', 'HEAVY_CLAYMORE', 'TWIN_DAGGERS']) {
+            const hb = WEAPONS[id].comboChain[0].hitbox;
+            expect(hb.w, `${id} step 0 width`).toBeCloseTo(CONFIG.SLASH_RANGE * WEAPONS[id].reach, 9);
+            expect(hb.h, `${id} step 0 height`).toBe(CONFIG.PLAYER_HEIGHT + 12);
+            expect(hb.offsetX, `${id} step 0 offset`).toBeCloseTo(CONFIG.PLAYER_WIDTH / 2 + hb.w / 2, 9);
+            expect(hb.offsetY).toBe(0);
+        }
         const maxParry = (id) => Math.max(...WEAPONS[id].comboChain.map((s) => s.parryWindowMs));
         expect(maxParry('KATANA')).toBeGreaterThanOrEqual(Math.max(maxParry('TWIN_DAGGERS'), maxParry('RAIL_SPEAR'), maxParry('HEAVY_CLAYMORE')));
     });

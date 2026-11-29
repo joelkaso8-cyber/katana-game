@@ -71,6 +71,7 @@ export function effectiveStats(levels = loadUpgrades()) {
 const WEAPON_KEYS = {
     HEAVY_CLAYMORE: CONFIG.STORAGE_KEYS.WEAPON_HEAVY_CLAYMORE,
     TWIN_DAGGERS: CONFIG.STORAGE_KEYS.WEAPON_TWIN_DAGGERS,
+    RAIL_SPEAR: CONFIG.STORAGE_KEYS.WEAPON_RAIL_SPEAR,
 };
 
 export function isWeaponUnlocked(id) {

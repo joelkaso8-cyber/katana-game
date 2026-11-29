@@ -119,7 +119,7 @@ export class RusherEnemy {
                     h: CONFIG.PLAYER_HEIGHT,
                 };
                 if (rectsOverlap(er, pr)) {
-                    player.takeDamage(CONFIG.RUSHER_DAMAGE, this.sprite.x);
+                    player.takeDamage(CONFIG.RUSHER_DAMAGE, this.sprite.x, 'melee');
                 }
                 if (this.stateTimer <= 0) {
                     this.state = 'recover';
@@ -521,7 +521,7 @@ export class PhantomEnemy extends BossEnemy {
                     this.ghostTimer = CONFIG.PHANTOM_GHOST_INTERVAL_MS;
                 }
                 if (rectsOverlap(this.getRect(), playerRect(player))) {
-                    player.takeDamage(CONFIG.PHANTOM_DASH_DAMAGE, this.sprite.x);
+                    player.takeDamage(CONFIG.PHANTOM_DASH_DAMAGE, this.sprite.x, 'melee');
                 }
                 const hitWall = (this.dashDir < 0 && body.blocked.left) || (this.dashDir > 0 && body.blocked.right);
                 if (this.stateTimer <= 0 || hitWall) this.startRecover();
@@ -745,7 +745,7 @@ export class VanceBoss extends BossEnemy {
                     this.ghostTimer = CONFIG.PHANTOM_GHOST_INTERVAL_MS;
                 }
                 if (rectsOverlap(this.getRect(), playerRect(player))) {
-                    player.takeDamage(CONFIG.VANCE_LUNGE_DAMAGE, this.sprite.x);
+                    player.takeDamage(CONFIG.VANCE_LUNGE_DAMAGE, this.sprite.x, 'melee');
                 }
                 const m = CONFIG.VANCE_MARGIN;
                 const atEdge = (this.lungeDir < 0 && this.sprite.x <= m)
@@ -1003,7 +1003,7 @@ export class DroneEnemy {
             }
             case 'dive': {
                 if (rectsOverlap(this.getRect(), playerRect(player))) {
-                    player.takeDamage(CONFIG.DRONE_DAMAGE, this.sprite.x);
+                    player.takeDamage(CONFIG.DRONE_DAMAGE, this.sprite.x, 'melee');
                 }
                 const travelled = Math.hypot(
                     this.sprite.x - this.diveStart.x,

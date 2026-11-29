@@ -1,3 +1,5 @@
+import { WEAPONS, WEAPON_ORDER, DEFAULT_WEAPON_ID } from './data/weapons.js';
+
 // One-way platform layouts (centre x, centre y, width). Rows sit 120 px apart (a
 // jump reaches 137 px); each ledge overlaps or sits a short hop from one below it,
 // and the outermost top ledges are reached by wall-jump. Stages 4-6 reuse them.
@@ -341,25 +343,11 @@ export const CONFIG = {
     SHARDS_BOSS_KILL: 10,
 
     // Weapons, unlocked with Chronos Shards in the menu's Armory (upgrades.js).
-    // damage multiplies blade damage (slash + Arcane Slash), reach the slash width,
-    // cooldown the slash cooldown, knockback the push on grounded enemies,
-    // comboGain the combo added per kill/parry, moveSpeed the run speed.
-    WEAPON_ORDER: ['KATANA', 'HEAVY_CLAYMORE', 'TWIN_DAGGERS'],
-    DEFAULT_WEAPON: 'KATANA',
-    WEAPONS: {
-        KATANA: {
-            id: 'KATANA', name: 'KATANA', cost: 0, blurb: 'Balanced speed, reach and damage.',
-            damage: 1, reach: 1, cooldown: 1, knockback: 1, tint: null, comboGain: 1, moveSpeed: 1,
-        },
-        HEAVY_CLAYMORE: {
-            id: 'HEAVY_CLAYMORE', name: 'HEAVY CLAYMORE', cost: 150, blurb: 'Slow, wide and brutal.',
-            damage: 1.5, reach: 1.4, cooldown: 1.3, knockback: 1.4, tint: 0xff8a5a, comboGain: 1, moveSpeed: 1,
-        },
-        TWIN_DAGGERS: {
-            id: 'TWIN_DAGGERS', name: 'TWIN DAGGERS', cost: 150, blurb: 'Fast cuts, fast feet, fast combos.',
-            damage: 0.65, reach: 0.85, cooldown: 0.5, knockback: 1, tint: 0x66e0ff, comboGain: 2, moveSpeed: 1.15,
-        },
-    },
+    // The single source is src/data/weapons.js (combo chains, traits and the flat
+    // multipliers: damage, reach, cooldown, knockback, comboGain, moveSpeed).
+    WEAPON_ORDER,
+    DEFAULT_WEAPON: DEFAULT_WEAPON_ID,
+    WEAPONS,
 
     // Combo and style rank. Kills and parries add one; nothing for COMBO_DECAY_MS
     // or taking damage resets it. Ranks raise kill-shard drops and attack speed.
@@ -465,6 +453,7 @@ export const CONFIG = {
         SOUND_MUTED: 'neon_katana_sound_muted',   // 1 = muted (M key)
         WEAPON_HEAVY_CLAYMORE: 'neon_katana_weapon_heavy_claymore', // 1 = unlocked
         WEAPON_TWIN_DAGGERS: 'neon_katana_weapon_twin_daggers',     // 1 = unlocked
+        WEAPON_RAIL_SPEAR: 'neon_katana_weapon_rail_spear',         // 1 = unlocked
         EQUIPPED_WEAPON: 'neon_katana_equipped_weapon',             // a WEAPONS id
         // Save schema v2 (save.js): the version number and one JSON record with
         // achievements, the True Ending flag and lifetime stats.

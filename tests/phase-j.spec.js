@@ -137,7 +137,7 @@ test('a v1 save migrates to v2 on boot with every v1 key preserved', async ({ pa
     }, Object.keys(V1));
     expect(s.values).toEqual(V1);
     expect(s.version).toBe('2');
-    expect(s.weapons).toEqual({ KATANA: true, HEAVY_CLAYMORE: true, TWIN_DAGGERS: false });
+    expect(s.weapons).toEqual({ KATANA: true, HEAVY_CLAYMORE: true, TWIN_DAGGERS: false, RAIL_SPEAR: false });
     expect(s.equipped).toBe('HEAVY_CLAYMORE');
     expect(s.shards).toBe(320);
     expect(s.upgrades).toEqual({ maxHp: 3, damage: 1, slowmoCapacity: 5 });

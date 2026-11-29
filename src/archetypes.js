@@ -133,7 +133,7 @@ export class BlinkStalker extends Archetype {
                 body.setVelocityX(this.facing * d.strikeSpeed);
                 if (!this.struck && this.touches(player)) {
                     this.struck = true;
-                    player.takeDamage(d.damage, this.sprite.x);
+                    player.takeDamage(d.damage, this.sprite.x, 'melee');
                 }
                 if (this.stateTimer <= 0) this.setState('recover', d.recoverMs);
                 break;
@@ -221,7 +221,7 @@ export class AegisGuard extends Archetype {
                 body.setVelocityX(this.facing * d.bashSpeed);
                 if (!this.struck && this.touches(player)) {
                     this.struck = true;
-                    player.takeDamage(d.damage, this.sprite.x);
+                    player.takeDamage(d.damage, this.sprite.x, 'melee');
                 }
                 if (this.stateTimer <= 0) this.setState('recover', d.recoverMs);
                 break;
@@ -467,7 +467,7 @@ export class SwarmDrone extends Archetype {
             default: // dive
                 if (!this.struck && this.touches(player)) {
                     this.struck = true;
-                    player.takeDamage(d.damage, this.sprite.x);
+                    player.takeDamage(d.damage, this.sprite.x, 'melee');
                 }
                 if (this.stateTimer <= 0 || this.sprite.y > CONFIG.GROUND_TOP - this.height) this.setState('rise', 600);
         }

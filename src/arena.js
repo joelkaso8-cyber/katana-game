@@ -19,7 +19,21 @@ export class Arena {
     }
 
     get theme() {
-        return CONFIG.THEMES[Math.max(0, this.themeIndex)];
+        return this.mapTheme || CONFIG.THEMES[Math.max(0, this.themeIndex)];
+    }
+
+    /**
+     * Biome runs (Phase 2): one maps.js entry for the whole run. Its palette tints
+     * the backdrop and ledges, its platforms replace the stage layout. Moving
+     * platforms are built at their resting height (they move from Phase 3).
+     */
+    applyMap(map) {
+        this.mapTheme = {
+            name: map.name, bg: map.palette.bg, backdropTint: map.palette.accent,
+            platformTint: map.palette.accent, fallback: map.palette.bg,
+        };
+        this.themeIndex = -1;
+        this.buildLayout(map.platforms);
     }
 
     static themeForWave(waveIndex) {
@@ -63,11 +77,15 @@ export class Arena {
 
     /** Swaps in the layout and tints for a theme. Returns true when it changed. */
     applyTheme(index) {
-        if (index === this.themeIndex) return false;
+        if (this.mapTheme || index === this.themeIndex) return false;
         this.themeIndex = index;
-        this.clearPlatforms();
+        this.buildLayout(CONFIG.PLATFORM_LAYOUTS[index] || CONFIG.PLATFORM_LAYOUTS[0]);
+        return true;
+    }
 
-        const layout = CONFIG.PLATFORM_LAYOUTS[index] || CONFIG.PLATFORM_LAYOUTS[0];
+    /** Rebuilds the one-way ledges from { x, y, w } entries and repaints. */
+    buildLayout(layout) {
+        this.clearPlatforms();
         const h = CONFIG.PLATFORM_HEIGHT;
         for (const p of layout) {
             const rect = this.scene.add.rectangle(p.x, p.y, p.w, h, CONFIG.ONEWAY_COLOR);
@@ -84,7 +102,6 @@ export class Arena {
             });
         }
         this.paint();
-        return true;
     }
 
     paint() {

@@ -4,6 +4,8 @@ import { makePlayerGhost } from './sprites.js';
 import { createSkillState } from './skills.js';
 import { emptyTouchState } from './touch.js';
 import { pads, emptyPadState } from './gamepad.js';
+import { AbilitySystem } from './systems/AbilitySystem.js';
+import { COMBO_CHAIN_RESET_MS } from './data/weapons.js';
 
 export class Player {
     /**
@@ -47,7 +49,11 @@ export class Player {
         this.prevSpace = false;
         this.prevW = false;
 
-        this.dashCooldownTimer = 0;
+        // Dash and active-ability cooldowns live in one tick-driven AbilitySystem
+        // (Phase 2). The GameScene adds the 'ability' slot once the loadout is known.
+        this.abilities = new AbilitySystem().define('dash', { cooldownMs: CONFIG.DASH_COOLDOWN });
+        this.abilityCtl = null;
+        this.prevAbility = false;
         this.dashActiveTimer = 0;
         this.dashDirection = 1;
         // Character (Phase S, setCharacter): KAZE values are all neutral.
@@ -56,9 +62,11 @@ export class Player {
         this.charReachMult = 1;
         this.cdr = 0;
         this.passive = null;
-        this.slashCount = 0;      // NYX: every 4th slash chains lightning
-        this.chainSlash = false;
-        this.chainFired = false;
+        this.jumpPower = 1;       // character stats (setCharacter)
+        this.charGravity = 1;
+        this.biomeGravity = 1;
+        this.gravityScale = 1;    // character x biome gravity
+        this.airControl = 1;
         this.airDashesLeft = this.airDashMax;
         // Phase R: jumps left before landing (ground jump + air jumps), and what the
         // current airtime did (for the landing shockwave and character passives).
@@ -75,6 +83,9 @@ export class Player {
 
         this.slashState = 'idle';
         this.slashTimer = 0;
+        // Weapon combo chain (Phase 2): which swing is next and time since the last one.
+        this.chainStep = 0;
+        this.sinceSlashMs = Infinity;
         this.slashCooldownTimer = 0;
         this.slashHits = new Set();
         this.prevJ = false;
@@ -110,7 +121,7 @@ export class Player {
         this.touchMode = false;
 
         this.keys = scene.input.keyboard.addKeys(
-            'A,D,LEFT,RIGHT,SPACE,W,S,DOWN,SHIFT,E,J'
+            'A,D,LEFT,RIGHT,SPACE,W,S,DOWN,SHIFT,E,J,Q'
         );
 
         // Controller buttons already held when the run starts (the press that started
@@ -119,6 +130,32 @@ export class Player {
         if (this.pad.jump) this.prevSpace = true;
         if (this.pad.slash) this.prevJ = true;
         if (this.pad.dash) this.prevShift = true;
+    }
+
+    /** Legacy view of the dash cooldown (older code and tests read and write it). */
+    get dashCooldownTimer() {
+        return this.abilities.remaining('dash');
+    }
+
+    set dashCooldownTimer(ms) {
+        this.abilities.setRemaining('dash', ms);
+    }
+
+    /** The swing the blade is on (or will use next), from the weapon's combo chain. */
+    currentSwing() {
+        const chain = this.weapon.comboChain;
+        return chain[Math.min(this.chainStep, chain.length - 1)];
+    }
+
+    /** Ability input this frame: Q, controller Y, or the touch ABILITY button. */
+    abilityHeld() {
+        return (this.useKeyboard && this.keys.Q.isDown) || !!this.touch.ability
+            || this.padIndices().some((i) => pads.held(i, 'y'));
+    }
+
+    /** Character gravity x biome gravity x slow-mo boost² (velocity scales by boost). */
+    applyGravity(boost = this.prevBoost) {
+        this.sprite.body.setGravityY(CONFIG.WORLD_GRAVITY_Y * (this.gravityScale * boost * boost - 1));
     }
 
     /** This player's controllers, merged (all false with none). */
@@ -151,15 +188,28 @@ export class Player {
         this.airDashMax = c.airDashes;
         this.airDashesLeft = c.airDashes;
         this.passive = c.passive;
+        this.jumpPower = c.jumpPower ?? 1;
+        this.airControl = c.airControl ?? 1;
+        this.charGravity = c.gravity ?? 1;
+        this.gravityScale = this.charGravity * this.biomeGravity;
+        this.applyGravity();
     }
 
-    /** Applies a CONFIG.WEAPONS entry: reach, slash cooldown, run speed and slash tint. */
+    /** Biome gravity (maps.js atmosphere.gravityScale), on top of the character's. */
+    setBiomeGravity(scale) {
+        this.biomeGravity = scale;
+        this.gravityScale = this.charGravity * scale;
+        this.applyGravity();
+    }
+
+    /** Applies a weapons.js entry: combo chain, slash cooldown, run speed and trail colour. */
     setWeapon(weapon) {
         this.weapon = weapon;
         this.reachMult = weapon.reach;
         this.weaponCooldownMult = weapon.cooldown;
         this.weaponSpeedMult = weapon.moveSpeed;
-        this.slashTint = weapon.tint;
+        this.slashTint = weapon.trail.color;
+        this.chainStep = 0;
     }
 
     /** Ignores slash input until `until` (a performance.now() time). */
@@ -175,8 +225,9 @@ export class Player {
         return performance.now() < this.invincibleUntil;
     }
 
+    /** Blade width: the current swing's hitbox width x skill, aerial and character reach. */
     slashRange() {
-        return CONFIG.SLASH_RANGE * this.reachMult
+        return this.currentSwing().hitbox.w
             * (this.skills.sharpenedSteel ? CONFIG.SHARPENED_STEEL_RANGE_MULT : 1)
             * (this.slashAerial ? CONFIG.AERIAL_SLASH_RANGE_MULT : 1)
             * this.charReachMult;
@@ -206,22 +257,26 @@ export class Player {
             * (1 - this.cdr);
     }
 
+    /** The live hitbox: the swing's box, widened by the reach multipliers from its near edge. */
     getSlashRect() {
-        const range = this.slashRange();
-        const offX = this.facing * (CONFIG.PLAYER_WIDTH / 2 + range / 2);
+        const hb = this.currentSwing().hitbox;
+        const w = this.slashRange();
+        const offX = this.facing * (hb.offsetX + (w - hb.w) / 2);
         const cx = this.sprite.x + offX;
-        const cy = this.sprite.y;
-        const w = range;
-        const h = CONFIG.PLAYER_HEIGHT + 12;
+        const cy = this.sprite.y + hb.offsetY;
+        const h = hb.h;
         return { x: cx - w / 2, y: cy - h / 2, w, h };
     }
 
-    takeDamage(amount, fromX) {
+    /** source: 'melee' | 'bullet' | 'hazard' | 'enemy' (reported in the onDamaged hook). */
+    takeDamage(amount, fromX, source = 'enemy') {
         if (this.isInvincible() || this.hp <= 0) return false;
-        this.hp = Math.max(0, this.hp - amount * this.damageTakenMult);
+        const dealt = amount * this.damageTakenMult;
+        this.hp = Math.max(0, this.hp - dealt);
         this.invincibleUntil = performance.now() + CONFIG.PLAYER_HIT_INVULN;
         this.justDamaged = true;
-        this.scene.events.emit('player-damaged', amount * this.damageTakenMult);
+        this.scene.events.emit('player-damaged', dealt);
+        if (this.scene.hooks) this.scene.hooks.emit('onDamaged', { player: this, amount: dealt, blocked: false, source });
 
         const boost = this.timeController.getPlayerVelocityBoost();
         const dir = this.sprite.x >= fromX ? 1 : -1;
@@ -255,8 +310,8 @@ export class Player {
             body.velocity.y *= ratio;
             // Velocity scales by boost, so gravity must scale by boost² to keep
             // the same jump height (boost alone made slow-mo jumps 2.43x higher).
-            body.setGravityY(CONFIG.WORLD_GRAVITY_Y * (boost * boost - 1));
             this.prevBoost = boost;
+            this.applyGravity(boost);
         }
 
         const wallLeft  = (body.blocked.left  || body.touching.left)  && left;
@@ -304,7 +359,7 @@ export class Player {
 
         if (this.jumpBufferTimer > 0 && this.dashActiveTimer <= 0) {
             if (this.coyoteTimer > 0) {
-                body.setVelocityY(CONFIG.JUMP_VELOCITY * boost);
+                body.setVelocityY(CONFIG.JUMP_VELOCITY * this.jumpPower * boost);
                 this.jumpsLeft = CONFIG.MAX_JUMPS - 1;
                 this.coyoteTimer = 0;
                 this.jumpBufferTimer = 0;
@@ -314,7 +369,7 @@ export class Player {
             } else if (wallSliding) {
                 const wallDir = wallLeft ? -1 : 1;
                 body.setVelocityX(-wallDir * CONFIG.WALL_JUMP_X * boost);
-                body.setVelocityY(CONFIG.WALL_JUMP_Y * boost);
+                body.setVelocityY(CONFIG.WALL_JUMP_Y * this.jumpPower * boost);
                 this.facing = -wallDir;
                 this.airDashesLeft = this.airDashMax;
                 this.jumpsLeft = CONFIG.MAX_JUMPS - 1; // a wall-jump gives the air jump back
@@ -324,7 +379,7 @@ export class Player {
                 audio.playJump();
             } else if (!onGround && this.jumpsLeft > 0) {
                 // Double jump (Phase R). An air dash never spends it.
-                body.setVelocityY(CONFIG.DOUBLE_JUMP_VELOCITY * boost);
+                body.setVelocityY(CONFIG.DOUBLE_JUMP_VELOCITY * this.jumpPower * boost);
                 this.jumpsLeft -= 1;
                 this.doubleJumped = true;
                 this.jumpBufferTimer = 0;
@@ -343,7 +398,9 @@ export class Player {
         }
         if (body.velocity.y >= 0) this.jumpHeld = false;
 
-        if (this.dashCooldownTimer > 0) this.dashCooldownTimer -= delta;
+        // Cooldowns and ability effects advance on the same delta the old dash timer used.
+        this.abilities.tick(delta);
+        this.sinceSlashMs += delta;
 
         const shiftDown = (kb && this.keys.SHIFT.isDown) || t.dash || g.dash;
         const rightClick = this.usesMouse() && pointer.rightButtonDown();
@@ -353,7 +410,7 @@ export class Player {
         this.prevRightClick = rightClick;
 
         const canDash =
-            this.dashCooldownTimer <= 0 &&
+            this.abilities.canUse('dash') &&
             this.dashActiveTimer <= 0 &&
             (onGround || this.airDashesLeft > 0) &&
             !this.timeController.isInHitstop();
@@ -376,8 +433,8 @@ export class Player {
                 body.setVelocityX(0);
             }
         } else {
-            const accelRate = (onGround ? CONFIG.ACCEL : CONFIG.ACCEL * 0.7) * boost;
-            const decelRate = (onGround ? CONFIG.DECEL_GROUND : CONFIG.DECEL_AIR) * boost;
+            const accelRate = (onGround ? CONFIG.ACCEL : CONFIG.ACCEL * 0.7 * this.airControl) * boost;
+            const decelRate = (onGround ? CONFIG.DECEL_GROUND : CONFIG.DECEL_AIR * this.airControl) * boost;
             const speed = CONFIG.MOVE_SPEED * this.moveSpeedMult * this.weaponSpeedMult * this.charSpeedMult * boost;
             const targetVX =
                 left && !right ? -speed
@@ -421,6 +478,13 @@ export class Player {
 
         this.updateSlash(delta);
 
+        // Active ability (Q / controller Y / touch ABILITY), on the press only.
+        const abilityDown = this.abilityHeld();
+        if (abilityDown && !this.prevAbility && this.abilityCtl && !this.timeController.isInHitstop()) {
+            this.abilityCtl.tryActivate();
+        }
+        this.prevAbility = abilityDown;
+
         // Slow-mo leaves a fainter cyan trail while moving.
         if (
             this.timeController.slowmoActive &&
@@ -440,7 +504,7 @@ export class Player {
 
     startDash(onGround) {
         this.dashActiveTimer = CONFIG.DASH_DURATION;
-        this.dashCooldownTimer = this.dashCooldown();
+        this.abilities.use('dash', { cooldownMs: this.dashCooldown() });
         this.dashDirection = this.facing;
         this.invincibleUntil = performance.now() + CONFIG.IFRAMES_DURATION;
         this.dashIframesUntil = this.invincibleUntil; // ground rings pierce these (Phase T)
@@ -490,11 +554,12 @@ export class Player {
         // sends out a shockwave (GameScene.onPlayerLanded).
         this.slashAerial = this.isAirborne();
         if (this.slashAerial) this.aerialSlashPending = true;
-        this.slashCount += 1;
-        this.chainSlash = this.passive === 'chainLightning' && this.slashCount % 4 === 0;
-        this.chainFired = false;
+        // Combo chain: the next swing if this one follows quickly, else back to the first.
+        const chain = this.weapon.comboChain;
+        this.chainStep = this.sinceSlashMs <= COMBO_CHAIN_RESET_MS ? (this.chainStep + 1) % chain.length : 0;
+        this.sinceSlashMs = 0;
         this.slashState = 'windup';
-        this.slashTimer = CONFIG.SLASH_WINDUP;
+        this.slashTimer = CONFIG.SLASH_WINDUP / this.weapon.swingSpeed;
         this.slashHits = new Set();
         this.slashCooldownTimer = CONFIG.SLASH_COOLDOWN * this.slashCooldownMult * this.weaponCooldownMult;
 
@@ -513,7 +578,8 @@ export class Player {
 
         if (this.slashState === 'windup' && this.slashTimer <= 0) {
             this.slashState = 'active';
-            this.slashTimer = CONFIG.SLASH_ACTIVE;
+            // The blade is live (and can parry) for the swing's parry window.
+            this.slashTimer = this.currentSwing().parryWindowMs;
             // The blade's hitbox is live from this frame: burst at its centre.
             const r = this.getSlashRect();
             this.vfx.slashBurst(r.x + r.w / 2, r.y + r.h / 2, this.facing, r.w, this.slashTint);

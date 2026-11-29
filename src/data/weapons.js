@@ -11,6 +11,8 @@
 // can deflect (the base slash is live for 80 ms).
 // swingSpeed multiplies swing timing speed (2 = twice as fast). special.hook names
 // an entry in data/hooks.js.
+// Step 0 of the three original weapons is their pre-Phase-2 single swing exactly:
+// width = 48 x reach, height 56, offsetX = 14 + width / 2 (tests/data-registries).
 export const WEAPON_ORDER = ['KATANA', 'HEAVY_CLAYMORE', 'TWIN_DAGGERS', 'RAIL_SPEAR'];
 export const DEFAULT_WEAPON_ID = 'KATANA';
 // A chain resets when the next swing starts later than this after the last one.
@@ -44,7 +46,7 @@ export const WEAPONS = {
         blurb: 'Slow, wide cleave. Breaks shields, returns bullets doubled.',
         damage: 1.5, reach: 1.4, cooldown: 1.3, knockback: 1.4, tint: 0xff8a5a, comboGain: 1, moveSpeed: 1,
         comboChain: [
-            { anim: 'cleave-wide', hitbox: { w: 72, h: 76, offsetX: 50, offsetY: -4 }, dmgMult: 1, knockback: 400, parryWindowMs: 90 },
+            { anim: 'cleave-wide', hitbox: { w: 67.2, h: 56, offsetX: 47.6, offsetY: 0 }, dmgMult: 1, knockback: 400, parryWindowMs: 90 },
             { anim: 'cleave-overhead', hitbox: { w: 80, h: 84, offsetX: 54, offsetY: -8 }, dmgMult: 1.3, knockback: 460, parryWindowMs: 90 },
         ],
         swingSpeed: 0.75,
@@ -63,7 +65,7 @@ export const WEAPONS = {
         blurb: 'Rapid flurry. Every third hit throws a piercing kunai.',
         damage: 0.65, reach: 0.85, cooldown: 0.5, knockback: 1, tint: 0x66e0ff, comboGain: 2, moveSpeed: 1.15,
         comboChain: [
-            { anim: 'stab-left', hitbox: { w: 40, h: 48, offsetX: 34, offsetY: 0 }, dmgMult: 1, knockback: 220, parryWindowMs: 60 },
+            { anim: 'stab-left', hitbox: { w: 40.8, h: 56, offsetX: 34.4, offsetY: 0 }, dmgMult: 1, knockback: 220, parryWindowMs: 60 },
             { anim: 'stab-right', hitbox: { w: 40, h: 48, offsetX: 34, offsetY: 0 }, dmgMult: 1, knockback: 220, parryWindowMs: 60 },
             { anim: 'cross-cut', hitbox: { w: 46, h: 52, offsetX: 37, offsetY: 0 }, dmgMult: 1.2, knockback: 260, parryWindowMs: 60 },
         ],
