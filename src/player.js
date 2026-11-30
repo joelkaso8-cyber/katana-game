@@ -67,6 +67,7 @@ export class Player {
         this.biomeGravity = 1;
         this.gravityScale = 1;    // character x biome gravity
         this.zoneGravity = 1;     // biome zero-G zone multiplier (1 outside any zone)
+        this.traction = 1;        // biome slick floor (slickZone): ground accel / decel and dash-stop scale
         this.airControl = 1;
         this.airDashesLeft = this.airDashMax;
         // Phase R: jumps left before landing (ground jump + air jumps), and what the
@@ -167,6 +168,24 @@ export class Player {
         if (this.zoneGravity === scale) return;
         this.zoneGravity = scale;
         this.applyGravity();
+    }
+
+    /** Slick floor multiplier (1 = normal grip), set every frame by the biome hazards. */
+    setTraction(t) {
+        this.traction = t;
+    }
+
+    /**
+     * A poison tick (toxicPuddle): HP only. No knockback, no i-frames, so it never
+     * interrupts a dash or a combo; reported as hazard damage like any other hit.
+     */
+    takePoison(amount) {
+        if (this.hp <= 0 || this.downed) return false;
+        const dealt = amount * this.damageTakenMult;
+        this.hp = Math.max(0, this.hp - dealt);
+        this.scene.events.emit('player-damaged', dealt);
+        if (this.scene.hooks) this.scene.hooks.emit('onDamaged', { player: this, amount: dealt, blocked: false, source: 'hazard' });
+        return true;
     }
 
     /** This player's controllers, merged (all false with none). */
@@ -441,11 +460,13 @@ export class Player {
 
             if (this.dashActiveTimer <= 0) {
                 body.setAllowGravity(true);
-                body.setVelocityX(0);
+                // On a slick floor the dash keeps sliding (1 - traction of its speed); else it stops dead.
+                body.setVelocityX(this.traction < 1 && onGround ? body.velocity.x * (1 - this.traction) : 0);
             }
         } else {
-            const accelRate = (onGround ? CONFIG.ACCEL : CONFIG.ACCEL * 0.7 * this.airControl) * boost;
-            const decelRate = (onGround ? CONFIG.DECEL_GROUND : CONFIG.DECEL_AIR * this.airControl) * boost;
+            const grip = onGround ? this.traction : 1;
+            const accelRate = (onGround ? CONFIG.ACCEL : CONFIG.ACCEL * 0.7 * this.airControl) * boost * grip;
+            const decelRate = (onGround ? CONFIG.DECEL_GROUND : CONFIG.DECEL_AIR * this.airControl) * boost * grip;
             const speed = CONFIG.MOVE_SPEED * this.moveSpeedMult * this.weaponSpeedMult * this.charSpeedMult * boost;
             const targetVX =
                 left && !right ? -speed

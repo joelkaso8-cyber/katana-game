@@ -2,9 +2,9 @@
 // Executed by src/systems/AbilitySystem.js (Phase 2), which maps each effectType
 // to its handler. Keys: Q (keyboard), Y (gamepad), ABILITY (touch).
 // params: distances in px, times in ms, damage in blade hits (a rusher has 2 HP).
-export const ABILITY_ORDER = ['SHADOW_DECOY', 'EMP_SHOCKWAVE', 'PHASE_BLINK', 'GRAVITY_WELL'];
+export const ABILITY_ORDER = ['SHADOW_DECOY', 'EMP_SHOCKWAVE', 'PHASE_BLINK', 'GRAVITY_WELL', 'VOID_STEP', 'THUNDER_STRIKE', 'CLUSTER_CHARGE', 'PHASE_SHOT'];
 export const DEFAULT_ABILITY_ID = 'PHASE_BLINK';
-export const EFFECT_TYPES = ['decoy', 'shockwave', 'blink', 'gravityWell'];
+export const EFFECT_TYPES = ['decoy', 'shockwave', 'blink', 'gravityWell', 'blinkDash', 'lightning', 'clusterCharge', 'phaseShot'];
 
 export const ABILITIES = {
     SHADOW_DECOY: {
@@ -47,6 +47,51 @@ export const ABILITIES = {
         icon: { shape: 'spiral', color: 0xff66d2 },
         effectType: 'gravityWell',
         params: { durationMs: 2500, radius: 260, coreRadius: 14, pullSpeed: 220, placeAhead: 180, collapseDamage: 2 },
+        hudCooldownRing: true,
+    },
+    // The four below are the signature abilities of Phantom, Volt, Raze and Wraith
+    // (their startingAbilityId); like the others, any hero can equip them.
+    VOID_STEP: {
+        id: 'VOID_STEP',
+        name: 'VOID STEP',
+        description: 'A short blink-dash forward with i-frames; cuts every enemy it passes through.',
+        cooldownSec: 6,
+        icon: { shape: 'dash', color: 0xb26bff },
+        effectType: 'blinkDash',
+        // distance stops short at a wall; every enemy whose box the path crosses takes damage x blade.
+        params: { distance: 240, iframesMs: 450, damage: 1, pathHeight: 44 },
+        hudCooldownRing: true,
+    },
+    THUNDER_STRIKE: {
+        id: 'THUNDER_STRIKE',
+        name: 'THUNDER STRIKE',
+        description: 'Charges 0.4 s, then lightning hits the nearest enemy ahead and chains to 3 more, stunning each for 1 s.',
+        cooldownSec: 10,
+        icon: { shape: 'bolt', color: 0x3ef0ff },
+        effectType: 'lightning',
+        // No enemy in range: the bolt strikes the ground ahead (no chain).
+        params: { chargeMs: 400, searchRange: 520, chains: 3, chainRange: 220, damage: 2, stunMs: 1000 },
+        hudCooldownRing: true,
+    },
+    CLUSTER_CHARGE: {
+        id: 'CLUSTER_CHARGE',
+        name: 'CLUSTER CHARGE',
+        description: 'Throws 3 sticky charges. Press again to detonate them; they blow on their own after 4 s.',
+        cooldownSec: 9,
+        icon: { shape: 'burst', color: 0xff5a3c },
+        effectType: 'clusterCharge',
+        // armMs: a fresh charge can't be detonated yet (no instant point-blank blast).
+        params: { count: 3, spread: 0.35, throwSpeed: 520, durationMs: 4000, armMs: 250, radius: 110, damage: 2, knockback: 360 },
+        hudCooldownRing: true,
+    },
+    PHASE_SHOT: {
+        id: 'PHASE_SHOT',
+        name: 'PHASE SHOT',
+        description: 'A spectral bolt that passes through walls and enemies; enemy shots it touches are parried back.',
+        cooldownSec: 7,
+        icon: { shape: 'arrow', color: 0x6affd4 },
+        effectType: 'phaseShot',
+        params: { speed: 900, range: 1100, size: 26, damage: 2, reflectsShots: true },
         hudCooldownRing: true,
     },
 };

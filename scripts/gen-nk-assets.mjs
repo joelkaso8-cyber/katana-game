@@ -168,19 +168,19 @@ const OUTLINE = 0x07070d;
 // Silhouette and palette per hero. build: torso half-width, height, shoulder pads.
 export const HEROES = {
     phantom: {
-        accent: 0xb26bff, glow: 0xe8d2ff, dark: 0x221838, mid: 0x3a2c66, light: 0x6a58a8, skin: 0xb8a8e8,
+        accent: 0xb26bff, glow: 0xe8d2ff, dark: 0x30245a, mid: 0x5a4690, light: 0x957fd8, skin: 0xd4c8f4,
         torso: 3, shoulder: 0, head: 'hood', legs: 'slim', weapon: 'twinDaggers', extra: 'scarf',
     },
     volt: {
-        accent: 0x3ef0ff, accent2: 0xffd166, glow: 0xd8fdff, dark: 0x16242f, mid: 0x2c4a60, light: 0x5a86a4, skin: 0xc4d8e4,
+        accent: 0x3ef0ff, accent2: 0xffd166, glow: 0xd8fdff, dark: 0x22384a, mid: 0x3d6888, light: 0x7fb2d4, skin: 0xdceaf4,
         torso: 4, shoulder: 2, head: 'crest', legs: 'armored', weapon: 'polearm', extra: 'aura',
     },
     raze: {
-        accent: 0xff5a3c, accent2: 0xffb347, glow: 0xffc4a8, dark: 0x2c1812, mid: 0x553226, light: 0x8a5a3e, skin: 0xd8a080,
+        accent: 0xff5a3c, accent2: 0xffb347, glow: 0xffc4a8, dark: 0x43261c, mid: 0x7a4632, light: 0xb67a52, skin: 0xecb894,
         torso: 4, shoulder: 1, head: 'mohawk', legs: 'heavy', weapon: 'gauntlets', extra: 'belt',
     },
     wraith: {
-        accent: 0x6affd4, glow: 0xd2fff2, dark: 0x112624, mid: 0x214440, light: 0x3f7a70, skin: 0xa8d8cc,
+        accent: 0x6affd4, glow: 0xd2fff2, dark: 0x1a3a36, mid: 0x2f6660, light: 0x5aa89c, skin: 0xc4ece2,
         torso: 3, shoulder: 0, head: 'cowl', legs: 'cloak', weapon: 'orb', extra: 'tatters',
     },
 };

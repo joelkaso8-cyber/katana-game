@@ -19,6 +19,7 @@ import { touchControlsEnabled } from '../touch.js';
 import { pads, padsForPlayer } from '../gamepad.js';
 import { firstKeyEvent } from '../keyonce.js';
 import { CHARACTERS, PASSIVES, resolveCharacter, characterMaxHp } from '../characters.js';
+import { CHARACTERS as CHARACTER_DATA } from '../data/characters.js';
 import { HookBus } from '../systems/HookBus.js';
 import { AbilityController } from '../systems/AbilitySystem.js';
 import { getLoadout, resolveRunConfig } from '../loadout.js';
@@ -210,9 +211,14 @@ export class GameScene extends Phaser.Scene {
         const coop = this.registry.get('coop');
         this.coop = !!(coop && Number.isInteger(coop.p2Pad));
         this.p2Pad = this.coop ? coop.p2Pad : null;
-        // Character (Phase S): picked in the menu, shared by both heroes in co-op.
+        // Character (Phase S): picked in the menu. Co-op: Player 2 runs the same hero
+        // unless the lobby gave it its own (registry coop.p2Character).
         this.character = resolveCharacter(this.runConfig.characterId);
-        const maxHp = characterMaxHp(Math.round(this.stats.maxHp * this.heatMods.playerHpMult), this.character.id);
+        const p2Id = this.coop && coop.p2Character && CHARACTERS[coop.p2Character] ? coop.p2Character : this.character.id;
+        this.p2Character = resolveCharacter(p2Id);
+        const baseHp = Math.round(this.stats.maxHp * this.heatMods.playerHpMult);
+        const maxHp = characterMaxHp(baseHp, this.character.id);
+        const p2MaxHp = characterMaxHp(baseHp, this.p2Character.id);
 
         this.player = new Player(
             this,
@@ -225,7 +231,7 @@ export class GameScene extends Phaser.Scene {
         this.players = [this.player];
         if (this.coop) {
             this.players.push(new Player(this, 290, CONFIG.ARENA_HEIGHT - 120, this.timeController, this.vfx, {
-                maxHp, slot: 2, useKeyboard: false, padIndices: () => padsForPlayer(2, this.p2Pad),
+                maxHp: p2MaxHp, slot: 2, useKeyboard: false, padIndices: () => padsForPlayer(2, this.p2Pad),
             }));
         }
         this.player2 = this.players[1] || null;
@@ -237,10 +243,13 @@ export class GameScene extends Phaser.Scene {
             // The sprite shows facing itself, so the white facing pip is no longer needed.
             pl.facingIndicator.setVisible(false);
             pl.setWeapon(this.weapon);
-            pl.setCharacter(this.character);
+            const ch = this.characterOf(pl);
+            pl.setCharacter(ch);
             if (this.biomeMap) pl.setBiomeGravity(this.biomeMap.atmosphere.gravityScale);
-            // Active ability: its own slot in the player's AbilitySystem.
-            pl.abilityCtl = new AbilityController(this, pl, this.runConfig.abilityId);
+            // Active ability: its own slot in the player's AbilitySystem. A co-op Player 2
+            // on a hero of its own brings that hero's signature ability.
+            const abilityId = pl.slot === 2 && ch.id !== this.character.id ? CHARACTER_DATA[ch.id].startingAbilityId : this.runConfig.abilityId;
+            pl.abilityCtl = new AbilityController(this, pl, abilityId);
             pl.kineticCount = 0; // Kinetic Armor: hits taken + blocked since the last slam
             pl.abilities.on('activate', (e) => {
                 if (e.slot !== 'ability') return;
@@ -257,8 +266,11 @@ export class GameScene extends Phaser.Scene {
         if (typeof lockUntil === 'number' && lockUntil > performance.now()) this.player.lockAttack(lockUntil);
         this.registry.remove('attackLockUntil');
         for (const pl of this.players) {
-            const tint = pl.slot === 2 ? CONFIG.COOP_P2_TINT : CHARACTERS[this.character.id].tint;
-            pl.skin = new CharacterSkin(this, pl, 'player', { baseTint: tint });
+            // Heroes with their own sheet keep their colours (the P1 / P2 tags tell them
+            // apart); the kit heroes are tinted, Player 2 orange as before.
+            const art = CHARACTER_DATA[this.characterOf(pl).id].art;
+            const tint = art ? null : pl.slot === 2 ? CONFIG.COOP_P2_TINT : CHARACTERS[this.character.id].tint;
+            pl.skin = new CharacterSkin(this, pl, 'player', { baseTint: tint, anim: art && this.anims.exists(`${art.anim}-idle`) ? art.anim : null });
             this.skins.push(pl.skin);
             this.physics.add.collider(pl.sprite, this.solidPlatforms);
             const dropThrough = (playerSprite, platform) => {
@@ -322,6 +334,10 @@ export class GameScene extends Phaser.Scene {
         this.hooks.on('onDamaged', this.onHookDamaged, this);
         this.hooks.on('onParry', this.onHookParry, this);
         this.hooks.on('onHit', this.onHookHit, this);
+        this.hooks.on('onHit', this.onHookHitPassives, this);
+        this.hooks.on('onDash', this.onHookDashPassives, this);
+        this.emberMines = [];    // RAZE Blast Step mines (world-time fuses, no timers)
+        this.lastStaticArc = null;
         this.lastLandShock = null;
         this.lastKineticSlam = null;
         // District hazards (Phase T): pads, barriers or vents, rebuilt every wave.
@@ -336,6 +352,9 @@ export class GameScene extends Phaser.Scene {
             this.hooks.off('onDamaged', this.onHookDamaged, this);
             this.hooks.off('onParry', this.onHookParry, this);
             this.hooks.off('onHit', this.onHookHit, this);
+            this.hooks.off('onHit', this.onHookHitPassives, this);
+            this.hooks.off('onDash', this.onHookDashPassives, this);
+            this.clearEmberMines();
             for (const k of this.kunais) k.g.destroy();
             this.kunais = [];
             if (this.portal) this.portal.destroy();
@@ -481,8 +500,89 @@ export class GameScene extends Phaser.Scene {
         this.lastKineticSlam = { x, y, hits, count: pl.kineticCount, at: this.runTime };
     }
 
+    /** A hero's resolved character: Player 2 may run its own (co-op lobby pick). */
+    characterOf(pl) {
+        return pl && pl.slot === 2 && this.p2Character ? this.p2Character : this.character;
+    }
+
+    /**
+     * NIGHTFALL (Phantom): a kill within windowMs of Void Step refunds part of its
+     * cooldown (once per step). STATIC CHARGE (Volt): every Nth landed slash arcs to the
+     * nearest other enemy in range (the arc is an 'ability' hit, so it never counts itself).
+     */
+    onHookHitPassives({ player: pl, enemy, source, result }) {
+        if (!pl || pl.downed) return;
+        if (pl.passive === 'NIGHTFALL' && result === 'kill' && !pl.voidStepRefunded
+            && pl.voidStepAt !== undefined && this.runTime - pl.voidStepAt <= PASSIVES.NIGHTFALL.windowMs) {
+            pl.voidStepRefunded = true;
+            if (pl.abilities.has('ability')) pl.abilities.refund('ability', PASSIVES.NIGHTFALL.refund);
+        }
+        if (pl.passive === 'STATIC_CHARGE' && source === 'slash') {
+            const P = PASSIVES.STATIC_CHARGE;
+            pl.staticCount = (pl.staticCount || 0) + 1;
+            if (pl.staticCount % P.every !== 0 || !enemy) return;
+            let next = null;
+            let best = P.range;
+            for (const e of this.enemies) {
+                if (e.dead || e === enemy || !e.sprite.active) continue;
+                const d = Math.hypot(e.sprite.x - enemy.sprite.x, e.sprite.y - enemy.sprite.y);
+                if (d <= best) { best = d; next = e; }
+            }
+            if (!next) return;
+            const g = this.add.graphics().setDepth(15);
+            g.lineStyle(3, 0x3ef0ff, 1).lineBetween(enemy.sprite.x, enemy.sprite.y, next.sprite.x, next.sprite.y);
+            this.tweens.add({ targets: g, alpha: 0, duration: 180, onComplete: () => g.destroy() });
+            next.invincibleUntil = 0;
+            const dir = Math.sign(next.sprite.x - enemy.sprite.x) || 1;
+            this.hitEnemy(pl, next, this.playerDamage() * P.damage, { source: 'ability', fromX: enemy.sprite.x, dir, combo: false });
+            this.lastStaticArc = { from: enemy, to: next, at: this.runTime };
+        }
+    }
+
+    /** BLAST STEP (Raze): every dash drops an ember mine that bursts fuseMs later (world time). */
+    onHookDashPassives({ player: pl }) {
+        if (!pl || pl.passive !== 'BLAST_STEP' || pl.downed) return;
+        const x = pl.sprite.x;
+        const y = pl.sprite.y + CONFIG.PLAYER_HEIGHT / 2 - 6;
+        const g = this.add.circle(x, y, 6, 0xff5a3c, 1).setStrokeStyle(2, 0xffb347, 1).setDepth(12);
+        this.tweens.add({ targets: g, scale: 1.6, duration: 120, yoyo: true, repeat: -1 });
+        this.emberMines.push({ pl, x, y, g, left: PASSIVES.BLAST_STEP.fuseMs });
+    }
+
+    updateEmberMines(delta) {
+        if (!this.emberMines.length) return;
+        const world = this.physics.world;
+        const dt = world.isPaused ? 0 : delta / world.timeScale;
+        const P = PASSIVES.BLAST_STEP;
+        for (const m of this.emberMines.slice()) {
+            m.left -= dt;
+            if (m.left > 0) continue;
+            this.emberMines = this.emberMines.filter((x) => x !== m);
+            this.vfx.landShock(m.x, m.y, P.radius, 0xff5a3c);
+            for (const e of this.enemies.slice()) {
+                if (e.dead || Math.hypot(e.sprite.x - m.x, e.sprite.y - m.y) > P.radius + e.width / 2) continue;
+                const dir = Math.sign(e.sprite.x - m.x) || 1;
+                e.invincibleUntil = 0;
+                const res = this.hitEnemy(m.pl, e, this.playerDamage() * P.damage, { source: 'ability', fromX: m.x, dir, combo: false });
+                if (res && !e.dead && !e.hovers && e.sprite.body) e.sprite.body.setVelocityX(dir * P.knockback);
+            }
+            this.tweens.killTweensOf(m.g);
+            m.g.destroy();
+        }
+    }
+
+    clearEmberMines() {
+        for (const m of this.emberMines || []) {
+            this.tweens.killTweensOf(m.g);
+            if (m.g.active) m.g.destroy();
+        }
+        this.emberMines = [];
+    }
+
     /** OVERCLOCK (Nyx): any parry cuts the ability cooldown and refunds slow-mo energy. */
-    onHookParry({ player: pl }) {
+    onHookParry({ player: pl, kind, bullet }) {
+        // SPECTRAL ECHO (Wraith): the parried shot hits for double.
+        if (pl && pl.passive === 'SPECTRAL_ECHO' && kind === 'bullet' && bullet) bullet.damageMult = PASSIVES.SPECTRAL_ECHO.deflectDamageMult;
         if (!pl || pl.passive !== 'OVERCLOCK') return;
         const P = PASSIVES.OVERCLOCK;
         if (pl.abilities.has('ability')) pl.abilities.reduce('ability', P.abilityCooldownCutSec * 1000);
@@ -878,6 +978,7 @@ export class GameScene extends Phaser.Scene {
         this.hazards.update(delta);
         this.arena.update(delta);
         this.biomeHazards.update(delta);
+        this.updateEmberMines(delta);
 
         this.checkSlashHits();
         this.updateArcaneWaves(delta);
@@ -997,8 +1098,9 @@ export class GameScene extends Phaser.Scene {
             }
         }
 
-        // Chests burst open and barrels go off when cut.
+        // Chests burst open and barrels go off when cut; scrap cover (Junkyard) breaks.
         this.props.hitRect(sr, pl.slashHits);
+        this.biomeHazards.hitRect(sr, pl.slashHits);
 
         for (const b of this.bullets) {
             if (!b.sprite.active || b.deflected || pl.slashHits.has(b)) continue;
@@ -1081,12 +1183,13 @@ export class GameScene extends Phaser.Scene {
                 if (rectsOverlap(br, er)) {
                     const dir = Math.sign(b.sprite.body.velocity.x) || 1;
                     if (e.guard && e.guard(b.sprite.x, b.sprite.y, true, this.playerDamage()) === 'blocked') return true;
-                    const res = e.takeHit(b.sprite.x, dir, this.playerDamage());
+                    const dmg = this.playerDamage() * (b.damageMult || 1);
+                    const res = e.takeHit(b.sprite.x, dir, dmg);
                     if (res === 'hit' || res === 'kill') {
                         this.vfx.hitSpark(e.sprite.x, e.sprite.y, dir);
                         audio.playHit();
                         this.timeController.triggerHitstop(CONFIG.HITSTOP);
-                        this.reportHit(b.deflectedBy || this.player, e, res, this.playerDamage(), 'deflect');
+                        this.reportHit(b.deflectedBy || this.player, e, res, dmg, 'deflect');
                         if (res === 'kill') this.registerKill(e);
                     }
                     return true;
@@ -1094,6 +1197,7 @@ export class GameScene extends Phaser.Scene {
             }
             if (this.props.hitByBullet(br)) return true;
         } else {
+            if (this.biomeHazards.blocksShot(br)) return true; // Junkyard scrap cover
             for (const pl of this.livePlayers()) {
                 const pr = {
                     x: pl.sprite.x - CONFIG.PLAYER_WIDTH / 2,

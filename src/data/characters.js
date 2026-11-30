@@ -8,7 +8,17 @@
 //   airControl -> ACCEL / DECEL_AIR while airborne         reach -> slash width
 //   airDashBonus -> extra air dashes on top of AIR_DASH_MAX
 // passive.hooks name entries in data/hooks.js; passive.params hold its numbers.
-export const CHARACTER_ORDER = ['KAZE', 'VEX', 'TITAN_X', 'NYX'];
+//
+// art: the hero's own sprite sheet (the four originals have none: they share the
+// kit's player-* strips, tinted with silhouette.tint). One sheet per hero, frameSize
+// px frames, `columns` wide, one row per animation in `rows` order:
+// [name, frames, frameRate, repeat]. Animation keys are `${anim}-${name}`
+// (e.g. phantom-idle); the texture key is `sheet`. Made by scripts/gen-nk-assets.mjs.
+export const HERO_SHEET_ROWS = [
+    ['idle', 4, 6, -1], ['run', 8, 12, -1], ['jump', 3, 10, 0], ['fall', 2, 8, -1],
+    ['slash', 4, 24, 0], ['dash', 4, 16, -1], ['hit', 2, 12, 0], ['death', 6, 10, 0],
+];
+export const CHARACTER_ORDER = ['KAZE', 'VEX', 'TITAN_X', 'NYX', 'PHANTOM', 'VOLT', 'RAZE', 'WRAITH'];
 export const DEFAULT_CHARACTER_ID = 'KAZE';
 
 export const CHARACTERS = {
@@ -88,5 +98,82 @@ export const CHARACTERS = {
             params: { abilityCooldownCutSec: 1.5, focusRefund: 0.15 },
         },
         unlock: { wave: 30, shards: 800 },
+    },
+    PHANTOM: {
+        id: 'PHANTOM',
+        name: 'PHANTOM',
+        subtitle: 'BLINK ASSASSIN',
+        blurb: 'Twin violet daggers. Steps through the dark and out behind you.',
+        stats: { hp: 0.85, speed: 1.15, dashCooldown: 0.7, jumpPower: 1.05, gravity: 1, airControl: 1.2, reach: 0.9, airDashBonus: 1 },
+        silhouette: { colors: [0xb26bff, 0x2c2250], accentHex: '#b26bff', tint: null, shapeHint: 'slim hooded assassin, trailing scarf, twin daggers' },
+        art: { sheet: 'nk-hero-phantom', file: 'assets/characters/phantom.png', anim: 'phantom', frameSize: 32, columns: 8 },
+        startingWeaponId: 'TWIN_DAGGERS',
+        startingAbilityId: 'VOID_STEP',
+        passive: {
+            id: 'NIGHTFALL',
+            name: 'NIGHTFALL',
+            description: 'A kill within 1.5 s of Void Step refunds half its cooldown.',
+            hooks: ['onHit'],
+            // Once per Void Step.
+            params: { windowMs: 1500, refund: 0.5 },
+        },
+        unlock: { kills: 400, shards: 600 },
+    },
+    VOLT: {
+        id: 'VOLT',
+        name: 'VOLT',
+        subtitle: 'STORM LANCER',
+        blurb: 'Heavy polearm, long reach. Every few cuts the charge jumps.',
+        stats: { hp: 1.25, speed: 0.92, dashCooldown: 1.05, jumpPower: 1, gravity: 1.1, airControl: 0.9, reach: 1.25, airDashBonus: 0 },
+        silhouette: { colors: [0x3ef0ff, 0xffd166], accentHex: '#3ef0ff', tint: null, shapeHint: 'armoured lancer, crest helm, cyan and gold aura' },
+        art: { sheet: 'nk-hero-volt', file: 'assets/characters/volt.png', anim: 'volt', frameSize: 32, columns: 8 },
+        startingWeaponId: 'RAIL_SPEAR',
+        startingAbilityId: 'THUNDER_STRIKE',
+        passive: {
+            id: 'STATIC_CHARGE',
+            name: 'STATIC CHARGE',
+            description: 'Every 4th landed slash arcs to the nearest other enemy within 180 px.',
+            hooks: ['onHit'],
+            params: { every: 4, range: 180, damage: 1 },
+        },
+        unlock: { wave: 20, shards: 700 },
+    },
+    RAZE: {
+        id: 'RAZE',
+        name: 'RAZE',
+        subtitle: 'GRENADIER',
+        blurb: 'Incendiary gauntlets. Leaves something burning wherever it dashes.',
+        stats: { hp: 1.3, speed: 0.95, dashCooldown: 1, jumpPower: 1.05, gravity: 1.15, airControl: 0.85, reach: 1.1, airDashBonus: 0 },
+        silhouette: { colors: [0xff5a3c, 0xffb347], accentHex: '#ff5a3c', tint: null, shapeHint: 'stocky brawler, ember gauntlets, grenade belt' },
+        art: { sheet: 'nk-hero-raze', file: 'assets/characters/raze.png', anim: 'raze', frameSize: 32, columns: 8 },
+        startingWeaponId: 'HEAVY_CLAYMORE',
+        startingAbilityId: 'CLUSTER_CHARGE',
+        passive: {
+            id: 'BLAST_STEP',
+            name: 'BLAST STEP',
+            description: 'Every dash drops an ember mine that bursts 0.6 s later.',
+            hooks: ['onDash'],
+            params: { fuseMs: 600, radius: 80, damage: 1, knockback: 260 },
+        },
+        unlock: { kills: 800, shards: 900 },
+    },
+    WRAITH: {
+        id: 'WRAITH',
+        name: 'WRAITH',
+        subtitle: 'REVENANT',
+        blurb: 'Ranged and hard to pin down. Turns enemy fire into its own.',
+        stats: { hp: 0.9, speed: 1.05, dashCooldown: 0.85, jumpPower: 1, gravity: 0.85, airControl: 1.3, reach: 1, airDashBonus: 0 },
+        silhouette: { colors: [0x6affd4, 0x214440], accentHex: '#6affd4', tint: null, shapeHint: 'tall cowled revenant, tattered cloak, spectral orb' },
+        art: { sheet: 'nk-hero-wraith', file: 'assets/characters/wraith.png', anim: 'wraith', frameSize: 32, columns: 8 },
+        startingWeaponId: 'KATANA',
+        startingAbilityId: 'PHASE_SHOT',
+        passive: {
+            id: 'SPECTRAL_ECHO',
+            name: 'SPECTRAL ECHO',
+            description: 'Shots it parries hit for double damage.',
+            hooks: ['onParry'],
+            params: { deflectDamageMult: 2 },
+        },
+        unlock: { wave: 25, shards: 1000 },
     },
 };

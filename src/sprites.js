@@ -8,6 +8,8 @@
 // stay square and sharp (main.js sets pixelArt: true -> nearest filtering).
 
 import { CONFIG } from './config.js';
+import { CHARACTERS as CHARACTER_DATA, CHARACTER_ORDER, HERO_SHEET_ROWS } from './data/characters.js';
+import { MAPS } from './data/maps.js';
 
 export const SPRITE_SCALE = 2; // 32x32 -> 64x64 on screen, figure ~60px tall
 export const TILE_SCALE = 2;   // 16x16 -> 32x32 blocks
@@ -48,7 +50,22 @@ export function preloadSprites(scene) {
     for (const [key, [file]] of Object.entries(ANIMS)) {
         scene.load.spritesheet(sheetKey(key), file, FRAME);
     }
+    // Heroes with their own sheet (characters.js art) and arenas with image layers
+    // (maps.js art), from public/assets. Keys are nk-* so nothing shadows the kit's.
+    for (const id of CHARACTER_ORDER) {
+        const art = CHARACTER_DATA[id].art;
+        if (art) scene.load.spritesheet(art.sheet, art.file, { frameWidth: art.frameSize, frameHeight: art.frameSize });
+    }
+    for (const m of Object.values(MAPS)) {
+        if (!m.art) continue;
+        for (const l of m.art.layers) scene.load.image(l.key, l.file);
+        scene.load.image(m.art.tiles.key, m.art.tiles.file);
+        for (const pr of Object.values(m.art.props || {})) scene.load.image(pr.key, pr.file);
+    }
 }
+
+/** The animation key of a hero's sheet row, e.g. heroAnimKey('phantom', 'slash') = 'phantom-slash'. */
+export const heroAnimKey = (anim, name) => `${anim}-${name}`;
 
 /** Registers every animation once (the manager is global, so restarts reuse them). */
 export function createAnimations(scene) {
@@ -60,6 +77,22 @@ export function createAnimations(scene) {
             frames: scene.anims.generateFrameNumbers(tex),
             frameRate,
             repeat,
+        });
+    }
+    // Own-sheet heroes: one animation per sheet row (HERO_SHEET_ROWS order).
+    for (const id of CHARACTER_ORDER) {
+        const art = CHARACTER_DATA[id].art;
+        if (!art || !scene.textures.exists(art.sheet)) continue;
+        HERO_SHEET_ROWS.forEach(([name, frames, frameRate, repeat], row) => {
+            const key = heroAnimKey(art.anim, name);
+            if (scene.anims.exists(key)) return;
+            const start = row * art.columns;
+            scene.anims.create({
+                key,
+                frames: scene.anims.generateFrameNumbers(art.sheet, { start, end: start + frames - 1 }),
+                frameRate,
+                repeat,
+            });
         });
     }
 }
@@ -83,8 +116,8 @@ export function addBackdrop(scene) {
     }
 }
 
-/** Hides a platform rectangle and covers it with tiled steel blocks. */
-export function skinPlatform(scene, rect) {
+/** Hides a platform rectangle and covers it with tiled blocks (the kit's steel, or an arena's tile). */
+export function skinPlatform(scene, rect, key = 'platform') {
     rect.setVisible(false);
     // Make the pattern symmetric: centre either a block edge or a block middle on the
     // platform, whichever leaves the bigger partial blocks at the two ends.
@@ -96,7 +129,7 @@ export function skinPlatform(scene, rect) {
     const leftPiece = Math.max(edgeCentred, middleCentred);
     const shiftPx = (block - leftPiece) % block;
     return scene.add
-        .tileSprite(rect.x, rect.y, rect.width, rect.height, 'platform')
+        .tileSprite(rect.x, rect.y, rect.width, rect.height, key)
         .setTileScale(TILE_SCALE)
         .setTilePosition(shiftPx / TILE_SCALE, 0) // tilePosition is in source-texture pixels
         .setDepth(rect.depth);
@@ -109,10 +142,15 @@ export function skinPlatform(scene, rect) {
  * from the owner's state.
  */
 export class CharacterSkin {
-    constructor(scene, owner, kind, { baseTint = null, scale = SPRITE_SCALE } = {}) {
+    constructor(scene, owner, kind, { baseTint = null, scale = SPRITE_SCALE, anim = null } = {}) {
         this.scene = scene;
         this.owner = owner;
         this.kind = kind; // 'player' | 'enemy'
+        // Animation prefix: the kit's 'player-*' / 'enemy-*' strips, or a hero's own sheet
+        // ('phantom' -> phantom-idle ... phantom-death, which also has slash and dash).
+        this.anim = anim || kind;
+        const own = this.anim !== kind;
+        this.names = { idle: 'idle', run: 'run', jump: 'jump', fall: 'fall', attack: own ? 'slash' : 'attack', dash: own ? 'dash' : 'run', hit: 'hit', death: 'death' };
         this.hitbox = owner.sprite;
         this.baseTint = baseTint;
         this.bodyOffsetX = -1.5 * scale; // body centre sits 1.5 source px left of frame centre
@@ -126,8 +164,13 @@ export class CharacterSkin {
             .setOrigin(0.5, 1)
             .setScale(scale)
             .setDepth(this.hitbox.depth);
-        this.play(`${kind}-idle`);
+        this.play(this.key('idle'));
         this.sync(0);
+    }
+
+    /** This skin's animation key for a pose (idle, run, jump, fall, attack, dash, hit, death). */
+    key(pose) {
+        return `${this.anim}-${this.names[pose]}`;
     }
 
     /** Plays an animation only when both the sprite texture and the animation are valid. */
@@ -191,14 +234,14 @@ export class CharacterSkin {
         if (p.hp < this.lastHp) this.hitPoseUntil = time + HIT_POSE_MS;
         this.lastHp = p.hp;
 
-        if (p.hp <= 0) return 'player-death';
-        if (time < this.hitPoseUntil) return 'player-hit';
-        if (p.slashState !== 'idle') return 'player-attack';
-        if (p.dashActiveTimer > 0) return 'player-run';
+        if (p.hp <= 0) return this.key('death');
+        if (time < this.hitPoseUntil) return this.key('hit');
+        if (p.slashState !== 'idle') return this.key('attack');
+        if (p.dashActiveTimer > 0) return this.key('dash');
         const onGround = body.blocked.down || body.touching.down;
-        if (!onGround) return body.velocity.y < 0 ? 'player-jump' : 'player-fall';
-        if (Math.abs(body.velocity.x) > 20) return 'player-run';
-        return 'player-idle';
+        if (!onGround) return body.velocity.y < 0 ? this.key('jump') : this.key('fall');
+        if (Math.abs(body.velocity.x) > 20) return this.key('run');
+        return this.key('idle');
     }
 
     pickEnemyAnim() {
@@ -223,7 +266,7 @@ export class CharacterSkin {
         s.clearTint();
         s.alpha = 1;
         s.anims.timeScale = 1;
-        if (!this.play(`${this.kind}-death`, false)) {
+        if (!this.play(this.key('death'), false)) {
             this.destroy();
             return;
         }

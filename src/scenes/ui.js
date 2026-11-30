@@ -28,6 +28,27 @@ function drawAbilityIcon(g, shape, x, y, s, color) {
     } else if (shape === 'chevron') {
         g.strokePoints([{ x: x - s * 0.6, y: y - s }, { x: x + s * 0.4, y }, { x: x - s * 0.6, y: y + s }], false);
         g.strokePoints([{ x: x, y: y - s }, { x: x + s, y }, { x: x, y: y + s }], false);
+    } else if (shape === 'dash') {
+        // Void Step: a dash streak ending in a diamond.
+        g.lineBetween(x - s, y - s * 0.4, x + s * 0.2, y - s * 0.4);
+        g.lineBetween(x - s, y + s * 0.4, x + s * 0.2, y + s * 0.4);
+        g.strokePoints([{ x: x + s * 0.2, y: y - s * 0.6 }, { x: x + s, y }, { x: x + s * 0.2, y: y + s * 0.6 }], false);
+    } else if (shape === 'bolt') {
+        // Thunder Strike: a lightning bolt.
+        g.strokePoints([{ x: x + s * 0.3, y: y - s }, { x: x - s * 0.4, y: y + s * 0.1 }, { x: x + s * 0.3, y: y + s * 0.1 }, { x: x - s * 0.3, y: y + s }], false);
+    } else if (shape === 'burst') {
+        // Cluster Charge: three charges round a blast.
+        g.strokeCircle(x, y, s * 0.45);
+        for (let i = 0; i < 3; i++) {
+            const a = -Math.PI / 2 + (i * Math.PI * 2) / 3;
+            g.fillCircle(x + Math.cos(a) * s * 0.85, y + Math.sin(a) * s * 0.85, s * 0.22);
+        }
+    } else if (shape === 'arrow') {
+        // Phase Shot: a bolt passing through a wall line.
+        g.lineBetween(x - s, y, x + s, y);
+        g.strokePoints([{ x: x + s * 0.4, y: y - s * 0.5 }, { x: x + s, y }, { x: x + s * 0.4, y: y + s * 0.5 }], false);
+        g.lineStyle(2, color, 0.5);
+        g.lineBetween(x - s * 0.1, y - s, x - s * 0.1, y + s);
     } else {
         // spiral (and any new shape until it gets its own drawing)
         const pts = [];
@@ -341,7 +362,10 @@ export class UIScene extends Phaser.Scene {
             .setOrigin(0.5, 0);
         const charges = this.add.text(x - ABILITY_RING.r + 2, y - ABILITY_RING.r + 2, '', { ...MONO, fontSize: '10px', fontStyle: 'bold', color: '#ffdd66' })
             .setOrigin(0.5);
-        this.abilityRing = { g, icon, key, name, charges, x, y, color: def.icon.color, def };
+        // Data Spire's EMP pulse: JAMMED over the ring while abilities can't fire.
+        const jam = this.add.text(x, y, 'JAMMED', { ...MONO, fontSize: '10px', fontStyle: 'bold', color: '#39ff88', backgroundColor: '#04140c' })
+            .setOrigin(0.5).setVisible(false);
+        this.abilityRing = { g, icon, key, name, charges, jam, x, y, color: def.icon.color, def };
     }
 
     updateAbilityRing() {
@@ -360,7 +384,9 @@ export class UIScene extends Phaser.Scene {
             r.g.arc(r.x, r.y, R, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct, false);
             r.g.strokePath();
         }
-        r.icon.setAlpha(ready ? 1 : 0.4);
+        const jammed = !!(this.player.abilityCtl && this.player.abilityCtl.jammed && this.player.abilityCtl.jammed());
+        r.jam.setVisible(jammed);
+        r.icon.setAlpha(jammed ? 0.15 : ready ? 1 : 0.4);
         const n = sys.charges('ability');
         r.charges.setText(sys.slots.ability && sys.slots.ability.maxCharges > 1 ? `${n}` : '');
     }

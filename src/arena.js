@@ -6,6 +6,7 @@ import { CONFIG } from './config.js';
 import { skinPlatform } from './sprites.js';
 
 const BG_SCALE = 3; // 480x320 layers -> 1440x960, same scale as before
+const LAYER_ALPHA = [0.42, 0.5, 0.62]; // art layers, back to front, over the dark camera background
 
 export class Arena {
     constructor(scene) {
@@ -19,6 +20,12 @@ export class Arena {
         // Moving ledges (biome elevators): dynamic bodies that ignore gravity and pushes.
         this.moving = scene.physics.add.group({ allowGravity: false, immovable: true });
         this.moveTime = 0;
+        // Maps with art (maps.js `art`): image parallax layers, their platform tile and a
+        // lighting wash, in place of the kit backdrop. Empty for the original maps.
+        this.artLayers = [];      // { img, scrollFactor, scale }
+        this.lighting = null;     // { rect, base, flicker, scan }
+        this.tileKey = 'platform';
+        this.lightTime = 0;
     }
 
     get theme() {
@@ -31,12 +38,86 @@ export class Arena {
      * platforms are built at their resting height (they move from Phase 3).
      */
     applyMap(map) {
+        const art = map.art && this.scene.textures.exists(map.art.tiles.key) ? map.art : null;
         this.mapTheme = {
-            name: map.name, bg: map.palette.bg, backdropTint: map.palette.accent,
-            platformTint: map.palette.accent, fallback: map.palette.bg,
+            name: map.name, bg: map.palette.bg,
+            // Art maps bring their own colours: no tint over the layers or the tiles.
+            backdropTint: art ? null : map.palette.accent,
+            platformTint: art ? null : map.palette.accent, fallback: map.palette.bg,
         };
         this.themeIndex = -1;
+        this.buildArt(art);
         this.buildLayout(map.platforms);
+    }
+
+    /**
+     * Parallax layers + lighting for an art map, or back to the kit backdrop (art null).
+     * Each layer is a view-sized TileSprite fixed to the camera (scrollFactor 0) whose
+     * tile offset follows the camera by the layer's scrollFactor (update()), bottom-
+     * aligned so the skyline's base sits at the floor. Never touches the world's time.
+     */
+    buildArt(art) {
+        const s = this.scene;
+        this.clearArt();
+        this.tileKey = art ? art.tiles.key : 'platform';
+        for (const layer of this.backdrop) layer.setVisible(!art);
+        for (const g of this.groundSkins) if (g.setTexture && s.textures.exists(this.tileKey)) g.setTexture(this.tileKey);
+        if (!art) return;
+        const W = CONFIG.ARENA_WIDTH;
+        const H = CONFIG.WORLD_HEIGHT;
+        art.layers.forEach((l, i) => {
+            if (!s.textures.exists(l.key)) return;
+            const src = s.textures.get(l.key).getSourceImage();
+            const img = s.add.tileSprite(0, 0, W, H, l.key)
+                .setOrigin(0, 0).setScrollFactor(0).setTileScale(l.scale).setDepth(-10 + i * 0.1)
+                // Dimmed like the kit backdrop (bg-far at 0.45) so heroes and shots read on top.
+                .setAlpha(l.alpha ?? LAYER_ALPHA[Math.min(i, LAYER_ALPHA.length - 1)]);
+            img.tilePositionY = Math.max(0, (src.height * l.scale - H) / l.scale);
+            this.artLayers.push({ img, scrollFactor: l.scrollFactor, scale: l.scale });
+        });
+        const L = art.lighting;
+        if (L) {
+            const rect = s.add.rectangle(0, 0, W, H, L.color, L.alpha).setOrigin(0, 0).setScrollFactor(0).setDepth(-9);
+            let scan = null;
+            if (L.scanlines !== undefined) {
+                if (!s.textures.exists('nk-scanline')) {
+                    const g = s.make.graphics({ x: 0, y: 0 }, false);
+                    g.fillStyle(L.scanlines, 1).fillRect(0, 0, 4, 1);
+                    g.generateTexture('nk-scanline', 4, 4);
+                    g.destroy();
+                }
+                scan = s.add.tileSprite(0, 0, W, H, 'nk-scanline').setOrigin(0, 0).setScrollFactor(0).setDepth(20).setAlpha(0.06);
+            }
+            this.lighting = { rect, base: L.alpha, flicker: L.flicker, scan };
+        }
+        this.updateArt(0);
+    }
+
+    clearArt() {
+        for (const l of this.artLayers) if (l.img.active) l.img.destroy();
+        this.artLayers = [];
+        if (this.lighting) {
+            this.lighting.rect.destroy();
+            if (this.lighting.scan) this.lighting.scan.destroy();
+        }
+        this.lighting = null;
+    }
+
+    /** Parallax offsets from the camera, and the lighting's flicker (on world time). */
+    updateArt(dt) {
+        if (!this.artLayers.length && !this.lighting) return;
+        const cam = this.scene.cameras.main;
+        for (const l of this.artLayers) l.img.tilePositionX = (cam.scrollX * l.scrollFactor) / l.scale;
+        const L = this.lighting;
+        if (!L) return;
+        this.lightTime += dt;
+        const t = this.lightTime;
+        let a = L.base;
+        if (L.flicker === 'neon') a = L.base * (Math.floor(t / 97) % 23 === 0 ? 0.4 : 1);
+        else if (L.flicker === 'pulse') a = L.base * (0.75 + 0.25 * Math.sin(t / 420));
+        else if (L.flicker === 'hazmat') a = L.base * (Math.floor(t / 600) % 2 ? 1 : 0.8);
+        L.rect.setAlpha(a);
+        if (L.scan) L.scan.tilePositionY = -t / 40;
     }
 
     static themeForWave(waveIndex) {
@@ -74,13 +155,15 @@ export class Arena {
 
     // skinPlatform hides the rect and tiles it; without the texture the rect stays.
     skin(rect) {
-        if (!this.scene.textures.exists('platform')) return rect;
-        return skinPlatform(this.scene, rect);
+        const key = this.scene.textures.exists(this.tileKey) ? this.tileKey : 'platform';
+        if (!this.scene.textures.exists(key)) return rect;
+        return skinPlatform(this.scene, rect, key);
     }
 
     /** Swaps in the layout and tints for a theme. Returns true when it changed. */
     applyTheme(index) {
         if (this.mapTheme || index === this.themeIndex) return false;
+        if (this.tileKey !== 'platform') this.buildArt(null);
         this.themeIndex = index;
         this.buildLayout(CONFIG.PLATFORM_LAYOUTS[index] || CONFIG.PLATFORM_LAYOUTS[0]);
         return true;
@@ -124,6 +207,7 @@ export class Arena {
     update(delta) {
         const world = this.scene.physics.world;
         const dt = world.isPaused ? 0 : delta / world.timeScale;
+        this.updateArt(dt);
         this.moveTime += dt;
         for (const p of this.platforms) {
             if (!p.move) continue;
@@ -215,5 +299,6 @@ export class Arena {
 
     destroy() {
         this.clearPlatforms();
+        this.clearArt();
     }
 }

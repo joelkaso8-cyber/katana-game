@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { CONFIG } from '../config.js';
 import { audio } from '../audio.js';
-import { preloadSprites, addBackdrop } from '../sprites.js';
+import { preloadSprites, createAnimations, addBackdrop } from '../sprites.js';
 import {
     UPGRADES, getShards, loadUpgrades, effectiveStats, buyUpgrade, isAutomatedBrowser,
     loadWeapons, getEquippedWeapon, equipWeapon, unlockWeapon,
@@ -14,6 +14,7 @@ import { touchControlsEnabled, touchDeviceDetected, requestLandscapeFullscreen }
 import { pads } from '../gamepad.js';
 import { firstKeyEvent } from '../keyonce.js';
 import { CHARACTERS, CHARACTER_ORDER, characterStatLines, unlockText } from '../characters.js';
+import { CHARACTERS as CHARACTER_DATA } from '../data/characters.js';
 import { getCharacterState, acquireCharacter, selectCharacter, syncCharacterUnlocks, characterEarned } from '../save.js';
 
 const MONO = { fontFamily: CONFIG.UI_FONT };
@@ -76,12 +77,16 @@ const GUIDE_LOOP = [
 const MODAL_KEYS = { armory: 'A', heat: 'H', records: 'T', coop: 'C', characters: 'K' };
 
 // Characters panel (Phase S)
+// Four cards per row; with more than four heroes the cards get shorter and a second
+// row opens (8 heroes: 2 x 4).
+const CHAR_PER_ROW = 4;
+const CHAR_ROWS = Math.ceil(CHARACTER_ORDER.length / CHAR_PER_ROW);
 const CHAR_W = 1040;
-const CHAR_H = 470;
-const CHAR_TOP = (CONFIG.ARENA_HEIGHT - CHAR_H) / 2;
 const CHAR_CARD_W = 232;
-const CHAR_CARD_H = 330;
+const CHAR_CARD_H = CHAR_ROWS > 1 ? 262 : 330;
 const CHAR_GAP = 16;
+const CHAR_H = CHAR_ROWS > 1 ? 62 + CHAR_ROWS * CHAR_CARD_H + (CHAR_ROWS - 1) * 12 + 62 : 470;
+const CHAR_TOP = (CONFIG.ARENA_HEIGHT - CHAR_H) / 2;
 const CHAR_ACCENT = 0x9fffe0;
 
 // Co-op lobby (Phase O)
@@ -172,6 +177,7 @@ export class MenuScene extends Phaser.Scene {
     }
 
     create() {
+        createAnimations(this); // the Characters panel previews play the heroes' idle loops
         this.starting = false;
         this.armory = null;
         this.heatPanel = null;
@@ -423,6 +429,7 @@ export class MenuScene extends Phaser.Scene {
         if (!coop || !Number.isInteger(coop.p2Pad)) return;
         if (!this.openCoop()) return;
         this.coopP2 = coop.p2Pad;
+        this.coopP2Hero = coop.p2Character || null;
         this.refreshCoop(); // drops Player 2 again if that controller was unplugged
     }
 
@@ -549,8 +556,9 @@ export class MenuScene extends Phaser.Scene {
             return;
         }
         if (this.charPanel) {
-            const idx = { [K.ONE]: 0, [K.TWO]: 1, [K.THREE]: 2, [K.FOUR]: 3,
-                [K.NUMPAD_ONE]: 0, [K.NUMPAD_TWO]: 1, [K.NUMPAD_THREE]: 2, [K.NUMPAD_FOUR]: 3 }[event.keyCode];
+            const idx = { [K.ONE]: 0, [K.TWO]: 1, [K.THREE]: 2, [K.FOUR]: 3, [K.FIVE]: 4, [K.SIX]: 5, [K.SEVEN]: 6, [K.EIGHT]: 7,
+                [K.NUMPAD_ONE]: 0, [K.NUMPAD_TWO]: 1, [K.NUMPAD_THREE]: 2, [K.NUMPAD_FOUR]: 3,
+                [K.NUMPAD_FIVE]: 4, [K.NUMPAD_SIX]: 5, [K.NUMPAD_SEVEN]: 6, [K.NUMPAD_EIGHT]: 7 }[event.keyCode];
             if (idx !== undefined) this.pickCharacter(idx);
             else if (event.keyCode === K.M) audio.toggleMute();
             return;
@@ -610,8 +618,11 @@ export class MenuScene extends Phaser.Scene {
             }
             if (pads.pressed(this.coopP2, 'b')) {
                 this.coopP2 = null;
+                this.coopP2Hero = null;
                 return;
             }
+            const step = pads.pressed(this.coopP2, 'right') ? 1 : pads.pressed(this.coopP2, 'left') ? -1 : 0;
+            if (step) this.cycleCoopHero(step);
             if (pads.anyPressed('start') >= 0 || joinPad >= 0) this.startCoop();
             return;
         }
@@ -1352,29 +1363,36 @@ export class MenuScene extends Phaser.Scene {
         const left = CX - CHAR_W / 2;
         const parts = [
             this.add.text(CX, CHAR_TOP + 30, 'CHARACTERS', { ...MONO, fontSize: '30px', fontStyle: 'bold', color: hex(CHAR_ACCENT) }).setOrigin(0.5),
-            this.add.text(CX, CHAR_TOP + CHAR_H - 22, '1-4 or click to pick, unlock or buy  ·  ESC, B or click outside to close', {
+            this.add.text(CX, CHAR_TOP + CHAR_H - 22, `1-${CHARACTER_ORDER.length} or click to pick, unlock or buy  ·  ESC, B or click outside to close`, {
                 ...MONO, fontSize: '13px', color: '#7a8496',
             }).setOrigin(0.5),
         ];
         const shards = this.add.text(left + CHAR_W - 24, CHAR_TOP + 30, '', { ...MONO, fontSize: '16px', fontStyle: 'bold', color: '#ffdd66' }).setOrigin(1, 0.5);
         const msg = this.add.text(CX, CHAR_TOP + CHAR_H - 48, '', { ...MONO, fontSize: '15px', fontStyle: 'bold', color: '#ff6677' }).setOrigin(0.5);
         parts.push(shards, msg);
-        const totalW = CHARACTER_ORDER.length * CHAR_CARD_W + (CHARACTER_ORDER.length - 1) * CHAR_GAP;
-        const top = CHAR_TOP + 62;
+        const perRow = Math.min(CHAR_PER_ROW, CHARACTER_ORDER.length);
+        const totalW = perRow * CHAR_CARD_W + (perRow - 1) * CHAR_GAP;
+        const compact = CHAR_ROWS > 1;
         const cards = CHARACTER_ORDER.map((id, i) => {
             const ch = CHARACTERS[id];
-            const x = CX - totalW / 2 + i * (CHAR_CARD_W + CHAR_GAP);
+            const x = CX - totalW / 2 + (i % perRow) * (CHAR_CARD_W + CHAR_GAP);
+            const top = CHAR_TOP + 62 + Math.floor(i / perRow) * (CHAR_CARD_H + 12);
             const bg = this.add.rectangle(x, top, CHAR_CARD_W, CHAR_CARD_H, 0x11151d).setOrigin(0).setStrokeStyle(2, 0x2a3242)
                 .setInteractive({ useHandCursor: true });
             const stripe = this.add.rectangle(x, top, CHAR_CARD_W, 4, ch.color).setOrigin(0);
-            const name = this.add.text(x + 14, top + 16, `[${i + 1}] ${ch.name}`, { ...MONO, fontSize: '19px', fontStyle: 'bold', color: hex(ch.color) });
-            const blurb = this.add.text(x + 14, top + 48, ch.blurb, {
-                ...MONO, fontSize: '12px', color: '#aab0bf', wordWrap: { width: CHAR_CARD_W - 28, useAdvancedWrap: true },
+            const name = this.add.text(x + 14, top + (compact ? 12 : 16), `[${i + 1}] ${ch.name}`, { ...MONO, fontSize: compact ? '17px' : '19px', fontStyle: 'bold', color: hex(ch.color) });
+            const blurb = this.add.text(x + 14, top + (compact ? 38 : 48), ch.blurb, {
+                ...MONO, fontSize: compact ? '11px' : '12px', color: '#aab0bf', wordWrap: { width: CHAR_CARD_W - 28, useAdvancedWrap: true },
             });
-            const stats = this.add.text(x + 14, top + 96, characterStatLines(id).join('\n'), { ...MONO, fontSize: '12px', color: '#c8d0de', lineSpacing: 3 });
-            const passive = this.add.text(x + 14, top + 186, ch.passiveText, {
-                ...MONO, fontSize: '11px', color: '#9fffe0', wordWrap: { width: CHAR_CARD_W - 28, useAdvancedWrap: true }, lineSpacing: 2,
+            const stats = this.add.text(x + 14, top + (compact ? 74 : 96), characterStatLines(id).join('\n'), { ...MONO, fontSize: compact ? '10px' : '12px', color: '#c8d0de', lineSpacing: compact ? 1 : 3 });
+            const passive = this.add.text(x + 14, top + (compact ? 164 : 186), ch.passiveText, {
+                ...MONO, fontSize: compact ? '10px' : '11px', color: '#9fffe0', wordWrap: { width: CHAR_CARD_W - 28, useAdvancedWrap: true }, lineSpacing: compact ? 1 : 2,
             });
+            // Own-sheet heroes show their idle animation in the card's corner (the preview).
+            const art = CHARACTER_DATA[id].art;
+            const preview = art && this.anims.exists(`${art.anim}-idle`)
+                ? this.add.sprite(x + CHAR_CARD_W - 30, top + (compact ? 64 : 78), art.sheet).setOrigin(0.5, 1).setScale(2).play(`${art.anim}-idle`)
+                : null;
             const how = this.add.text(x + CHAR_CARD_W / 2, top + CHAR_CARD_H - 52, '', { ...MONO, fontSize: '11px', color: '#7a8496', align: 'center' }).setOrigin(0.5);
             const state = this.add.text(x + CHAR_CARD_W / 2, top + CHAR_CARD_H - 24, '', { ...MONO, fontSize: '15px', fontStyle: 'bold' }).setOrigin(0.5);
             bg.on('pointerdown', (p, _x, _y, event) => {
@@ -1382,7 +1400,8 @@ export class MenuScene extends Phaser.Scene {
                 if (!p.rightButtonDown()) this.pickCharacter(i);
             });
             parts.push(bg, stripe, name, blurb, stats, passive, how, state);
-            return { id, bg, how, state };
+            if (preview) parts.push(preview);
+            return { id, bg, how, state, preview };
         });
         c.add(parts);
         this.charPanel = { container: c, cards, shards, msg };
@@ -1452,6 +1471,7 @@ export class MenuScene extends Phaser.Scene {
 
     buildCoop() {
         this.coopP2 = null;
+        this.coopP2Hero = null; // null: Player 2 runs Player 1's hero
         const accent = hex(COOP_ACCENT);
         const c = this.buildPanel(COOP_W, COOP_H, COOP_ACCENT, () => this.closeCoop());
         const parts = [
@@ -1503,7 +1523,8 @@ export class MenuScene extends Phaser.Scene {
         const joined = this.coopP2 !== null;
         if (joined) {
             cp.p2.line.setText(`${pads.label(this.coopP2)}  ✓`).setColor('#66ffaa');
-            cp.p2.sub.setText('B on it to leave');
+            const hero = this.coopP2Hero ? CHARACTERS[this.coopP2Hero].name : `${CHARACTERS[getCharacterState().selected].name} (same as P1)`;
+            cp.p2.sub.setText(`HERO  ◀ ${hero} ▶   ·   B on it to leave`);
         } else if (pads.count() === 0) {
             cp.p2.line.setText('No controller found. Plug one in and press any button.').setColor('#ff6677');
             cp.p2.sub.setText('');
@@ -1516,10 +1537,20 @@ export class MenuScene extends Phaser.Scene {
         cp.startBtn.setStrokeStyle(2, joined ? COOP_ACCENT : 0x2a3242);
     }
 
+    /** Player 2's hero in the lobby: steps through the owned heroes (and back to "same as P1"). */
+    cycleCoopHero(step) {
+        const owned = CHARACTER_ORDER.filter((id) => getCharacterState().unlocked.includes(id));
+        const list = [null, ...owned];
+        const i = list.indexOf(this.coopP2Hero);
+        this.coopP2Hero = list[(i + step + list.length) % list.length];
+        audio.playSpawn();
+        this.refreshCoop();
+    }
+
     /** Starts the co-op run once Player 2 has joined. */
     startCoop() {
         if (this.coopP2 === null || this.starting) return false;
-        this.registry.set('coop', { p2Pad: this.coopP2 });
+        this.registry.set('coop', this.coopP2Hero ? { p2Pad: this.coopP2, p2Character: this.coopP2Hero } : { p2Pad: this.coopP2 });
         this.startMission(true);
         return true;
     }

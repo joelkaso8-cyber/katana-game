@@ -10,6 +10,7 @@
 //                  'ready'    { slot }            a charge came back
 //                  'expire'   { slot, data }      an effect started by use() ran out
 import { ABILITIES } from '../data/abilities.js';
+import { CONFIG } from '../config.js';
 
 export class AbilitySystem {
     constructor() {
@@ -372,7 +373,284 @@ export const EFFECTS = {
             state.halo.destroy();
         },
     },
+
+    // ---- Signature abilities of the four art heroes (any hero may equip them) ----
+
+    // VOID STEP (Phantom): a short blink-dash forward with i-frames that cuts every
+    // enemy whose box its path crosses. The violet streak left behind fades on a tween
+    // that end() kills before destroying it.
+    blinkDash: {
+        start(ctx) {
+            const { scene, player, params, state } = ctx;
+            const ps = player.sprite;
+            const f = player.facing < 0 ? -1 : 1;
+            const from = { x: ps.x, y: ps.y };
+            const x = Math.max(scene.worldMargin, Math.min(scene.worldWidth - scene.worldMargin, from.x + f * params.distance));
+            const x0 = Math.min(from.x, x);
+            const x1 = Math.max(from.x, x);
+            ps.body.reset(x, from.y);
+            player.invincibleUntil = performance.now() + params.iframesMs;
+            player.voidStepAt = scene.runTime;       // NIGHTFALL reads these
+            player.voidStepRefunded = false;
+            scene.vfx.dustPuff(from.x, from.y);
+            scene.vfx.dustPuff(x, from.y);
+            state.trail = scene.add.rectangle((x0 + x1) / 2, from.y, Math.max(2, x1 - x0), 6, player.abilityColor, 0.75).setDepth(13);
+            scene.tweens.add({ targets: state.trail, alpha: 0, scaleY: 0.2, duration: 220 });
+            state.hits = 0;
+            const top = from.y - params.pathHeight / 2;
+            const bottom = from.y + params.pathHeight / 2;
+            for (const e of scene.enemies.slice()) {
+                if (e.dead || !e.sprite.active) continue;
+                const ex = e.sprite.x;
+                const ey = e.sprite.y;
+                if (ex + e.width / 2 < x0 || ex - e.width / 2 > x1 || ey + e.height / 2 < top || ey - e.height / 2 > bottom) continue;
+                e.invincibleUntil = 0;
+                const res = scene.hitEnemy(player, e, scene.bladeDamage() * params.damage, { source: 'ability', fromX: from.x, dir: f });
+                if (res) state.hits++;
+            }
+            return 220;
+        },
+        end(ctx) {
+            const t = ctx.state.trail;
+            if (!t) return;
+            ctx.scene.tweens.killTweensOf(t);
+            if (t.active) t.destroy();
+        },
+    },
+
+    // THUNDER STRIKE (Volt): a short charge on the hero, then a bolt from the sky onto
+    // the nearest enemy ahead that chains on to the nearest unstruck ones, stunning
+    // each (bosses are never stunned, as with EMP Shockwave).
+    lightning: {
+        start(ctx) {
+            const { scene, player, params, state } = ctx;
+            state.elapsed = 0;
+            state.struck = false;
+            state.targets = [];
+            state.charge = scene.add.circle(player.sprite.x, player.sprite.y, 22).setDepth(14)
+                .setStrokeStyle(3, player.abilityColor, 0.9);
+            state.bolt = scene.add.graphics().setDepth(15);
+            return params.chargeMs + 260;
+        },
+        update(ctx, deltaMs) {
+            const { scene, player, params, state } = ctx;
+            state.elapsed += deltaMs;
+            if (!state.struck) {
+                const k = Math.min(1, state.elapsed / params.chargeMs);
+                state.charge.setPosition(player.sprite.x, player.sprite.y).setRadius(22 - 12 * k)
+                    .setStrokeStyle(3, k > 0.5 ? 0xffd166 : player.abilityColor, 0.9);
+                if (state.elapsed >= params.chargeMs) lightningStrike(ctx);
+            } else {
+                state.bolt.setAlpha(Math.max(0, 1 - (state.elapsed - params.chargeMs) / 260));
+            }
+        },
+        end(ctx) {
+            const { state } = ctx;
+            if (state.charge && state.charge.active) state.charge.destroy();
+            if (state.bolt && state.bolt.active) state.bolt.destroy();
+        },
+    },
+
+    // CLUSTER CHARGE (Raze): count charges thrown in a fan; they fall, stick to the
+    // first enemy or surface they touch, and blow when the ability is pressed again
+    // (recast, once one is armed) or when the effect runs out. Each charge pulses on a
+    // tween; detonation kills that tween before the charge is destroyed.
+    clusterCharge: {
+        start(ctx) {
+            const { scene, player, params, state } = ctx;
+            const f = player.facing < 0 ? -1 : 1;
+            state.charges = [];
+            state.age = 0;
+            state.detonated = false;
+            for (let i = 0; i < params.count; i++) {
+                const a = -0.55 + (i - (params.count - 1) / 2) * params.spread; // up and forward, fanned
+                const g = scene.add.circle(player.sprite.x, player.sprite.y - 10, 5, player.abilityColor, 1).setDepth(14)
+                    .setStrokeStyle(2, 0xffb347, 1);
+                scene.tweens.add({ targets: g, scale: 1.5, duration: 160, yoyo: true, repeat: -1 });
+                state.charges.push({
+                    x: g.x, y: g.y, vx: f * Math.cos(a) * params.throwSpeed, vy: Math.sin(a) * params.throwSpeed,
+                    stuck: null, g,
+                });
+            }
+            return params.durationMs;
+        },
+        update(ctx, deltaMs) {
+            const { scene, state } = ctx;
+            const world = scene.physics.world;
+            const dt = world.isPaused ? 0 : deltaMs / world.timeScale / 1000; // world time: slow-mo slows the throw
+            state.age += dt * 1000;
+            for (const c of state.charges) {
+                if (c.stuck && c.stuck.enemy) {
+                    const e = c.stuck.enemy;
+                    if (e.dead || !e.sprite.active) c.stuck = { ground: true };
+                    else { c.x = e.sprite.x + c.stuck.dx; c.y = e.sprite.y + c.stuck.dy; }
+                } else if (!c.stuck) {
+                    c.vy += 1100 * dt;
+                    c.x = Math.max(scene.worldMargin, Math.min(scene.worldWidth - scene.worldMargin, c.x + c.vx * dt));
+                    c.y += c.vy * dt;
+                    for (const e of scene.enemies) {
+                        if (e.dead || !e.sprite.active) continue;
+                        if (Math.abs(e.sprite.x - c.x) <= e.width / 2 + 4 && Math.abs(e.sprite.y - c.y) <= e.height / 2 + 4) {
+                            c.stuck = { enemy: e, dx: c.x - e.sprite.x, dy: c.y - e.sprite.y };
+                            break;
+                        }
+                    }
+                    const top = scene.arena.surfaceTopAt(c.x, c.y - 12);
+                    if (!c.stuck && c.vy > 0 && c.y >= top - 4) {
+                        c.y = top - 4;
+                        c.stuck = { ground: true };
+                    }
+                }
+                c.g.setPosition(c.x, c.y);
+            }
+        },
+        // Second press: blow every charge, once the first is armed. Returns true when it fired.
+        recast(ctx) {
+            if (ctx.state.age < ctx.params.armMs) return false;
+            ctx.finish();
+            return true;
+        },
+        end(ctx) {
+            const { scene, player, params, state } = ctx;
+            for (const c of state.charges) {
+                // Tween first, then the object: nothing keeps pointing at a destroyed charge.
+                scene.tweens.killTweensOf(c.g);
+                if (!ctx.teardown) {
+                    scene.vfx.landShock(c.x, c.y, params.radius, player.abilityColor);
+                    for (const e of scene.enemies.slice()) {
+                        if (e.dead || Math.hypot(e.sprite.x - c.x, e.sprite.y - c.y) > params.radius + e.width / 2) continue;
+                        const dir = Math.sign(e.sprite.x - c.x) || 1;
+                        e.invincibleUntil = 0;
+                        const res = scene.hitEnemy(player, e, scene.playerDamage() * params.damage, { source: 'ability', fromX: c.x, dir });
+                        if (res && !e.dead && !e.hovers && e.sprite.body) e.sprite.body.setVelocityX(dir * params.knockback);
+                    }
+                }
+                if (c.g.active) c.g.destroy();
+            }
+            state.charges = [];
+            state.detonated = true;
+        },
+    },
+
+    // PHASE SHOT (Wraith): a spectral bolt that ignores walls and ledges and passes
+    // through every enemy (each takes one hit). Enemy shots it touches are parried
+    // back exactly as a slash parries them (onParry fires).
+    phaseShot: {
+        start(ctx) {
+            const { scene, player, params, state } = ctx;
+            const f = player.facing < 0 ? -1 : 1;
+            state.bolt = { x: player.sprite.x + f * 22, y: player.sprite.y - 4, dir: f, travelled: 0, hits: new Set(), reflected: 0 };
+            state.glow = scene.add.ellipse(state.bolt.x, state.bolt.y, params.size * 1.8, params.size * 0.7, player.abilityColor, 0.8).setDepth(14);
+            state.core = scene.add.ellipse(state.bolt.x, state.bolt.y, params.size * 0.9, params.size * 0.3, 0xffffff, 0.95).setDepth(14);
+            return Math.ceil((params.range / params.speed) * 1000) + 100;
+        },
+        update(ctx, deltaMs) {
+            const { scene, player, params, state } = ctx;
+            const b = state.bolt;
+            if (b.travelled >= params.range) return;
+            const world = scene.physics.world;
+            const dt = world.isPaused ? 0 : deltaMs / world.timeScale / 1000;
+            const step = params.speed * dt;
+            b.x += b.dir * step;
+            b.travelled += step;
+            state.glow.setPosition(b.x, b.y);
+            state.core.setPosition(b.x, b.y);
+            if (b.travelled >= params.range || b.x < -40 || b.x > scene.worldWidth + 40) {
+                b.travelled = params.range;
+                state.glow.setVisible(false);
+                state.core.setVisible(false);
+                return;
+            }
+            const half = params.size / 2;
+            for (const e of scene.enemies.slice()) {
+                if (e.dead || b.hits.has(e) || !e.sprite.active) continue;
+                if (Math.abs(e.sprite.x - b.x) > e.width / 2 + half || Math.abs(e.sprite.y - b.y) > e.height / 2 + half) continue;
+                b.hits.add(e);
+                e.invincibleUntil = 0;
+                scene.hitEnemy(player, e, scene.playerDamage() * params.damage, { source: 'ability', fromX: b.x - b.dir * 10, dir: b.dir });
+            }
+            if (!params.reflectsShots) return;
+            for (const sh of scene.bullets) {
+                if (!sh.sprite.active || sh.deflected) continue;
+                if (Math.abs(sh.sprite.x - b.x) > half + sh.size || Math.abs(sh.sprite.y - b.y) > half + sh.size) continue;
+                if (!sh.deflect(sh.sprite.x, b.dir, scene.findNearestEnemyX(player))) continue;
+                sh.deflectedBy = player;
+                b.reflected++;
+                scene.vfx.parryImpact(sh.sprite.x, sh.sprite.y, b.dir);
+                scene.onProjectileParried(player);
+                scene.onParry();
+                scene.reportParry(player, { kind: 'bullet', bullet: sh, amount: sh.damage });
+            }
+        },
+        end(ctx) {
+            const { state } = ctx;
+            if (state.glow && state.glow.active) state.glow.destroy();
+            if (state.core && state.core.active) state.core.destroy();
+        },
+    },
 };
+
+/** THUNDER STRIKE's bolt: target, chain, damage, stun and the drawn path. */
+function lightningStrike(ctx) {
+    const { scene, player, params, state } = ctx;
+    state.struck = true;
+    state.charge.setVisible(false);
+    const f = player.facing < 0 ? -1 : 1;
+    const ps = player.sprite;
+    let target = null;
+    let best = Infinity;
+    for (const e of scene.enemies) {
+        if (e.dead || !e.sprite.active) continue;
+        const dx = (e.sprite.x - ps.x) * f;
+        if (dx < -40 || dx > params.searchRange) continue;
+        const d = dist(e.sprite, ps);
+        if (d < best) { best = d; target = e; }
+    }
+    const g = state.bolt;
+    const path = [];
+    if (!target) {
+        const x = ps.x + f * 200;
+        path.push({ x, y: ps.y - 420 }, { x, y: CONFIG.GROUND_TOP });
+        scene.vfx.landShock(x, CONFIG.GROUND_TOP, 60, player.abilityColor);
+    } else {
+        let cur = target;
+        path.push({ x: cur.sprite.x, y: cur.sprite.y - 420 });
+        const struck = new Set();
+        while (cur && struck.size <= params.chains) {
+            struck.add(cur);
+            path.push({ x: cur.sprite.x, y: cur.sprite.y });
+            cur.invincibleUntil = 0;
+            const res = scene.hitEnemy(player, cur, scene.playerDamage() * params.damage, { source: 'ability', fromX: path[path.length - 2].x, dir: f });
+            if (!cur.dead && cur.type !== 'boss') cur.stunnedUntil = scene.runTime + params.stunMs;
+            state.targets.push({ enemy: cur, res });
+            let next = null;
+            let nd = params.chainRange;
+            for (const e of scene.enemies) {
+                if (e.dead || struck.has(e) || !e.sprite.active) continue;
+                const d = dist(e.sprite, path[path.length - 1]);
+                if (d <= nd) { nd = d; next = e; }
+            }
+            cur = next;
+        }
+    }
+    // A jagged bolt: cyan core, gold edge.
+    for (const [w, color, a] of [[6, 0xffd166, 0.7], [3, player.abilityColor, 1]]) {
+        g.lineStyle(w, color, a);
+        g.beginPath();
+        g.moveTo(path[0].x, path[0].y);
+        for (let i = 1; i < path.length; i++) {
+            const p0 = path[i - 1];
+            const p1 = path[i];
+            for (let k = 1; k <= 4; k++) {
+                const t = k / 4;
+                const jitter = k < 4 ? ((i * 7 + k * 13) % 9) - 4 : 0;
+                g.lineTo(p0.x + (p1.x - p0.x) * t + jitter * 3, p0.y + (p1.y - p0.y) * t);
+            }
+        }
+        g.strokePath();
+    }
+    scene.cameras.main.shake(120, 0.004);
+}
 
 /**
  * Binds one player's 'ability' slot to its effect. GameScene creates it after the
@@ -400,9 +678,21 @@ export class AbilityController {
         sys.on('expire', this.onExpire);
     }
 
+    /** Data Spire's EMP pulse jams every hero's ability while it lasts. */
+    jammed() {
+        const bh = this.scene.biomeHazards;
+        return !!(bh && bh.abilitiesJammed && bh.abilitiesJammed());
+    }
+
     tryActivate() {
         const sys = this.player.abilities;
-        if (this.active || !sys.canUse('ability')) return false;
+        if (this.jammed()) {
+            this.player.abilityJammedAt = this.scene.runTime; // the HUD flashes JAMMED
+            return false;
+        }
+        // A running effect with a second stage (Cluster Charge's detonation) takes the press.
+        if (this.active) return !!(this.effect.recast && this.effect.recast(this.active));
+        if (!sys.canUse('ability')) return false;
         const ctx = { scene: this.scene, player: this.player, params: this.def.params, state: {}, finish: () => this.finish() };
         // Spend the charge first so 'activate' (and onAbilityActivate) precede the effect's hits.
         if (!sys.use('ability')) return false;
@@ -428,6 +718,8 @@ export class AbilityController {
     }
 
     destroy() {
+        // Scene teardown: effects clean up their objects but deal no more damage.
+        if (this.active) this.active.teardown = true;
         this.finish();
         this.player.abilities.off('expire', this.onExpire);
     }

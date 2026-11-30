@@ -67,6 +67,58 @@ export const BIOME_WAVES = {
             WARDEN_WAVE,
         ],
     },
+    SKYRAIL_ROOFTOP: {
+        waves: [
+            { enemies: { rusher: 2, gunner: 1 }, elite: 0 },
+            { enemies: { rusher: 2, gunner: 1, drone: 1 }, elite: 0 },
+            WARDEN_WAVE,
+            { enemies: { rusher: 3, gunner: 2, drone: 1 }, elite: 0.1 },
+            { enemies: { rusher: 2, gunner: 2, stalker: 1 }, elite: 0.12 },
+            WARDEN_WAVE,
+            { enemies: { rusher: 3, gunner: 2, drone: 2, sniper: 1 }, elite: 0.16 },
+            { enemies: { rusher: 3, gunner: 2, stalker: 1, swarm: 1 }, elite: 0.2 },
+            WARDEN_WAVE,
+        ],
+    },
+    REACTOR_CORE: {
+        waves: [
+            { enemies: { rusher: 3, gunner: 1 }, elite: 0 },
+            { enemies: { rusher: 2, gunner: 2, turret: 1 }, elite: 0 },
+            WARDEN_WAVE,
+            { enemies: { rusher: 3, gunner: 2, brute: 1 }, elite: 0.1 },
+            { enemies: { rusher: 3, gunner: 1, turret: 1, aegis: 1 }, elite: 0.12 },
+            WARDEN_WAVE,
+            { enemies: { rusher: 4, gunner: 2, brute: 1, turret: 1 }, elite: 0.16 },
+            { enemies: { rusher: 3, gunner: 2, aegis: 1, brute: 1 }, elite: 0.2 },
+            WARDEN_WAVE,
+        ],
+    },
+    DATA_SPIRE: {
+        waves: [
+            { enemies: { rusher: 2, drone: 1 }, elite: 0 },
+            { enemies: { rusher: 2, gunner: 1, drone: 1 }, elite: 0.05 },
+            WARDEN_WAVE,
+            { enemies: { rusher: 2, gunner: 2, sniper: 1 }, elite: 0.1 },
+            { enemies: { rusher: 3, drone: 2, swarm: 1 }, elite: 0.12 },
+            WARDEN_WAVE,
+            { enemies: { rusher: 3, gunner: 2, sniper: 1, stalker: 1 }, elite: 0.16 },
+            { enemies: { rusher: 3, drone: 2, sniper: 1, swarm: 1 }, elite: 0.2 },
+            WARDEN_WAVE,
+        ],
+    },
+    JUNKYARD_SLUMS: {
+        waves: [
+            { enemies: { rusher: 3, gunner: 1 }, elite: 0 },
+            { enemies: { rusher: 2, gunner: 2 }, elite: 0 },
+            WARDEN_WAVE,
+            { enemies: { rusher: 3, gunner: 2, swarm: 1 }, elite: 0.1 },
+            { enemies: { rusher: 3, gunner: 2, brute: 1 }, elite: 0.12 },
+            WARDEN_WAVE,
+            { enemies: { rusher: 4, gunner: 2, swarm: 1, stalker: 1 }, elite: 0.16 },
+            { enemies: { rusher: 3, gunner: 3, brute: 1, sniper: 1 }, elite: 0.2 },
+            WARDEN_WAVE,
+        ],
+    },
 };
 
 // Endless Rotation: biome k of the rotation holds waves [k*wavesPerBiome, (k+1)*wavesPerBiome);

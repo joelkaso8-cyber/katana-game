@@ -11,7 +11,7 @@
 import Phaser from 'phaser';
 import { CONFIG } from '../config.js';
 import { audio } from '../audio.js';
-import { addBackdrop } from '../sprites.js';
+import { addBackdrop, preloadSprites, createAnimations } from '../sprites.js';
 import { pads } from '../gamepad.js';
 import { firstKeyEvent } from '../keyonce.js';
 import { CHARACTERS as CHARACTER_DATA } from '../data/characters.js';
@@ -131,7 +131,13 @@ export class LoadoutScene extends Phaser.Scene {
         super({ key: 'Loadout' });
     }
 
+    preload() {
+        // Same keys as the menu and the Game (already-loaded ones are skipped).
+        preloadSprites(this);
+    }
+
     create() {
+        createAnimations(this);
         this.options = loadoutOptions();
         this.avail = availability();
         this.selection = getLoadout();
@@ -148,6 +154,7 @@ export class LoadoutScene extends Phaser.Scene {
         this.add.text(CX, 50, 'LOADOUT', { ...MONO, fontSize: '36px', fontStyle: 'bold', color: hex(ACCENT) }).setOrigin(0.5);
 
         this.columns = LOADOUT_SLOTS.map((slot, i) => this.buildColumn(slot, i));
+        this.buildPreviews();
         this.message = this.add.text(CX, COL_TOP + COL_H + 22, '', { ...MONO, fontSize: '15px', fontStyle: 'bold', color: '#ff6677' }).setOrigin(0.5);
         this.randomBtn = this.button(CX - 170, 640, 230, 'RANDOMIZE  [R]', 0xffdd66, () => this.randomize());
         this.deployBtn = this.button(CX + 170, 640, 230, 'DEPLOY  [ENTER]', 0x66ffaa, () => this.deploy());
@@ -208,6 +215,59 @@ export class LoadoutScene extends Phaser.Scene {
         return { slot, bg, title, name, subtitle, lock, prev, next, bars, lines, index };
     }
 
+    /**
+     * Visual previews: a hero with its own sheet plays its idle loop in the character
+     * column; an arena with art shows its layers as a small live parallax strip in the
+     * biome column. Entries without art show none (text and bars as before).
+     */
+    buildPreviews() {
+        const ch = this.columns.find((c) => c.slot === 'character');
+        const bi = this.columns.find((c) => c.slot === 'biome');
+        this.heroPreview = ch
+            ? this.add.sprite(colX(this.columns.indexOf(ch)) + COL_W / 2 - 40, COL_TOP + 140, 'player').setOrigin(0.5, 1).setScale(2).setVisible(false)
+            : null;
+        this.arenaPreview = { col: bi, layers: [], mapId: null, frame: null, t: 0 };
+    }
+
+    refreshPreviews() {
+        const hp = this.heroPreview;
+        if (hp) {
+            const art = CHARACTER_DATA[this.selection.character] && CHARACTER_DATA[this.selection.character].art;
+            const key = art ? `${art.anim}-idle` : null;
+            const show = !!(key && this.anims.exists(key));
+            hp.setVisible(show);
+            if (show) {
+                if (!hp.anims.currentAnim || hp.anims.currentAnim.key !== key) hp.play(key);
+                hp.setAlpha(this.avail.character[this.selection.character] ? 1 : 0.35);
+            }
+        }
+        const ap = this.arenaPreview;
+        if (!ap || !ap.col) return;
+        const o = BIOME_OPTIONS.find((x) => x.id === this.selection.biome);
+        const map = o && o.mapId ? MAPS[o.mapId] : null;
+        const mapId = map && map.art ? map.id : null;
+        if (mapId === ap.mapId) return;
+        for (const l of ap.layers) l.img.destroy();
+        if (ap.frame) ap.frame.destroy();
+        ap.layers = [];
+        ap.frame = null;
+        ap.mapId = mapId;
+        if (!mapId) return;
+        const W = COL_W - 28;
+        const H = 112;
+        const x0 = colX(this.columns.indexOf(ap.col)) - W / 2;
+        const y0 = COL_TOP + 180;
+        for (const l of map.art.layers) {
+            if (!this.textures.exists(l.key)) continue;
+            const src = this.textures.get(l.key).getSourceImage();
+            const k = W / src.width;
+            const img = this.add.tileSprite(x0, y0, W, H, l.key).setOrigin(0, 0).setTileScale(k);
+            img.tilePositionY = Math.max(0, src.height - H / k);
+            ap.layers.push({ img, scrollFactor: l.scrollFactor, k });
+        }
+        ap.frame = this.add.rectangle(x0, y0, W, H).setOrigin(0, 0).setStrokeStyle(1, map.palette.accent, 0.8);
+    }
+
     button(x, y, w, label, color, act) {
         const bg = this.add.rectangle(x, y, w, 46, 0x0d1118, 0.95).setStrokeStyle(2, color).setInteractive({ useHandCursor: true });
         const text = this.add.text(x, y, label, { ...MONO, fontSize: '16px', fontStyle: 'bold', color: hex(color) }).setOrigin(0.5);
@@ -241,6 +301,7 @@ export class LoadoutScene extends Phaser.Scene {
             const list = this.options[col.slot];
             col.index.setText(`${list.indexOf(id) + 1} / ${list.length}`);
         });
+        this.refreshPreviews();
         const ok = this.lockedSlots().length === 0;
         this.deployBtn.bg.setAlpha(ok ? 1 : 0.45);
         this.deployBtn.text.setAlpha(ok ? 1 : 0.45);
@@ -346,7 +407,13 @@ export class LoadoutScene extends Phaser.Scene {
         else if (event.keyCode === K.M) audio.toggleMute();
     }
 
-    update() {
+    update(_time, delta) {
+        // Arena preview: each layer drifts at its own scroll factor (parallax).
+        const ap = this.arenaPreview;
+        if (ap && ap.layers.length) {
+            ap.t += delta || 0;
+            for (const l of ap.layers) l.img.tilePositionX = (ap.t * 0.12 * l.scrollFactor) / l.k;
+        }
         if (!pads.count() || this.deploying || !this.armed()) return;
         const slot = LOADOUT_SLOTS[this.focus];
         if (pads.navPressed('left')) this.cycle(slot, -1);
