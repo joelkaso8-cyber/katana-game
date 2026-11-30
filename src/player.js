@@ -461,7 +461,7 @@ export class Player {
             if (this.dashActiveTimer <= 0) {
                 body.setAllowGravity(true);
                 // On a slick floor the dash keeps sliding (1 - traction of its speed); else it stops dead.
-                body.setVelocityX(this.traction < 1 && onGround ? body.velocity.x * (1 - this.traction) : 0);
+                body.setVelocityX(this.traction < 1 ? body.velocity.x * (1 - this.traction) : 0);
             }
         } else {
             const grip = onGround ? this.traction : 1;

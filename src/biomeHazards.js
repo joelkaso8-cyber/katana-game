@@ -263,7 +263,10 @@ export class BiomeHazards {
                 for (const pl of heroes) if (overlaps(r, heroRect(pl))) pl.takeDamage(h.damage, it.b.x, 'hazard');
             } else if (it.kind === 'slick') {
                 for (const pl of heroes) {
-                    if (pl.isAirborne() || pl.sprite.x < it.x0 || pl.sprite.x > it.x1) continue;
+                    // Feet on the floor line, not isAirborne(): a dash turns gravity off, so
+                    // Arcade stops reporting the ground mid-dash, and the slide is decided then.
+                    const onFloor = Math.abs(pl.sprite.body.bottom - CONFIG.GROUND_TOP) <= 4;
+                    if (!onFloor || pl.sprite.x < it.x0 || pl.sprite.x > it.x1) continue;
                     traction.set(pl, Math.min(traction.get(pl), h.traction));
                 }
             } else if (it.kind === 'beam') {
