@@ -63,6 +63,11 @@ const archetypeType = (type) => {
     };
 };
 
+// Mini-boss / clone sheets: drawn at native size with no Elite tint or scale.
+const MINI_BOSS_ART = new Set(['brute', 'splitter', 'splitter_clone']);
+// Biome Wardens by base: the walking duelist and the hovering pylon construct.
+const WARDEN_ART = { phantom: 'cyber_samurai', guardian: 'tesla_warden' };
+
 const ENEMY_TYPES = {
     stalker: archetypeType('stalker'),
     aegis: archetypeType('aegis'),
@@ -85,10 +90,10 @@ const ENEMY_TYPES = {
         color: CONFIG.TURRET_TINT, markerW: CONFIG.TURRET_WIDTH, markerH: CONFIG.TURRET_HEIGHT, art: 'turret',
         create: (scene, x, y, onShot) => new TurretEnemy(scene, x, y, onShot),
     },
-    // Splitter mini-boss (CONFIG.SPLITTER): a big rusher; spawnEnemy's opts.clone makes its clones.
-    // Mini-boss art is a later pass: it keeps the rusher's sheet, scaled up and tinted.
+    // Splitter mini-boss (CONFIG.SPLITTER): a big rusher; spawnEnemy's opts.clone makes its clones,
+    // which wear the single-core pod sheet (cloneArt).
     splitter: {
-        color: CONFIG.SPLITTER.tint, markerW: 52, markerH: 76, art: 'rusher', tint: CONFIG.SPLITTER.tint,
+        color: CONFIG.SPLITTER.tint, markerW: 52, markerH: 76, art: 'splitter', cloneArt: 'splitter_clone',
         create: (scene, x, y) => new RusherEnemy(scene, x, y),
         setup(enemy, { clone }) {
             const S = CONFIG.SPLITTER;
@@ -2117,9 +2122,13 @@ export class GameScene extends Phaser.Scene {
                 this.physics.add.collider(boss.sprite, this.oneWayPlatforms);
                 this.physics.add.collider(boss.sprite, this.arena.moving);
             }
+            // Biome Wardens wear their own sheet at native size; stage bosses keep the kit sprite.
+            const wardenArt = opts.warden && WARDEN_ART[opts.warden.base] ? enemyArtKey(WARDEN_ART[opts.warden.base]) : null;
+            const art = wardenArt && this.anims.exists(`${wardenArt}-idle`) ? wardenArt : null;
             boss.skin = new CharacterSkin(this, boss, 'enemy', {
-                baseTint: tint,
-                scale: CONFIG.BOSS_SPRITE_SCALE * scale,
+                baseTint: art ? null : tint,
+                scale: art ? 1 : CONFIG.BOSS_SPRITE_SCALE * scale,
+                anim: art,
             });
             this.skins.push(boss.skin);
             this.enemies.push(boss);
@@ -2277,13 +2286,16 @@ export class GameScene extends Phaser.Scene {
             this.physics.add.collider(enemy.sprite, this.arena.moving);
             this.physics.add.collider(enemy.sprite, this.hazards.barrierGroup);
         }
-        // Each type's own sheet at scale 1 (the Splitter's size comes from sizeMult). Elites
-        // keep their tint and scale: that marks the Elite, not the type.
-        const art = this.anims.exists(`${enemyArtKey(def.art)}-idle`) ? enemyArtKey(def.art) : null;
-        const scale = (art ? 1 : SPRITE_SCALE) * sizeMult;
+        // Each type's own sheet, drawn at its native size (scale 1). Regular Elites keep their
+        // tint and scale (that marks the Elite, not the type); mini-bosses and clones never
+        // get either (their Elite aura still marks them).
+        const artType = clone && def.cloneArt ? def.cloneArt : def.art;
+        const art = this.anims.exists(`${enemyArtKey(artType)}-idle`) ? enemyArtKey(artType) : null;
+        const eliteLook = mod && !(art && MINI_BOSS_ART.has(artType));
+        const scale = art ? 1 : SPRITE_SCALE * sizeMult;
         enemy.skin = new CharacterSkin(this, enemy, 'enemy', {
-            baseTint: mod ? CONFIG.ELITE_TINT : def.tint ?? null,
-            scale: mod ? scale * CONFIG.ELITE_SCALE : scale,
+            baseTint: eliteLook ? CONFIG.ELITE_TINT : null,
+            scale: eliteLook ? scale * CONFIG.ELITE_SCALE : scale,
             anim: art,
         });
         this.skins.push(enemy.skin);

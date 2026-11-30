@@ -267,6 +267,8 @@ export class CharacterSkin {
     pickEnemyAnim() {
         const e = this.owner;
         if (['telegraph', 'lunge', 'dive', 'aim', 'charge', 'strike', 'bash'].includes(e.state)) return this.key('attack');
+        // Wardens: a pattern step's telegraph and active phase, or the walking Warden's dash.
+        if (e.pattern && (e.pattern.phase !== 'gap' || e.state === 'dash')) return this.key('attack');
         if (e.hovers) return this.key('idle'); // the boss and drones glide, they don't walk
         if (Math.abs(this.hitbox.body.velocity.x) > 10) return this.key('move');
         return this.key('idle');

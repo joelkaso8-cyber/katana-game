@@ -397,48 +397,60 @@ ENEMIES.rusher = {
     },
 };
 
-// brute (64x68): hulking shock-mech, huge shoulders and fists, short legs; the
-// slam raises both fists overhead, then drives them into the floor.
+// brute (72x72, mini-boss): gorilla-proportioned siege juggernaut. Huge hunched
+// armoured back with dorsal exhaust vents, a low recessed visor, short thick legs,
+// hydraulic piston arms with fists hanging near the floor; the slam raises both fists
+// overhead (0-1), then drives them into the ground (2-3).
 ENEMIES.brute = {
-    w: 64, h: 68, accents: { a: '#FF8A00', b: '#FFE600' },
+    w: 72, h: 72, accents: { a: '#FF5500', b: '#FFE600' },
     draw(state, f) {
-        const g = grid(64, 68);
-        const step = state === 'move' ? [0, 2, 0, -2][f] : 0;
+        const g = grid(72, 72);
+        const step = state === 'move' ? [0, 3, 0, -3][f] : 0;
         const bob = state === 'idle' ? f : state === 'move' ? f % 2 : 0;
-        const crouch = state === 'attack' && f >= 2 ? 4 : 0;
-        // Short thick legs.
-        rect(g, 21 + step, 50 + bob, 8, 16 - bob, '2');
-        rect(g, 36 - step, 50 + bob, 8, 16 - bob, '2');
-        rect(g, 19 + step, 64, 12, 4, '1');
-        rect(g, 34 - step, 64, 12, 4, '1');
-        // Hunched barrel torso, reactor glow in the chest.
-        ellipse(g, 32, 38 + bob + crouch, 16, 14, '2');
-        line(g, 20, 26 + bob + crouch, 44, 26 + bob + crouch, '3');
-        ellipse(g, 34, 40 + bob + crouch, 4, 4, 'a');
-        put(g, 34, 40 + bob + crouch, state === 'attack' && f < 2 ? 'w' : 'b');
-        // Small sunken head between the shoulders.
-        rect(g, 35, 21 + bob + crouch, 8, 7, '2');
-        line(g, 39, 23 + bob + crouch, 42, 23 + bob + crouch, 'a');
-        // Shoulders: big pauldrons with hazard stripes.
-        for (const cx of [18, 46]) {
-            ellipse(g, cx, 28 + bob + crouch, 9, 7, '2');
-            line(g, cx - 6, 23 + bob + crouch, cx + 6, 23 + bob + crouch, '3');
-            for (let i = -4; i <= 4; i += 4) line(g, cx + i, 25 + bob + crouch, cx + i + 2, 31 + bob + crouch, 'b');
+        const crouch = state === 'attack' ? [0, -2, 5, 5][f] : 0;
+        const y0 = bob + crouch;
+        // Short thick legs, planted wide.
+        rect(g, 22 - step, 54 + bob, 9, 14 - bob, '2');
+        rect(g, 40 + step, 54 + bob, 9, 14 - bob, '2');
+        rect(g, 20 - step, 67, 13, 5, '1');
+        rect(g, 38 + step, 67, 13, 5, '1');
+        // Rear arm (behind the body): piston from the back shoulder down to its fist.
+        const raised = state === 'attack' && f < 2;
+        const slam = state === 'attack' && f >= 2;
+        const fistY = raised ? 2 + f * 2 : slam ? 60 : 58 + bob;
+        const rearX = raised ? 18 : slam ? 8 : 10 + step;
+        thick(g, [[24, 30 + y0], [rearX + 3, fistY + 4]], '2', 6);
+        line(g, 26, 32 + y0, rearX + 5, fistY + 4, '3');
+        rect(g, rearX - 3, fistY, 13, 11, '2');
+        line(g, rearX - 3, fistY, rearX + 9, fistY, '3');
+        // Hunched back: a massive dome, belly underneath, armour plates.
+        ellipse(g, 32, 34 + y0, 22, 17, '2');
+        ellipse(g, 38, 46 + y0, 14, 9, '2');
+        path(g, [[14, 26 + y0], [22, 19 + y0], [34, 17 + y0], [44, 19 + y0]], '3');
+        for (const [x, y] of [[20, 30], [30, 26], [40, 28]]) line(g, x, y + y0, x + 6, y + 6 + y0, '1');
+        // Dorsal exhaust vents: three stacks on the back, glowing (flicker per frame).
+        for (const [i, x] of [16, 24, 32].entries()) {
+            const top = 12 + Math.abs(i - 1) * 2 + y0;
+            rect(g, x, top, 5, 7, '1');
+            rect(g, x + 1, top + 1, 3, 3, (i + f) % 2 ? 'a' : 'b');
+            put(g, x + 2, top - 1 - ((i + f) % 2), (state === 'attack' && f < 2) ? 'w' : 'a');
         }
-        // Arms + fists: hanging (rest / walk), overhead (wind-up), slammed down (strike).
-        const fists = state === 'attack'
-            ? (f < 2 ? [[14, 6 - f * 2], [50, 6 - f * 2]] : [[12, 56], [52, 56]])
-            : [[10 + step, 50 + bob], [54 - step, 50 + bob]];
-        for (const [i, [fx, fy]] of fists.entries()) {
-            const sx = i ? 48 : 16;
-            thick(g, [[sx, 30 + bob + crouch], [fx, fy + 4]], '2', 5);
-            rect(g, fx - 5, fy, 11, 10, '2');
-            line(g, fx - 5, fy, fx + 5, fy, '3');
-            line(g, fx - 4, fy + 8, fx + 4, fy + 8, 'a');
-        }
-        if (state === 'attack' && f >= 2) {
-            for (const x of [2, 6, 58, 62]) line(g, x, 66, x + (x < 32 ? -1 : 1), 60 - (f - 2) * 3, f === 2 ? 'w' : 'a');
-            line(g, 0, 67, 63, 67, 'b');
+        // Low recessed head at the front of the hump, visor slit.
+        rect(g, 48, 28 + y0, 11, 9, '2');
+        rect(g, 50, 31 + y0, 9, 3, '1');
+        line(g, 52, 32 + y0, 58, 32 + y0, raised ? 'w' : 'a');
+        line(g, 48, 28 + y0, 58, 28 + y0, '3');
+        // Front arm: hydraulic piston (rod highlight), fist near the floor.
+        const frontX = raised ? 50 : slam ? 60 : 58 - step;
+        thick(g, [[50, 36 + y0], [frontX + 2, fistY + 4]], '2', 6);
+        line(g, 52, 38 + y0, frontX + 4, fistY + 4, '3');
+        rect(g, frontX - 4, fistY, 14, 12, '2');
+        line(g, frontX - 4, fistY, frontX + 9, fistY, '3');
+        line(g, frontX - 3, fistY + 9, frontX + 8, fistY + 9, 'a');
+        // Strike: shock sparks bursting from the floor around both fists.
+        if (slam) {
+            for (const x of [2, 6, 66, 70]) line(g, x, 71, x + (x < 36 ? -1 : 1), 64 - (f - 2) * 3, f === 2 ? 'w' : 'a');
+            line(g, 0, 71, 71, 71, 'b');
         }
         return outline(g);
     },
@@ -472,6 +484,185 @@ ENEMIES.turret = {
         put(g, 13 + recoil, 4, scan ? 'a' : 'b');
         if (state === 'attack' && f < 2) line(g, 37, 20, 37 + f * 4 + 4, 20, f ? 'w' : 'a');
         if (state === 'attack' && f >= 2) stamp(g, 44, 18, f === 2 ? ['.b..', 'bww.', 'www.', 'bww.', '.b..', '....'] : ['b...', '.wa.', 'bww.', '.wa.', 'b...', '....']);
+        return outline(g);
+    },
+};
+
+// splitter (68x68, mini-boss): twin-core bio-mech amalgam. A wide containment chassis
+// cracked down a jagged fault line, a cyan core in the bigger left half and a magenta
+// core in the right, arcs crackling across the gap. The wind-up pries the halves apart.
+ENEMIES.splitter = {
+    w: 68, h: 68, accents: { a: '#00F0FF', b: '#FF007F' },
+    draw(state, f) {
+        const g = grid(68, 68);
+        const step = state === 'move' ? [0, 2, 0, -2][f] : 0;
+        const bob = state === 'idle' ? f : state === 'move' ? f % 2 : 0;
+        const spread = state === 'attack' ? [2, 4, 1, 0][f] : 0;
+        // Four stubby bio-legs.
+        for (const [x, s] of [[12, step], [24, -step], [42, step], [54, -step]]) {
+            thick(g, [[x, 50 + bob], [x - 2 + s, 60], [x + s, 66]], '2', 3);
+            put(g, x - 2 + s, 60, '3');
+        }
+        // Left half: bigger, domed higher. Right half: lower, narrower, offset.
+        ellipse(g, 21 - spread, 33 + bob, 17, 20, '2');
+        ellipse(g, 48 + spread, 37 + bob, 14, 16, '2');
+        path(g, [[8 - spread, 22 + bob], [16 - spread, 15 + bob], [27 - spread, 14 + bob]], '3');
+        path(g, [[40 + spread, 24 + bob], [49 + spread, 22 + bob], [57 + spread, 27 + bob]], '3');
+        // Containment ribs.
+        for (const y of [26, 40]) line(g, 7 - spread, y + bob, 30 - spread, y + bob, '1');
+        line(g, 38 + spread, 46 + bob, 60 + spread, 46 + bob, '1');
+        // The jagged fault line: a transparent zig-zag gap between the halves.
+        const fault = [[33, 10], [36, 18], [31, 26], [36, 34], [30, 42], [35, 50], [32, 56]];
+        for (const [i, [x, y]] of fault.entries()) {
+            if (i === 0) continue;
+            const [px, py] = fault[i - 1];
+            for (let w = -1 - Math.floor(spread / 2); w <= 1 + Math.floor(spread / 2); w++) line(g, px + w, py + bob, x + w, y + bob, '.');
+        }
+        // Cores.
+        ellipse(g, 19 - spread, 34 + bob, 6, 6, 'a');
+        ellipse(g, 19 - spread, 34 + bob, 2.5, 2.5, 'w');
+        ellipse(g, 48 + spread, 38 + bob, 5, 5, 'b');
+        ellipse(g, 48 + spread, 38 + bob, 2, 2, 'w');
+        // Arcs across the gap (they change every frame; the strike floods them white).
+        const arcSets = [[[26, 22], [34, 25], [41, 30]], [[25, 36], [33, 33], [42, 40]], [[27, 46], [34, 44], [40, 48]]];
+        arcSets.forEach((pts, i) => {
+            if ((i + f) % 2 === 1 && !(state === 'attack' && f >= 2)) return;
+            path(g, pts.map(([x, y], k) => [x + (k === 1 ? (f % 2 ? 1 : -1) : 0), y + bob]), state === 'attack' && f >= 2 ? 'w' : i % 2 ? 'b' : 'a');
+        });
+        if (state === 'attack' && f >= 2) sparks(g, [[34, 8 + bob, 'w'], [33, 60, 'w'], [6, 30, 'a'], [63, 34, 'b']]);
+        return outline(g);
+    },
+};
+
+// splitter_clone (40x40): single-core bio-mech pod. A round containment pod on
+// asymmetric tendril claws, one exposed core.
+ENEMIES.splitter_clone = {
+    w: 40, h: 40, accents: { a: '#00F0FF', b: '#FF007F' },
+    draw(state, f) {
+        const g = grid(40, 40);
+        const sway = state === 'move' ? [0, 1, 0, -1][f] : 0;
+        const bob = state === 'idle' ? f : state === 'move' ? f % 2 : 0;
+        const reach = state === 'attack' ? [-1, -2, 4, 5][f] : 0;
+        // Tendrils: a long trailing one behind, a short leg under, a two-pronged claw in front.
+        thick(g, [[13, 24 + bob], [6, 30 + sway], [3, 37], [5, 39]], '2', 2);
+        thick(g, [[19, 30 + bob], [18 - sway, 35], [20 - sway, 39]], '2', 2);
+        const claw = [[26, 22 + bob], [31 + reach, 25 + bob], [34 + reach, 31], [33 + reach, 37]];
+        thick(g, claw, '2', 2);
+        path(g, [[34 + reach, 31], [38 + Math.min(reach, 1), 33], [37 + Math.min(reach, 1), 37]], '3');
+        // The pod: a sphere with a seam, a panel ring and one exposed core.
+        ellipse(g, 19, 19 + bob, 11, 11, '2');
+        path(g, [[11, 12 + bob], [17, 9 + bob], [24, 10 + bob]], '3');
+        line(g, 9, 21 + bob, 29, 21 + bob, '1');
+        const r = state === 'attack' && f < 2 ? 5 : 4;
+        ellipse(g, 21, 18 + bob, r, r, 'a');
+        ellipse(g, 21, 18 + bob, 1.5, 1.5, state === 'attack' && f === 1 ? 'w' : 'b');
+        put(g, 22, 17 + bob, 'w');
+        if (state === 'attack' && f >= 2) sparks(g, [[38, 35, 'w'], [36, 29, 'a']]);
+        return outline(g);
+    },
+};
+
+// cyber_samurai (64x64, phantom-base Warden): Ronin-X duelist. Horned oni kabuto
+// with a wide brim, flared layered sode, a tall neon sashimono banner behind, and a
+// long curved odachi held two-handed in an iaido guard; the guard flashes on the
+// wind-up (0-1), the cut sweeps forward on the strike (2-3).
+ENEMIES.cyber_samurai = {
+    w: 64, h: 64, accents: { a: '#FFE600', b: '#FF007F' },
+    draw(state, f) {
+        const g = grid(64, 64);
+        const step = state === 'move' ? [0, 3, 0, -3][f] : 0;
+        const bob = state === 'idle' ? f : state === 'move' ? f % 2 : 0;
+        // Sashimono: pole from the back, banner flying out behind.
+        const flap = (f + (state === 'move' ? 1 : 0)) % 2;
+        line(g, 20, 34 + bob, 20, 1 + bob, '3');
+        for (let y = 2; y <= 20; y++) rect(g, 10 - (y > 10 ? flap : 0), y + bob, 10, 1, 'b');
+        stamp(g, 13 - flap, 7 + bob, ['.a.', 'aaa', '.a.', '.a.']);
+        // Hakama: flared, legs stepping.
+        for (let y = 0; y < 16; y++) rect(g, 22 - Math.floor(y / 3) - (y > 8 ? step : 0), 44 + y, 18 + Math.floor(y / 3) * 2, 1, '2');
+        line(g, 31, 46, 31 - step, 59, '1');
+        rect(g, 16 - step, 60, 9, 3, '1');
+        rect(g, 37 + step, 60, 9, 3, '1');
+        // Torso + belt.
+        rect(g, 23, 27 + bob, 16, 18, '2');
+        line(g, 23, 40 + bob, 38, 40 + bob, 'b');
+        // Sode: layered shoulder guards flaring outward.
+        for (const [x, dir] of [[18, -1], [36, 1]]) {
+            for (let k = 0; k < 3; k++) {
+                rect(g, x + (dir < 0 ? -k : k), 26 + k * 4 + bob, 9, 4, k % 2 ? '3' : '2');
+            }
+        }
+        // Kabuto: wide brim, dome, horns (maedate crescent), dark face plate + eye.
+        rect(g, 21, 18 + bob, 22, 3, '2');
+        line(g, 21, 18 + bob, 42, 18 + bob, '3');
+        ellipse(g, 32, 15 + bob, 7, 5, '2');
+        path(g, [[27, 12 + bob], [24, 7 + bob], [23, 2 + bob]], 'a');
+        path(g, [[37, 12 + bob], [41, 7 + bob], [43, 3 + bob]], 'a');
+        rect(g, 31, 21 + bob, 8, 6, '1');
+        line(g, 35, 23 + bob, 38, 23 + bob, 'b');
+        // Odachi. Guard: hands at the hip, long curved blade raised forward. Strike:
+        // swept low and forward with a white trail.
+        const strike = state === 'attack' && f >= 2;
+        const hands = strike ? [42, 36 + bob] : [38, 38 + bob];
+        rect(g, hands[0] - 2, hands[1] - 2, 5, 4, '3');
+        const blade = strike
+            ? [[hands[0] + 2, hands[1]], [52, 40 + bob], [60, 38 + bob], [63, 34 + bob]]
+            : [[hands[0] + 2, hands[1] - 2], [47, 26 + bob], [53, 15 + bob], [56, 6 + bob]];
+        thick(g, blade, '3', 2);
+        path(g, blade.map(([x, y]) => [x + 1, y]), 'w');
+        const flash = state === 'attack' && f < 2;
+        const [gx, gy] = blade[0];
+        rect(g, gx - 1, gy - 2, 3, 4, flash ? (f ? 'w' : 'a') : 'a'); // tsuba (blade guard)
+        if (flash) sparks(g, [[gx + 2, gy - 4, 'w'], [gx - 3, gy + 2, 'a']]);
+        if (strike) path(g, [[45, 18 + bob], [56, 22 + bob], [62, 30 + bob]], f === 2 ? 'w' : 'a');
+        return outline(g);
+    },
+};
+
+// tesla_warden (64x64, guardian-base Warden): levitating obelisk construct. A
+// diamond spire inside three counter-rotating induction rings, a floating crystal
+// emitter above it throwing cyan / violet arcs. No limbs.
+ENEMIES.tesla_warden = {
+    w: 64, h: 64, accents: { a: '#00F0FF', b: '#9900FF' },
+    draw(state, f) {
+        const g = grid(64, 64);
+        const bob = state === 'idle' ? f : state === 'move' ? [0, -1, 0, 1][f] : 0;
+        const charge = state === 'attack' && f < 2;
+        const fire = state === 'attack' && f >= 2;
+        const rings = [[26, 20, 1], [38, 25, -1], [49, 18, 1]]; // [y, rx, spin direction]
+        const ring = (front) => rings.forEach(([y, rx, dir], i) => {
+            const tight = charge ? 3 + f * 2 : 0;
+            for (let k = 0; k < 64; k++) {
+                const t = (k / 64) * Math.PI * 2;
+                if ((Math.sin(t) > 0) !== front) continue;
+                const on = ((k + dir * f * 2 + i * 3 + 64) % 8) < 5;
+                if (on) put(g, 32 + Math.cos(t) * (rx - tight), y + bob + Math.sin(t) * 3, (k + i) % 8 === 0 ? 'w' : i % 2 ? 'b' : 'a');
+            }
+        });
+        ring(false); // back halves, behind the spire
+        // Spire: a tall diamond with a lit seam and facets.
+        for (let y = 16; y <= 58; y++) {
+            const half = y <= 36 ? Math.floor((y - 16) / 2) : Math.floor((58 - y) / 2.2);
+            rect(g, 32 - half, y + bob, half * 2 + 1, 1, y < 36 ? '2' : '1');
+        }
+        for (let y = 16; y <= 36; y++) put(g, 32 - Math.floor((y - 16) / 2), y + bob, '3');
+        line(g, 32, 18 + bob, 32, 56 + bob, charge ? 'w' : 'a');
+        rect(g, 30, 34 + bob, 5, 5, 'b');
+        put(g, 32, 36 + bob, 'w');
+        ring(true); // front halves, over the spire
+        // Crystal emitter, floating clear of the spire.
+        const cy = 8 + bob - (charge ? 1 : 0);
+        const cr = charge ? 4 : 3;
+        for (let y = -cr - 1; y <= cr + 1; y++) {
+            const half = cr - Math.abs(y) + 1;
+            if (half > 0) rect(g, 32 - half + 1, cy + y, half * 2 - 1, 1, Math.abs(y) < 2 ? 'w' : 'a');
+        }
+        // Arcs: small crackle at rest, full bolts to the edges on the strike.
+        const arcs = fire
+            ? [[[30, cy], [22, cy - 3], [14, cy + 2], [4, cy - 2]], [[34, cy], [43, cy + 3], [51, cy - 2], [62, cy + 4]], [[32, cy + 3], [26, 20], [16, 30], [6, 38]]]
+            : f % 2 ? [[[29, cy - 1], [25, cy - 4], [22, cy - 2]], [[35, cy + 1], [39, cy + 3]]] : [[[35, cy - 1], [39, cy - 4], [42, cy - 2]], [[29, cy + 1], [25, cy + 3]]];
+        arcs.forEach((pts, i) => path(g, pts, fire && f === 2 ? 'w' : i % 2 ? 'b' : 'a'));
+        // Levitation glow under the tip.
+        line(g, 29, 61, 35, 61, f % 2 ? 'a' : 'b');
         return outline(g);
     },
 };

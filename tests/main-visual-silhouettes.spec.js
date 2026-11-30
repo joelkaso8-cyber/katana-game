@@ -1,9 +1,13 @@
-// Regular enemies' pixel art (src/art/enemySprites.js): every sheet validates and
-// registers its four animations, generation stays inside the boot budget, and no
-// two enemies share a silhouette (16x16 alpha-mask IoU < 0.75 on idle frame 0).
+// Enemy pixel art (src/art/enemySprites.js): regular enemies (part 1), mini-bosses,
+// the clone pod and the biome Wardens (part 2). Every sheet validates and registers
+// its four animations, generation stays inside the boot budget, and no two sets
+// share a silhouette (16x16 alpha-mask IoU < 0.75 on idle frame 0).
 import { test, expect } from '@playwright/test';
 
-const TYPES = ['rusher', 'gunner', 'drone', 'turret', 'stalker', 'aegis', 'brute', 'sniper', 'swarm'];
+const REGULAR = ['rusher', 'gunner', 'drone', 'turret', 'stalker', 'aegis', 'sniper', 'swarm'];
+// brute is a mini-boss sheet now (72x72); counted once.
+const MINI_BOSSES = ['brute', 'splitter', 'splitter_clone', 'cyber_samurai', 'tesla_warden'];
+const TYPES = [...REGULAR, ...MINI_BOSSES];
 const STATES = ['idle', 'move', 'attack', 'death'];
 
 async function boot(page) {
@@ -23,7 +27,7 @@ async function boot(page) {
     return errors;
 }
 
-test('every regular enemy has a valid sheet, 13 frames and idle / move / attack / death; no validator errors', async ({ page }) => {
+test('every enemy, mini-boss, clone and Warden sheet is valid: 13 frames, idle / move / attack / death; no validator errors', async ({ page }) => {
     const errors = await boot(page);
     const r = await page.evaluate(({ types, states }) => {
         const game = window.__NEON;
@@ -42,15 +46,23 @@ test('every regular enemy has a valid sheet, 13 frames and idle / move / attack 
     expect(errors).toEqual([]);
 });
 
-test('sprite generation fits the 150 ms boot budget', async ({ page }) => {
+test('sprite generation for all 13 sets fits the 150 ms boot budget, at native sizes', async ({ page }) => {
     await boot(page);
-    const stats = await page.evaluate(async () => (await import('/src/art/enemySprites.js')).ENEMY_ART_STATS);
-    expect(stats.sheets).toBe(9);
+    const { stats, sizes } = await page.evaluate(async () => {
+        const m = await import('/src/art/enemySprites.js');
+        const { ENEMY_ART } = await import('/src/art/enemyFrames.js');
+        return { stats: m.ENEMY_ART_STATS, sizes: Object.fromEntries(Object.entries(ENEMY_ART).map(([k, a]) => [k, [a.w, a.h]])) };
+    });
+    expect(sizes).toMatchObject({
+        brute: [72, 72], splitter: [68, 68], splitter_clone: [40, 40], cyber_samurai: [64, 64], tesla_warden: [64, 64],
+    });
+    expect(Object.keys(sizes).sort()).toEqual([...TYPES].sort());
+    expect(stats.sheets).toBe(13);
     expect(stats.invalid).toBe(0);
     expect(stats.ms).toBeLessThanOrEqual(150);
 });
 
-test('no two regular enemies share a silhouette: 16x16 alpha-mask IoU < 0.75 for every pair', async ({ page }) => {
+test('no two sets share a silhouette: 16x16 alpha-mask IoU < 0.75 for every pair', async ({ page }) => {
     await boot(page);
     const { masks, pairs } = await page.evaluate((types) => {
         const game = window.__NEON;
@@ -89,22 +101,65 @@ test('no two regular enemies share a silhouette: 16x16 alpha-mask IoU < 0.75 for
         return { masks, pairs };
     }, TYPES);
     for (const t of TYPES) expect(masks[t].reduce((s, v) => s + v, 0), t).toBeGreaterThan(20);
-    expect(pairs).toHaveLength(36);
+    expect(pairs).toHaveLength(78);
     for (const [a, b, iou] of pairs) expect(iou, `${a} vs ${b}`).toBeLessThan(0.75);
 });
 
-test('spawned enemies wear their own sheet at scale 1 (elites keep their tint and scale)', async ({ page }) => {
+test('spawned enemies, the Splitter and its clones wear their own sheet at scale 1, untinted', async ({ page }) => {
     await boot(page);
-    const r = await page.evaluate((types) => {
+    const r = await page.evaluate(async (types) => {
+        const { CONFIG } = await import('/src/config.js');
         const g = window.__NEON.scene.getScene('Game');
         const p = g.player;
-        return types.map((t) => {
-            const e = g.spawnEnemy(t, { x: p.sprite.x + 400, y: p.sprite.y - 40 }, 0, { eliteMod: null });
+        const look = (e) => {
             const s = e.skin.sprite;
-            return { t, tex: s.texture.key, scale: s.scaleX, tint: e.skin.baseTint, anim: s.anims.currentAnim && s.anims.currentAnim.key };
-        });
-    }, TYPES);
-    for (const e of r) expect(e).toEqual({ t: e.t, tex: `nk-enemy-${e.t}`, scale: 1, tint: null, anim: `nk-enemy-${e.t}-idle` });
+            return { tex: s.texture.key, scale: s.scaleX, tint: e.skin.baseTint, anim: s.anims.currentAnim && s.anims.currentAnim.key };
+        };
+        const at = { x: p.sprite.x + 400, y: p.sprite.y - 40 };
+        const plain = Object.fromEntries(types.map((t) => [t, look(g.spawnEnemy(t, at, 0, { eliteMod: null }))]));
+        const elite = CONFIG.ELITE_MODIFIERS[0];
+        return {
+            plain,
+            clone: look(g.spawnEnemy('splitter', at, 0, { clone: true, eliteMod: null })),
+            eliteSplitter: look(g.spawnEnemy('splitter', at, 0, { eliteMod: elite })),
+            eliteClone: look(g.spawnEnemy('splitter', at, 0, { clone: true, eliteMod: elite })),
+            eliteRusher: look(g.spawnEnemy('rusher', at, 0, { eliteMod: elite })),
+            eliteTint: CONFIG.ELITE_TINT, eliteScale: CONFIG.ELITE_SCALE,
+        };
+    }, [...REGULAR, 'brute', 'splitter']);
+    const own = (k) => ({ tex: `nk-enemy-${k}`, scale: 1, tint: null, anim: `nk-enemy-${k}-idle` });
+    for (const [t, got] of Object.entries(r.plain)) expect(got, t).toEqual(own(t));
+    expect(r.clone).toEqual(own('splitter_clone'));
+    expect(r.eliteSplitter).toEqual(own('splitter'));
+    expect(r.eliteClone).toEqual(own('splitter_clone'));
+    // A regular Elite still reads as an Elite.
+    expect(r.eliteRusher).toEqual({ ...own('rusher'), tint: r.eliteTint, scale: r.eliteScale });
+});
+
+test('biome Wardens wear their sheet by base: phantom -> cyber_samurai, guardian -> tesla_warden; telegraphs play attack', async ({ page }) => {
+    await boot(page);
+    const r = await page.evaluate(async () => {
+        const { MAPS } = await import('/src/data/maps.js');
+        const g = window.__NEON.scene.getScene('Game');
+        const defs = Object.values(MAPS).map((m) => m.biomeWarden).filter(Boolean);
+        const out = {};
+        for (const base of ['phantom', 'guardian']) {
+            const def = defs.find((d) => d.base === base);
+            const before = g.enemies.length;
+            g.spawnBoss({ warden: def, kind: base === 'phantom' ? 'phantom' : undefined, name: def.name, tint: def.tint, hp: 1e6 });
+            const t0 = performance.now();
+            while (!g.enemies.slice(before).some((e) => e.isWarden) && performance.now() - t0 < 5000) await new Promise((res) => setTimeout(res, 50));
+            const w = g.enemies.slice(before).find((e) => e.isWarden);
+            w.pattern.phase = 'telegraph';
+            w.pattern.timer = 1e9;
+            w.skin.sync(0);
+            const s = w.skin.sprite;
+            out[base] = { tex: s.texture.key, scale: s.scaleX, tint: w.skin.baseTint, anim: s.anims.currentAnim && s.anims.currentAnim.key };
+        }
+        return out;
+    });
+    expect(r.phantom).toEqual({ tex: 'nk-enemy-cyber_samurai', scale: 1, tint: null, anim: 'nk-enemy-cyber_samurai-attack' });
+    expect(r.guardian).toEqual({ tex: 'nk-enemy-tesla_warden', scale: 1, tint: null, anim: 'nk-enemy-tesla_warden-attack' });
 });
 
 test('a malformed frame never throws: it logs "Invalid sprite frame" and renders the magenta checkerboard', async ({ page }) => {
