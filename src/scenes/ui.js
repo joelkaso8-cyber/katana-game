@@ -6,6 +6,7 @@ import { achievementList } from '../save.js';
 import { TouchControls } from '../touch.js';
 import { pads } from '../gamepad.js';
 import { firstKeyEvent } from '../keyonce.js';
+import { settings } from '../settings.js';
 
 // Achievement rows every end card shows (Phase M).
 const END_CARD_ACHIEVEMENTS = ['phantomBlade', 'neonLegend'];
@@ -241,6 +242,7 @@ export class UIScene extends Phaser.Scene {
             )
             .setOrigin(0.5, 1);
         hintBg.setSize(hint.width + 28, 22);
+        this.controlsHint = [hintBg, hint];
 
         // ----- Touch controls (phones / ?touch=1) -----
         // The keyboard hint makes no sense there, and the buttons need the floor strip.
@@ -298,6 +300,8 @@ export class UIScene extends Phaser.Scene {
         this.events.once('shutdown', this.cleanupSkillUI, this);
         this.buildAchievementToasts();
         this.events.once('shutdown', this.unbindAchievementEvents, this);
+        if (this.gameScene) this.bindPauseMenu();
+        this.applyFooterSetting();
         this.dialogueReady = true;
         this.skillUIReady = true;
     }
@@ -309,6 +313,8 @@ export class UIScene extends Phaser.Scene {
         const hpPct = this.player.hp / this.player.maxHp;
         this.hpFill.scaleX = hpPct;
         this.hpFill.setFillStyle(hpPct <= 0.3 ? 0xff4466 : 0x66e0ff);
+        // Low HP: the red bar pulses (alpha 1 <-> 0.55, ~1.4 Hz) until healed.
+        this.hpFill.setAlpha(hpPct <= 0.3 && hpPct > 0 ? 0.775 + 0.225 * Math.cos(performance.now() / 115) : 1);
 
         const dashPct = 1 - Math.max(0, this.player.dashCooldownTimer / this.player.dashCooldown());
         this.dashFill.scaleX = dashPct;
@@ -661,9 +667,144 @@ export class UIScene extends Phaser.Scene {
             }
             return;
         }
+        if (this.handlePausePads(any)) return;
         if (this.endCardShown && (any('a') || any('start')) && performance.now() >= (this.endCardAt || 0) + END_CARD_ARM_MS) {
             this.gameScene.handleRestart();
         }
+    }
+
+    // ----- Pause menu (ESC / Start) -----
+    // Resume, restart, main menu, and the saved toggles from src/settings.js.
+
+    bindPauseMenu() {
+        this.pausePanel = null;
+        this.onPauseMenu = (on) => (on ? this.openPausePanel() : this.closePausePanel());
+        this.gameScene.events.on('pause-menu', this.onPauseMenu);
+        this.input.keyboard.on('keydown', this.onPauseKeyDown, this);
+        this.input.keyboard.on('keydown-H', this.onFooterKey, this);
+        this.offSettings = settings.onChange((key) => {
+            if (key === 'controlsFooter') this.applyFooterSetting();
+            if (this.pausePanel) this.refreshPausePanel();
+        });
+        this.events.once('shutdown', () => {
+            if (this.gameScene) this.gameScene.events.off('pause-menu', this.onPauseMenu);
+            this.input.keyboard.off('keydown', this.onPauseKeyDown, this);
+            this.input.keyboard.off('keydown-H', this.onFooterKey, this);
+            if (this.offSettings) this.offSettings();
+            this.closePausePanel();
+        });
+    }
+
+    pauseItems() {
+        const g = this.gameScene;
+        const on = (k) => (settings.get(k) ? 'ON' : 'OFF');
+        return [
+            { label: 'RESUME', act: () => g.togglePause(false) },
+            { label: 'RESTART RUN', act: () => g.handleRestart() },
+            { label: 'MAIN MENU', act: () => g.quitToMenu() },
+            { label: `MUSIC  ${on('music')}`, act: () => settings.toggle('music'), setting: 'music' },
+            { label: `SFX  ${on('sfx')}`, act: () => settings.toggle('sfx'), setting: 'sfx' },
+            { label: `SCREEN SHAKE  ${on('shake')}`, act: () => settings.toggle('shake'), setting: 'shake' },
+            { label: `CONTROLS FOOTER  ${on('controlsFooter')}`, act: () => settings.toggle('controlsFooter'), setting: 'controlsFooter' },
+        ];
+    }
+
+    openPausePanel() {
+        if (this.pausePanel) return;
+        const W = 460;
+        const H = 420;
+        const cx = CONFIG.ARENA_WIDTH / 2;
+        const cy = CONFIG.ARENA_HEIGHT / 2;
+        const c = this.add.container(0, 0).setDepth(90);
+        const shade = this.add.rectangle(cx, cy, CONFIG.ARENA_WIDTH, CONFIG.ARENA_HEIGHT, 0x05060a, 0.62).setInteractive();
+        const box = this.add.rectangle(cx, cy, W, H, 0x0d1118, 0.96).setStrokeStyle(2, 0x66e0ff);
+        const title = this.add.text(cx, cy - H / 2 + 34, 'PAUSED', { ...MONO, fontSize: '28px', fontStyle: 'bold', color: '#66e0ff' }).setOrigin(0.5);
+        const hint = this.add.text(cx, cy + H / 2 - 22, 'ESC / Start resume  ·  ↑ ↓ + ENTER or 1-7  ·  H footer  ·  M mute', {
+            ...MONO, fontSize: '11px', color: '#7a8496',
+        }).setOrigin(0.5);
+        c.add([shade, box, title, hint]);
+        const rows = this.pauseItems().map((item, i) => {
+            const y = cy - H / 2 + 86 + i * 40;
+            const bg = this.add.rectangle(cx, y, W - 60, 32, 0x11151d).setStrokeStyle(1, 0x2a3242).setInteractive({ useHandCursor: true });
+            const text = this.add.text(cx, y, '', { ...MONO, fontSize: '16px', fontStyle: 'bold', color: '#e0e6f0' }).setOrigin(0.5);
+            bg.on('pointerover', () => { this.pausePanel.focus = i; this.refreshPausePanel(); });
+            bg.on('pointerdown', (p) => { if (!p.rightButtonDown()) this.activatePauseItem(i); });
+            c.add([bg, text]);
+            return { bg, text };
+        });
+        this.pausePanel = { container: c, rows, focus: 0 };
+        this.refreshPausePanel();
+    }
+
+    refreshPausePanel() {
+        const pp = this.pausePanel;
+        if (!pp) return;
+        this.pauseItems().forEach((item, i) => {
+            const r = pp.rows[i];
+            const focused = i === pp.focus;
+            r.text.setText(`${i + 1}  ${item.label}`).setColor(item.setting && !settings.get(item.setting) ? '#7a8496' : '#e0e6f0');
+            r.bg.setStrokeStyle(focused ? 2 : 1, focused ? 0x66e0ff : 0x2a3242).setFillStyle(focused ? 0x1a2230 : 0x11151d);
+        });
+    }
+
+    closePausePanel() {
+        const pp = this.pausePanel;
+        if (!pp) return;
+        this.pausePanel = null;
+        pp.container.destroy();
+    }
+
+    activatePauseItem(i) {
+        const item = this.pauseItems()[i];
+        if (!item) return;
+        audio.playUiClick();
+        item.act();
+        if (this.pausePanel) this.refreshPausePanel();
+    }
+
+    onPauseKeyDown(event) {
+        const pp = this.pausePanel;
+        if (!pp || !firstKeyEvent(event, 'pause-menu')) return;
+        const K = Phaser.Input.Keyboard.KeyCodes;
+        const n = pp.rows.length;
+        const digit = event.keyCode >= K.ONE && event.keyCode <= K.SEVEN ? event.keyCode - K.ONE : null;
+        if (digit !== null && digit < n) this.activatePauseItem(digit);
+        else if (event.keyCode === K.UP) { pp.focus = (pp.focus + n - 1) % n; this.refreshPausePanel(); }
+        else if (event.keyCode === K.DOWN) { pp.focus = (pp.focus + 1) % n; this.refreshPausePanel(); }
+        else if (event.keyCode === K.ENTER || event.keyCode === K.SPACE) this.activatePauseItem(pp.focus);
+    }
+
+    /** H in a run: show / hide the key hints along the bottom (saved). */
+    onFooterKey(event) {
+        if (!firstKeyEvent(event, 'footer') || !this.gameScene || this.gameScene.touchMode) return;
+        settings.toggle('controlsFooter');
+    }
+
+    applyFooterSetting() {
+        if (!this.controlsHint || (this.gameScene && this.gameScene.touchMode)) return;
+        const on = settings.get('controlsFooter');
+        for (const o of this.controlsHint) o.setVisible(on);
+    }
+
+    /** Pads while the pause menu is open (and Start to open it). True when it took the input. */
+    handlePausePads(any) {
+        const g = this.gameScene;
+        const pp = this.pausePanel;
+        if (pp) {
+            const n = pp.rows.length;
+            if (any('start') || any('b')) g.togglePause(false);
+            else if (any('up')) { pp.focus = (pp.focus + n - 1) % n; this.refreshPausePanel(); }
+            else if (any('down')) { pp.focus = (pp.focus + 1) % n; this.refreshPausePanel(); }
+            else if (any('a')) this.activatePauseItem(pp.focus);
+            this.holdPadButtons();
+            return true;
+        }
+        if (any('start') && !this.endCardShown && g.canPause && g.canPause()) {
+            g.togglePause(true);
+            this.holdPadButtons();
+            return true;
+        }
+        return false;
     }
 
     /** The button that closed a screen must not also jump, slash or dash when the run resumes. */

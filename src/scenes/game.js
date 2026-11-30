@@ -334,6 +334,11 @@ export class GameScene extends Phaser.Scene {
 
         this.input.keyboard.on('keydown-R', this.handleRestart, this);
         this.input.keyboard.on('keydown-M', this.toggleMute, this);
+        // Pause menu (ESC, or Start on a controller through the UI scene).
+        this.pauseMenuActive = false;
+        this.input.keyboard.on('keydown-ESC', this.onPauseKey, this);
+        audio.duckMusic(false);
+        audio.startMusic();
         this.events.on('skill-chosen', this.chooseSkill, this);
         this.events.on('perk-chosen', this.choosePerk, this);
         this.events.on('player-slash', this.onPlayerSlash, this);
@@ -371,6 +376,9 @@ export class GameScene extends Phaser.Scene {
             this.decoys = [];
             this.input.keyboard.off('keydown-R', this.handleRestart, this);
             this.input.keyboard.off('keydown-M', this.toggleMute, this);
+            this.input.keyboard.off('keydown-ESC', this.onPauseKey, this);
+            this.pauseMenuActive = false;
+            audio.stopMusic();
             this.bounty = null;
             this.events.off('skill-chosen', this.chooseSkill, this);
             this.events.off('perk-chosen', this.choosePerk, this);
@@ -958,7 +966,51 @@ export class GameScene extends Phaser.Scene {
 
     // Dialogue, the skill screen and the perk cards freeze the run the same way.
     isRunPaused() {
-        return this.dialogueActive || this.skillSelectActive || this.perkSelectActive;
+        return this.dialogueActive || this.skillSelectActive || this.perkSelectActive || this.pauseMenuActive || !!this.shopActive;
+    }
+
+    // ----- Pause menu -----
+
+    /** A run can pause when nothing else holds it (dialogue, a draft, the shop, the end). */
+    canPause() {
+        return !this.gameOver && !this.victory && !this.dialogueActive && !this.skillSelectActive
+            && !this.perkSelectActive && !this.shopActive;
+    }
+
+    onPauseKey(event) {
+        if (!firstKeyEvent(event, 'pause')) return;
+        this.togglePause();
+    }
+
+    /**
+     * Opens / closes the pause menu: the world stops like it does for a perk draft
+     * (physics paused, scene clock paused) and the music ducks. Returns true if it changed.
+     */
+    togglePause(on = !this.pauseMenuActive) {
+        if (on === this.pauseMenuActive) return false;
+        if (on && !this.canPause()) return false;
+        this.pauseMenuActive = on;
+        if (on) {
+            if (!this.physics.world.isPaused) this.physics.world.pause();
+            this.time.paused = true;
+        } else {
+            this.time.paused = false;
+            // The key or button that closed the menu must not also jump, slash or dash.
+            for (const p of this.players) p.prevJ = p.prevLeftClick = p.prevSpace = p.prevW = p.prevShift = p.prevRightClick = true;
+            if (!this.gameOver && !this.victory && this.physics.world.isPaused) this.physics.world.resume();
+        }
+        audio.duckMusic(on);
+        this.events.emit('pause-menu', on);
+        return true;
+    }
+
+    /** Pause menu MAIN MENU: banks a quit run like R does, then opens the menu. */
+    quitToMenu() {
+        if (!this.gameOver && !this.victory && this.kills > 0) this.finalizeRun('abandoned');
+        this.pauseMenuActive = false;
+        this.dialogueRunner.destroy();
+        this.scene.stop('UI');
+        this.scene.start('MenuScene');
     }
 
     update(time, delta) {
