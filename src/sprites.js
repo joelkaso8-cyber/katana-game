@@ -10,6 +10,7 @@
 import { CONFIG } from './config.js';
 import { CHARACTERS as CHARACTER_DATA, CHARACTER_ORDER, HERO_SHEET_ROWS } from './data/characters.js';
 import { MAPS } from './data/maps.js';
+import { createEnemySprites } from './art/enemySprites.js';
 
 export const SPRITE_SCALE = 2; // 32x32 -> 64x64 on screen, figure ~60px tall
 export const TILE_SCALE = 2;   // 16x16 -> 32x32 blocks
@@ -80,6 +81,7 @@ export function heroPreview(id) {
 
 /** Registers every animation once (the manager is global, so restarts reuse them). */
 export function createAnimations(scene) {
+    createEnemySprites(scene); // regular enemies' own sheets (src/art/enemySprites.js)
     for (const [key, [, frameRate, repeat]] of Object.entries(ANIMS)) {
         const tex = sheetKey(key);
         if (scene.anims.exists(key) || !scene.textures.exists(tex)) continue;
@@ -157,14 +159,18 @@ export class CharacterSkin {
         this.scene = scene;
         this.owner = owner;
         this.kind = kind; // 'player' | 'enemy'
-        // Animation prefix: the kit's 'player-*' / 'enemy-*' strips, or a hero's own sheet
-        // ('phantom' -> phantom-idle ... phantom-death, which also has slash and dash).
+        // Animation prefix: the kit's 'player-*' / 'enemy-*' strips, a hero's own sheet
+        // ('phantom' -> phantom-idle ... phantom-death, which also has slash and dash), or
+        // a regular enemy's sheet ('nk-enemy-rusher' -> -idle, -move, -attack, -death).
         this.anim = anim || kind;
         const own = this.anim !== kind;
-        this.names = { idle: 'idle', run: 'run', jump: 'jump', fall: 'fall', attack: own ? 'slash' : 'attack', dash: own ? 'dash' : 'run', hit: 'hit', death: 'death' };
+        this.names = kind === 'enemy'
+            ? { idle: 'idle', move: own ? 'move' : 'walk', attack: 'attack', death: 'death' }
+            : { idle: 'idle', run: 'run', jump: 'jump', fall: 'fall', attack: own ? 'slash' : 'attack', dash: own ? 'dash' : 'run', hit: 'hit', death: 'death' };
         this.hitbox = owner.sprite;
         this.baseTint = baseTint;
-        this.bodyOffsetX = -1.5 * scale; // body centre sits 1.5 source px left of frame centre
+        // Kit and hero sheets: body centre 1.5 source px left of frame centre. Enemy art is centred.
+        this.bodyOffsetX = kind === 'enemy' && own ? 0 : -1.5 * scale;
         this.lastHp = owner.hp;
         this.hitPoseUntil = 0;
         this.dying = false;
@@ -260,12 +266,10 @@ export class CharacterSkin {
 
     pickEnemyAnim() {
         const e = this.owner;
-        if (e.state === 'telegraph' || e.state === 'lunge' || e.state === 'dive' || e.state === 'aim' || e.state === 'charge') {
-            return 'enemy-attack';
-        }
-        if (e.hovers) return 'enemy-idle'; // the boss and drones glide, they don't walk
-        if (Math.abs(this.hitbox.body.velocity.x) > 10) return 'enemy-walk';
-        return 'enemy-idle';
+        if (['telegraph', 'lunge', 'dive', 'aim', 'charge', 'strike', 'bash'].includes(e.state)) return this.key('attack');
+        if (e.hovers) return this.key('idle'); // the boss and drones glide, they don't walk
+        if (Math.abs(this.hitbox.body.velocity.x) > 10) return this.key('move');
+        return this.key('idle');
     }
 
     /**

@@ -50,13 +50,15 @@ import {
 import {
     preloadSprites, createAnimations, CharacterSkin, SPRITE_SCALE,
 } from '../sprites.js';
+import { enemyArtKey } from '../art/enemySprites.js';
 
-// Spawn data per wave key: marker colour/size, skin tint/scale and constructor.
+// Spawn data per wave key: marker colour/size, art (its own pixel-art sheet in
+// src/art/enemySprites.js, drawn at scale 1) and constructor.
 // Phase T archetypes: same spawn data shape, built from CONFIG.ARCHETYPES.
-const archetypeType = (type, scale) => {
+const archetypeType = (type) => {
     const d = CONFIG.ARCHETYPES[type];
     return {
-        color: d.color, markerW: d.w, markerH: d.h, tint: d.tint, scale,
+        color: d.color, markerW: d.w, markerH: d.h, art: type,
         create: (scene, x, y, onShot) => new ARCHETYPE_CLASSES[type](scene, x, y, onShot),
     };
 };
@@ -64,30 +66,29 @@ const archetypeType = (type, scale) => {
 const ENEMY_TYPES = {
     stalker: archetypeType('stalker'),
     aegis: archetypeType('aegis'),
-    brute: archetypeType('brute', 3),
+    brute: archetypeType('brute'),
     sniper: archetypeType('sniper'),
-    swarm: archetypeType('swarm', 1.5),
+    swarm: archetypeType('swarm'),
     rusher: {
-        color: CONFIG.RUSHER_COLOR, markerW: 28, markerH: 44, tint: null, scale: undefined,
+        color: CONFIG.RUSHER_COLOR, markerW: 28, markerH: 44, art: 'rusher',
         create: (scene, x, y) => new RusherEnemy(scene, x, y),
     },
     gunner: {
-        color: CONFIG.GUNNER_COLOR, markerW: 28, markerH: 44, tint: 0xc9a0ff, scale: undefined,
+        color: CONFIG.GUNNER_COLOR, markerW: 28, markerH: 44, art: 'gunner',
         create: (scene, x, y, onShot) => new GunnerEnemy(scene, x, y, onShot),
     },
     drone: {
-        color: CONFIG.DRONE_TINT, markerW: CONFIG.DRONE_WIDTH, markerH: CONFIG.DRONE_HEIGHT,
-        tint: CONFIG.DRONE_TINT, scale: undefined,
+        color: CONFIG.DRONE_TINT, markerW: CONFIG.DRONE_WIDTH, markerH: CONFIG.DRONE_HEIGHT, art: 'drone',
         create: (scene, x, y) => new DroneEnemy(scene, x, y),
     },
     turret: {
-        color: CONFIG.TURRET_TINT, markerW: CONFIG.TURRET_WIDTH, markerH: CONFIG.TURRET_HEIGHT,
-        tint: CONFIG.TURRET_TINT, scale: CONFIG.TURRET_SPRITE_SCALE,
+        color: CONFIG.TURRET_TINT, markerW: CONFIG.TURRET_WIDTH, markerH: CONFIG.TURRET_HEIGHT, art: 'turret',
         create: (scene, x, y, onShot) => new TurretEnemy(scene, x, y, onShot),
     },
     // Splitter mini-boss (CONFIG.SPLITTER): a big rusher; spawnEnemy's opts.clone makes its clones.
+    // Mini-boss art is a later pass: it keeps the rusher's sheet, scaled up and tinted.
     splitter: {
-        color: CONFIG.SPLITTER.tint, markerW: 52, markerH: 76, tint: CONFIG.SPLITTER.tint, scale: undefined,
+        color: CONFIG.SPLITTER.tint, markerW: 52, markerH: 76, art: 'rusher', tint: CONFIG.SPLITTER.tint,
         create: (scene, x, y) => new RusherEnemy(scene, x, y),
         setup(enemy, { clone }) {
             const S = CONFIG.SPLITTER;
@@ -2276,11 +2277,14 @@ export class GameScene extends Phaser.Scene {
             this.physics.add.collider(enemy.sprite, this.arena.moving);
             this.physics.add.collider(enemy.sprite, this.hazards.barrierGroup);
         }
-        // One trooper sprite for every type; tints and scale tell them apart.
-        const scale = (def.scale ?? SPRITE_SCALE) * sizeMult;
+        // Each type's own sheet at scale 1 (the Splitter's size comes from sizeMult). Elites
+        // keep their tint and scale: that marks the Elite, not the type.
+        const art = this.anims.exists(`${enemyArtKey(def.art)}-idle`) ? enemyArtKey(def.art) : null;
+        const scale = (art ? 1 : SPRITE_SCALE) * sizeMult;
         enemy.skin = new CharacterSkin(this, enemy, 'enemy', {
-            baseTint: mod ? CONFIG.ELITE_TINT : def.tint,
+            baseTint: mod ? CONFIG.ELITE_TINT : def.tint ?? null,
             scale: mod ? scale * CONFIG.ELITE_SCALE : scale,
+            anim: art,
         });
         this.skins.push(enemy.skin);
         if (mod) this.addEliteAura(enemy);
