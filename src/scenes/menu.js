@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { CONFIG } from '../config.js';
 import { audio } from '../audio.js';
-import { preloadSprites, createAnimations, addBackdrop } from '../sprites.js';
+import { preloadSprites, createAnimations, addBackdrop, heroPreview } from '../sprites.js';
 import {
     UPGRADES, getShards, loadUpgrades, effectiveStats, buyUpgrade, isAutomatedBrowser,
     loadWeapons, getEquippedWeapon, equipWeapon, unlockWeapon,
@@ -14,7 +14,6 @@ import { touchControlsEnabled, touchDeviceDetected, requestLandscapeFullscreen }
 import { pads } from '../gamepad.js';
 import { firstKeyEvent } from '../keyonce.js';
 import { CHARACTERS, CHARACTER_ORDER, characterStatLines, unlockText } from '../characters.js';
-import { CHARACTERS as CHARACTER_DATA } from '../data/characters.js';
 import { getCharacterState, ownsCharacter, acquireCharacter, selectCharacter, syncCharacterUnlocks, characterEarned } from '../save.js';
 
 const MONO = { fontFamily: CONFIG.UI_FONT };
@@ -1397,8 +1396,9 @@ export class MenuScene extends Phaser.Scene {
                 .setInteractive({ useHandCursor: true });
             const stripe = this.add.rectangle(x, top, CHAR_CARD_W, 4, ch.color).setOrigin(0);
             const name = this.add.text(x + 14, top + (compact ? 12 : 16), `[${i + 1}] ${ch.name}`, { ...MONO, fontSize: compact ? '17px' : '19px', fontStyle: 'bold', color: hex(ch.color) });
-            // Heroes with a preview (top right) wrap their blurb short of it.
-            const hasArt = !!CHARACTER_DATA[id].art;
+            // Every hero has a preview (top right): its own sheet, or the tinted kit strip.
+            const look = heroPreview(id);
+            const hasArt = !!(look && this.anims.exists(look.anim));
             const blurb = this.add.text(x + 14, top + (compact ? 38 : 48), ch.blurb, {
                 ...MONO, fontSize: compact ? '11px' : '12px', color: '#aab0bf', wordWrap: { width: CHAR_CARD_W - 28 - (hasArt ? 44 : 0), useAdvancedWrap: true },
             });
@@ -1406,11 +1406,11 @@ export class MenuScene extends Phaser.Scene {
             const passive = this.add.text(x + 14, top + (compact ? 182 : 186), ch.passiveText, {
                 ...MONO, fontSize: compact ? '10px' : '11px', color: '#9fffe0', wordWrap: { width: CHAR_CARD_W - 28, useAdvancedWrap: true }, lineSpacing: compact ? 1 : 2,
             });
-            // Own-sheet heroes show their idle animation in the card's corner (the preview).
-            const art = CHARACTER_DATA[id].art;
-            const preview = art && this.anims.exists(`${art.anim}-idle`)
-                ? this.add.sprite(x + CHAR_CARD_W - 30, top + (compact ? 64 : 78), art.sheet).setOrigin(0.5, 1).setScale(2).play(`${art.anim}-idle`)
+            // The hero's idle animation in the card's corner (the preview).
+            const preview = hasArt
+                ? this.add.sprite(x + CHAR_CARD_W - 30, top + (compact ? 64 : 78), look.texture).setOrigin(0.5, 1).setScale(2).play(look.anim)
                 : null;
+            if (preview && look.tint !== null) preview.setTint(look.tint);
             const how = this.add.text(x + CHAR_CARD_W / 2, top + CHAR_CARD_H - 52, '', { ...MONO, fontSize: '11px', color: '#7a8496', align: 'center' }).setOrigin(0.5);
             const state = this.add.text(x + CHAR_CARD_W / 2, top + CHAR_CARD_H - 24, '', { ...MONO, fontSize: '15px', fontStyle: 'bold' }).setOrigin(0.5);
             bg.on('pointerdown', (p, _x, _y, event) => {

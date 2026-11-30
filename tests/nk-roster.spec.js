@@ -232,7 +232,8 @@ test('Characters panel: all 8 heroes, the new four pick with 5-8 and show an idl
         }));
     });
     expect(panel.map((c) => c.id)).toEqual([...OLD_HEROES, ...NEW_HEROES, 'SWORDSMAN', 'CYBER_NINJA']);
-    for (const c of panel.slice(0, 4)) expect(c.preview).toBeNull();
+    // Kit heroes preview the kit idle strip (tinted like in a run).
+    for (const c of panel.slice(0, 4)) expect(c.preview).toEqual({ tex: 'player-idle-sheet', anim: 'player-idle', playing: true, visible: true });
     for (const c of panel.slice(4, 8)) {
         const art = CHARACTERS[c.id].art;
         expect(c.preview).toEqual({ tex: art.sheet, anim: `${art.anim}-idle`, playing: true, visible: true });
@@ -278,7 +279,7 @@ test('Loadout: the new heroes and arenas are in the columns; a hero preview play
             const art = CHARACTERS[s.sel.character].art;
             expect(s.hero).toEqual({ tex: art.sheet, anim: `${art.anim}-idle` });
         } else {
-            expect(s.hero).toBeNull();
+            expect(s.hero).toEqual({ tex: 'player-idle-sheet', anim: 'player-idle' }); // kit heroes: the kit idle strip
         }
         await page.keyboard.press('ArrowRight');
     }
@@ -299,7 +300,7 @@ test('Loadout: the new heroes and arenas are in the columns; a hero preview play
             expect(moved.every((d) => d > 0)).toBe(true);
             expect(moved[0]).toBeLessThan(moved[2]); // the back layer drifts slower than the front (in screen px)
         } else {
-            expect(s.arena.n).toBe(0);
+            expect(s.arena.n).toBe(2); // no art: the kit backdrop (bg-far + bg-towers), tinted
         }
         await page.keyboard.press('ArrowRight');
     }

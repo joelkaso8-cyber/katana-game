@@ -14,7 +14,7 @@
 import Phaser from 'phaser';
 import { CONFIG } from '../config.js';
 import { audio } from '../audio.js';
-import { addBackdrop, preloadSprites, createAnimations } from '../sprites.js';
+import { addBackdrop, preloadSprites, createAnimations, heroPreview } from '../sprites.js';
 import { pads } from '../gamepad.js';
 import { firstKeyEvent } from '../keyonce.js';
 import { CHARACTERS as CHARACTER_DATA } from '../data/characters.js';
@@ -281,7 +281,7 @@ export class LoadoutScene extends Phaser.Scene {
             ? this.add.sprite(ch.x + PREVIEW.w / 2, ch.y + PREVIEW.h - 4, 'player').setOrigin(0.5, 1).setScale(3).setVisible(false)
             : null;
         const bi = box('biome');
-        this.arenaPreview = { col: bi ? bi.col : null, layers: [], mapId: null, frame: null, t: 0 };
+        this.arenaPreview = { col: bi ? bi.col : null, layers: [], mapId: null, optionId: null, frame: null, bg: null, t: 0 };
         const we = box('weapon');
         this.weaponPreview = we ? { x: we.x + PREVIEW.w / 2, y: we.y + PREVIEW.h / 2, img: null, glow: null, id: null } : null;
         const ab = box('ability');
@@ -291,12 +291,14 @@ export class LoadoutScene extends Phaser.Scene {
     refreshPreviews() {
         const hp = this.heroPreview;
         if (hp) {
-            const art = CHARACTER_DATA[this.selection.character] && CHARACTER_DATA[this.selection.character].art;
-            const key = art ? `${art.anim}-idle` : null;
-            const show = !!(key && this.anims.exists(key));
+            // Own sheet, or the kit idle strip tinted like in a run (KAIRO, VEX, TITAN-09, NYX).
+            const look = heroPreview(this.selection.character);
+            const show = !!(look && this.anims.exists(look.anim));
             hp.setVisible(show);
             if (show) {
-                if (!hp.anims.currentAnim || hp.anims.currentAnim.key !== key) hp.play(key);
+                if (!hp.anims.currentAnim || hp.anims.currentAnim.key !== look.anim) hp.play(look.anim);
+                if (look.tint !== null) hp.setTint(look.tint);
+                else hp.clearTint();
                 hp.setAlpha(this.avail.character[this.selection.character] ? 1 : 0.35);
             }
         }
@@ -305,28 +307,38 @@ export class LoadoutScene extends Phaser.Scene {
         const ap = this.arenaPreview;
         if (!ap || !ap.col) return;
         const o = BIOME_OPTIONS.find((x) => x.id === this.selection.biome);
-        const map = o && o.mapId ? MAPS[o.mapId] : null;
-        const mapId = map && map.art ? map.id : null;
-        if (mapId === ap.mapId) return;
+        if (!o || o.id === ap.optionId) return;
+        // Endless previews its first biome; the campaign has no map (its first stage's kit look).
+        const mapId = o.mapId || (o.rotation && o.rotation[0]) || null;
+        const map = mapId ? MAPS[mapId] : null;
         for (const l of ap.layers) l.img.destroy();
         if (ap.frame) ap.frame.destroy();
+        if (ap.bg) ap.bg.destroy();
         ap.layers = [];
-        ap.frame = null;
-        ap.mapId = mapId;
-        if (!mapId) return;
+        ap.optionId = o.id;
+        ap.mapId = map ? map.id : null;
         const W = PREVIEW.w - 2;
         const H = PREVIEW.h - 2;
         const x0 = ap.col.rect.x + PREVIEW.x + 1;
         const y0 = ap.col.rect.y + PREVIEW.y + 1;
-        for (const l of map.art.layers) {
+        const theme = CONFIG.THEMES[0];
+        ap.bg = this.add.rectangle(x0, y0, W, H, map ? map.palette.bg : theme.bg).setOrigin(0, 0);
+        // Art maps: their image layers. The others: the kit backdrop the arena draws for
+        // them (bg-far + bg-towers), tinted with the map's accent like in a run.
+        const tint = map ? map.palette.accent : theme.backdropTint;
+        const layers = map && map.art
+            ? map.art.layers.map((l) => ({ key: l.key, scrollFactor: l.scrollFactor, tint: null, alpha: 1 }))
+            : [{ key: 'bg-far', scrollFactor: 0.1, tint, alpha: 0.9 }, { key: 'bg-towers', scrollFactor: 0.3, tint, alpha: 0.7 }];
+        for (const l of layers) {
             if (!this.textures.exists(l.key)) continue;
             const src = this.textures.get(l.key).getSourceImage();
             const k = W / src.width;
-            const img = this.add.tileSprite(x0, y0, W, H, l.key).setOrigin(0, 0).setTileScale(k);
+            const img = this.add.tileSprite(x0, y0, W, H, l.key).setOrigin(0, 0).setTileScale(k).setAlpha(l.alpha);
+            if (typeof l.tint === 'number') img.setTint(l.tint);
             img.tilePositionY = Math.max(0, src.height - H / k);
             ap.layers.push({ img, scrollFactor: l.scrollFactor, k });
         }
-        ap.frame = this.add.rectangle(x0, y0, W, H).setOrigin(0, 0).setStrokeStyle(1, map.palette.accent, 0.9);
+        ap.frame = this.add.rectangle(x0, y0, W, H).setOrigin(0, 0).setStrokeStyle(1, map ? map.palette.accent : ACCENT, 0.9);
     }
 
     /** The equipped blade drawn once per weapon into a texture, then shown with a neon glow. */
