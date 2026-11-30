@@ -26,6 +26,9 @@ function overlap(a, b) {
     return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
 
+// Telegraph cue (audio.playTelegraph) each archetype plays as it enters 'telegraph'.
+const TELEGRAPH_CUES = { stalker: 'stalker', aegis: 'emp', brute: 'brute', sniper: 'sniper', swarm: 'stalker' };
+
 class Archetype {
     constructor(scene, x, y, type) {
         const d = A[type];
@@ -54,6 +57,7 @@ class Archetype {
     }
 
     setState(state, ms) {
+        if (state === 'telegraph' && this.state !== 'telegraph') audio.playTelegraph(TELEGRAPH_CUES[this.type]);
         this.state = state;
         this.stateTimer = ms;
     }

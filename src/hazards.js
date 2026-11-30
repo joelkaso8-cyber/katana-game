@@ -128,6 +128,7 @@ export class Hazards {
             if (v.t <= 0) {
                 if (v.phase === 'idle') {
                     v.phase = 'telegraph';
+                    audio.playTelegraph('geyser');
                     v.t += CONFIG.VENT_TELEGRAPH_MS;
                 } else if (v.phase === 'telegraph') {
                     v.phase = 'active';

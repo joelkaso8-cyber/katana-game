@@ -190,6 +190,82 @@ export class SoundFX {
 
     // ----- Effects -----
 
+    /**
+     * A subtle cue as an attack or hazard starts its warning: 'sniper' / 'laser' rising
+     * sweep, 'brute' / 'geyser' low rumble, 'stalker' / 'teleport' reversed shimmer,
+     * 'emp' pulsing rise, anything else a short blip. Every cue ends in one gain node
+     * (peak <= 0.12) on this.bus, so mute and the SFX setting apply as for any effect.
+     */
+    playTelegraph(kind) {
+        const c = this.ctx;
+        if (!this.canPlay() || !c || !this.bus || c.state !== 'running' || !settings.get('sfx')) return;
+        const now = c.currentTime;
+        const out = c.createGain();
+        out.connect(this.bus);
+        const envelope = (peak, attack, dur) => {
+            out.gain.setValueAtTime(0.0001, now);
+            out.gain.linearRampToValueAtTime(Math.min(0.12, peak), now + attack);
+            out.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+        };
+        const osc = (type, from, to, dur) => {
+            const o = c.createOscillator();
+            o.type = type;
+            o.frequency.setValueAtTime(from, now);
+            if (to) o.frequency.exponentialRampToValueAtTime(to, now + dur);
+            o.start(now);
+            o.stop(now + dur + 0.02);
+            return o;
+        };
+        switch (kind) {
+            case 'sniper':
+            case 'laser':
+                osc('sine', 1200, 2400, 0.18).connect(out);
+                envelope(0.08, 0.02, 0.18);
+                break;
+            case 'brute':
+            case 'geyser':
+                osc('triangle', 70, 55, 0.35).connect(out);
+                envelope(0.12, 0.15, 0.35);
+                break;
+            case 'stalker':
+            case 'teleport': {
+                // Reversed feel: band-passed noise that swells in and cuts off sharply.
+                const src = this.noiseSource(0.25);
+                const bp = c.createBiquadFilter();
+                bp.type = 'bandpass';
+                bp.Q.value = 4;
+                bp.frequency.setValueAtTime(3000, now);
+                bp.frequency.exponentialRampToValueAtTime(6000, now + 0.25);
+                src.connect(bp).connect(out);
+                out.gain.setValueAtTime(0.0001, now);
+                out.gain.exponentialRampToValueAtTime(0.1, now + 0.22);
+                out.gain.linearRampToValueAtTime(0.0001, now + 0.25);
+                src.start(now);
+                break;
+            }
+            case 'emp': {
+                // A rising square, amplitude-modulated by an 18 Hz LFO (gain 0..1).
+                const am = c.createGain();
+                am.gain.value = 0.5;
+                const depth = c.createGain();
+                depth.gain.value = 0.5;
+                osc('sine', 18, null, 0.3).connect(depth).connect(am.gain);
+                osc('square', 220, 440, 0.3).connect(am).connect(out);
+                envelope(0.07, 0.25, 0.3);
+                break;
+            }
+            default: {
+                const src = this.noiseSource(0.04);
+                const hp = c.createBiquadFilter();
+                hp.type = 'highpass';
+                hp.frequency.value = 2500;
+                src.connect(hp).connect(out);
+                envelope(0.08, 0.005, 0.04);
+                src.start(now);
+            }
+        }
+    }
+
     playSlash() {
         this.noise({ dur: 0.08, vol: 0.35, highpass: 1500 });
         this.tone({ freq: 920, freqEnd: 280, dur: 0.08, type: 'sawtooth', vol: 0.15 });

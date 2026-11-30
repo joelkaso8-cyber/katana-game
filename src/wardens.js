@@ -12,8 +12,14 @@ import { CONFIG } from './config.js';
 import { BossEnemy, PhantomEnemy } from './enemy.js';
 import { Bullet } from './bullet.js';
 import { WARDEN_RULES } from './data/biomeWaves.js';
+import { audio } from './audio.js';
 
 const TELEGRAPH_COLOR = 0xffaa22;
+// Telegraph cue per move (audio.playTelegraph); shotSpread, orbitShots and windSlash use the default blip.
+const MOVE_CUES = {
+    aimedShot: 'sniper', laserSweep: 'laser', plasmaGeyser: 'geyser', dash: 'brute', billboardDrop: 'brute',
+    teleportBehind: 'teleport', gustPush: 'stalker', singularityPull: 'emp',
+};
 const FLASH = 0xffffff;
 
 const playerRect = (pl) => ({
@@ -210,6 +216,7 @@ export class WardenPattern {
             this.step = this.steps[this.index % this.steps.length];
             this.index++;
             this.phase = 'telegraph';
+            audio.playTelegraph(MOVE_CUES[this.step.move]);
             this.timer = (this.step.telegraphMs ?? 0) * this.telegraphMult;
             const m = MOVES[this.step.move];
             if (m.telegraph) m.telegraph(this.w, this.step, target, this.fx);

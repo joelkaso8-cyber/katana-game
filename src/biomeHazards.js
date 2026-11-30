@@ -19,6 +19,10 @@
 //   scrapCover      destructible piles: hitRect() takes slashes, blocksShot() stops
 //                   enemy shots; a broken pile's tweens are killed before it goes
 import { CONFIG } from './config.js';
+import { audio } from './audio.js';
+
+// Telegraph cue per hazard kind, played once as an item enters its 'warn' phase.
+const WARN_CUES = { laser: 'laser', steam: 'geyser', wind: 'stalker', surge: 'emp', beam: 'laser', emp: 'emp' };
 
 const DEPTH = 7;
 const heroRect = (pl) => ({
@@ -205,10 +209,19 @@ export class BiomeHazards {
         const zone = new Map(heroes.map((pl) => [pl, 1]));
         const traction = new Map(heroes.map((pl) => [pl, 1]));
         let jammed = false;
+        const cued = new Set(); // one cue per hazard kind per tick: in-sync items share it
+        const cue = (it, phase) => {
+            if (phase !== it.lastPhase && phase === 'warn' && !cued.has(it.kind)) {
+                cued.add(it.kind);
+                audio.playTelegraph(WARN_CUES[it.kind]);
+            }
+            it.lastPhase = phase;
+        };
         for (const it of this.items) {
             const h = it.h;
             if (it.kind === 'laser') {
                 const phase = cyclePhase(this.time, h.offMs, h.warnMs, h.activeMs);
+                cue(it, phase);
                 it.g.setAlpha(phase === 'live' ? 0.85 : phase === 'warn' ? (Math.floor(this.time / 80) % 2 ? 0.35 : 0.1) : 0);
                 if (phase !== 'live') continue;
                 const r = { x: it.x - h.width / 2, y: 0, w: h.width, h: CONFIG.WORLD_HEIGHT };
@@ -222,6 +235,7 @@ export class BiomeHazards {
                 }
             } else if (it.kind === 'steam') {
                 const phase = cyclePhase(this.time, h.offMs, h.warnMs, h.activeMs);
+                cue(it, phase);
                 it.g.setAlpha(phase === 'live' ? 0.3 : phase === 'warn' ? 0.1 : 0);
                 if (phase !== 'live') continue;
                 const r = { x: it.x - h.width / 2, y: CONFIG.GROUND_TOP - h.height, w: h.width, h: h.height };
@@ -237,6 +251,7 @@ export class BiomeHazards {
                 it.dir = h.directions[gust % h.directions.length];
                 const warn = p < h.warnMs;
                 const live = p >= h.warnMs && p < h.warnMs + h.durationMs;
+                cue(it, warn ? 'warn' : live ? 'live' : 'off');
                 it.g.setAlpha(live ? 0.06 : warn ? 0.03 : 0);
                 if (!live) continue;
                 for (const pl of heroes) {
@@ -255,6 +270,7 @@ export class BiomeHazards {
                 }
             } else if (it.kind === 'surge') {
                 const phase = cyclePhase(this.time, h.offMs, h.warnMs, h.activeMs);
+                cue(it, phase);
                 const flick = Math.floor(this.time / 70) % 2;
                 it.g.setFillStyle(h.color, phase === 'live' ? (flick ? 0.35 : 0.22) : phase === 'warn' ? 0.06 : 0);
                 it.g.setStrokeStyle(2, h.color, phase === 'live' ? 0.9 : phase === 'warn' ? (flick ? 0.6 : 0.15) : 0);
@@ -273,6 +289,7 @@ export class BiomeHazards {
                 // Each beam runs the same cycle, shifted by its offsetMs.
                 const period = h.offMs + h.warnMs + h.activeMs;
                 const phase = cyclePhase(this.time + period - (it.b.offsetMs % period), h.offMs, h.warnMs, h.activeMs);
+                cue(it, phase);
                 it.g.setAlpha(phase === 'live' ? 0.9 : phase === 'warn' ? (Math.floor(this.time / 80) % 2 ? 0.4 : 0.12) : 0);
                 if (phase !== 'live') continue;
                 const r = { x: it.b.x0, y: it.b.y - h.thickness / 2, w: it.b.x1 - it.b.x0, h: h.thickness };
@@ -282,6 +299,7 @@ export class BiomeHazards {
                 const warnFrom = h.periodMs - h.jamMs - h.warnMs;
                 const warn = p >= warnFrom && p < warnFrom + h.warnMs;
                 const jam = p >= warnFrom + h.warnMs;
+                cue(it, warn ? 'warn' : jam ? 'live' : 'off');
                 jammed = jammed || jam;
                 if (warn) {
                     const k = (p - warnFrom) / h.warnMs;
