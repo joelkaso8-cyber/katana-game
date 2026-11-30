@@ -326,19 +326,6 @@ export class MenuScene extends Phaser.Scene {
         this.guideBtn.on('pointerout', () => this.guideBtn.setFillStyle(0x11151d));
         this.guideBtn.on('pointerdown', (p) => { if (!p.rightButtonDown() && !this.pointerLocked()) this.openGuide(); });
 
-        // NEON SOVEREIGN: the top-down roguelite mode (its own scenes, see TASKS.md). Key N.
-        const sovX = CONFIG.ARENA_WIDTH - 130;
-        this.sovBtn = this.add
-            .rectangle(sovX, 40, 230, 40, 0x11151d)
-            .setStrokeStyle(2, 0xff2bd6)
-            .setInteractive({ useHandCursor: true });
-        this.add
-            .text(sovX, 40, 'NEON SOVEREIGN  N', { ...MONO, fontSize: '15px', fontStyle: 'bold', color: '#ff2bd6' })
-            .setOrigin(0.5);
-        this.sovBtn.on('pointerover', () => this.sovBtn.setFillStyle(0x1a2230));
-        this.sovBtn.on('pointerout', () => this.sovBtn.setFillStyle(0x11151d));
-        this.sovBtn.on('pointerdown', (p) => { if (!p.rightButtonDown() && !this.pointerLocked() && !this.activeModal) this.startSovereign(); });
-
         // DAILY RUN (key D), below y 70 so the top-left corner stays empty (phase-m clicks there): today's seed (YYYYMMDD) with the saved loadout, ranked per hero.
         this.dailyBtn = this.add
             .rectangle(130, 96, 230, 40, 0x11151d)
@@ -607,7 +594,6 @@ export class MenuScene extends Phaser.Scene {
             const muted = audio.toggleMute();
             this.message.setColor('#8899aa').setText(muted ? 'Sound off (M).' : 'Sound on (M).');
         } else if (event.keyCode === K.SPACE || event.keyCode === K.ENTER) this.startMission();
-        else if (event.keyCode === K.N) this.startSovereign();
         else if (event.keyCode === K.D) this.startDaily();
     }
 
@@ -655,12 +641,6 @@ export class MenuScene extends Phaser.Scene {
         const a = getAssist();
         this.assistTitle.setText(`ASSIST  ${assistActive(a) ? 'ON · unranked' : 'OFF'}`);
         for (const r of this.assistRows) r.text.setText(`${r.label}  ${r.fmt(a[r.key])}`);
-    }
-
-    startSovereign() {
-        if (this.starting) return;
-        this.starting = true;
-        this.scene.start('SovBoot', { next: 'SovMenu' });
     }
 
     /** Touch only: show the "turn sideways" hint while the screen is taller than wide. */
