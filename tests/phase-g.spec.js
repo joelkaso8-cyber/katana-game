@@ -141,7 +141,7 @@ test('Armory: unlocking TWIN_DAGGERS persists across a scene restart and a reloa
             label: window.__NEON.scene.getScene('MenuScene').armoryLabel.text,
         };
     });
-    expect(reloaded.weapons).toEqual({ KATANA: true, HEAVY_CLAYMORE: false, TWIN_DAGGERS: true, RAIL_SPEAR: false });
+    expect(reloaded.weapons).toEqual({ KATANA: true, HEAVY_CLAYMORE: false, TWIN_DAGGERS: true, RAIL_SPEAR: false, NEON_KATANA: true, CHRONO_BLADE: true, GRAVITY_DAGGER: true });
     expect(reloaded.equipped).toBe('TWIN_DAGGERS');
     expect(reloaded.label).toContain('TWIN KUNAI');
     expect(errors).toEqual([]);

@@ -127,9 +127,9 @@ const anim = (page, slot = 0) => page.evaluate((i) => {
 test.describe('registry (Node)', () => {
     test('new heroes, abilities, arenas and asset keys never shadow existing ones', () => {
         expect(CHARACTER_ORDER.slice(0, 4)).toEqual(OLD_HEROES);           // originals first, unchanged
-        expect(CHARACTER_ORDER.slice(4)).toEqual(NEW_HEROES);
+        expect(CHARACTER_ORDER.slice(4, 8)).toEqual(NEW_HEROES);
         expect(MAP_ORDER.slice(0, 4)).toEqual(OLD_MAPS);
-        expect(MAP_ORDER.slice(4)).toEqual(NEW_MAPS);
+        expect(MAP_ORDER.slice(4, 8)).toEqual(NEW_MAPS);
         for (const id of OLD_HEROES) expect(CHARACTERS[id].art).toBeUndefined();   // kit heroes keep the tinted strips
         for (const id of OLD_MAPS) expect(MAPS[id].art).toBeUndefined();
         const animKeys = [];
@@ -155,8 +155,8 @@ test.describe('registry (Node)', () => {
         for (const k of assetKeys) expect(k.startsWith('nk-'), k).toBe(true);
         // Kit animation keys and textures are 'player-*' / 'enemy-*': no overlap.
         for (const k of animKeys) expect(/^(player|enemy)-/.test(k)).toBe(false);
-        expect(new Set(MAP_ORDER).size).toBe(8);
-        expect(new Set(CHARACTER_ORDER).size).toBe(8);
+        expect(new Set(MAP_ORDER).size).toBe(11);   // + Cyber Arena's 3
+        expect(new Set(CHARACTER_ORDER).size).toBe(10); // + Cyber Arena's 2
     });
 
     test('the roster stays balanced: no new hero beats every original on HP, speed and dash together', () => {
@@ -231,9 +231,9 @@ test('Characters panel: all 8 heroes, the new four pick with 5-8 and show an idl
             preview: c.preview ? { tex: c.preview.texture.key, anim: c.preview.anims.currentAnim && c.preview.anims.currentAnim.key, playing: c.preview.anims.isPlaying, visible: c.preview.visible } : null,
         }));
     });
-    expect(panel.map((c) => c.id)).toEqual([...OLD_HEROES, ...NEW_HEROES]);
+    expect(panel.map((c) => c.id)).toEqual([...OLD_HEROES, ...NEW_HEROES, 'SWORDSMAN', 'CYBER_NINJA']);
     for (const c of panel.slice(0, 4)) expect(c.preview).toBeNull();
-    for (const c of panel.slice(4)) {
+    for (const c of panel.slice(4, 8)) {
         const art = CHARACTERS[c.id].art;
         expect(c.preview).toEqual({ tex: art.sheet, anim: `${art.anim}-idle`, playing: true, visible: true });
         expect(c.state).toBe('SELECT');
@@ -274,7 +274,7 @@ test('Loadout: the new heroes and arenas are in the columns; a hero preview play
     for (let i = 0; i < CHARACTER_ORDER.length; i++) {
         const s = await L();
         seenHeroes.push(s.sel.character);
-        if (NEW_HEROES.includes(s.sel.character)) {
+        if (CHARACTERS[s.sel.character].art) { // own-sheet heroes (the new four + Cyber Arena's two)
             const art = CHARACTERS[s.sel.character].art;
             expect(s.hero).toEqual({ tex: art.sheet, anim: `${art.anim}-idle` });
         } else {
@@ -290,7 +290,7 @@ test('Loadout: the new heroes and arenas are in the columns; a hero preview play
         const s = await L();
         const o = BIOME_OPTIONS.find((x) => x.id === s.sel.biome);
         seenMaps.push(o.id);
-        if (o.mapId && NEW_MAPS.includes(o.mapId)) {
+        if (o.mapId && MAPS[o.mapId].art) { // art arenas (the new four + Cyber Arena's three)
             expect(s.arena.mapId).toBe(o.mapId);
             expect(s.arena.n).toBe(3);
             await page.waitForTimeout(300);

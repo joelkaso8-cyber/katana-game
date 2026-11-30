@@ -81,8 +81,8 @@ test('the eight characters follow the registry table; a fresh save runs Kairo (K
             floor: c.characterMaxHp(1, 'VEX'),
         };
     });
-    expect(data.order).toEqual(['KAZE', 'VEX', 'TITAN_X', 'NYX', 'PHANTOM', 'VOLT', 'RAZE', 'WRAITH']);
-    expect(data.names).toEqual(['KAIRO', 'VEX', 'TITAN-09', 'NYX', 'PHANTOM', 'VOLT', 'RAZE', 'WRAITH']);
+    expect(data.order).toEqual(['KAZE', 'VEX', 'TITAN_X', 'NYX', 'PHANTOM', 'VOLT', 'RAZE', 'WRAITH', 'SWORDSMAN', 'CYBER_NINJA']);
+    expect(data.names).toEqual(['KAIRO', 'VEX', 'TITAN-09', 'NYX', 'PHANTOM', 'VOLT', 'RAZE', 'WRAITH', 'SWORDSMAN', 'CYBER NINJA']);
     expect(data.table).toEqual([
         ['KAZE', 1, 1, 1, 0, 1, 'FLOW_STATE'],
         ['VEX', 1.25, 0.8, 1, 0.4, 2, 'AFTERIMAGE'],
@@ -92,6 +92,8 @@ test('the eight characters follow the registry table; a fresh save runs Kairo (K
         ['VOLT', 0.92, 1.25, 1.25, -0.05, 1, 'STATIC_CHARGE'],
         ['RAZE', 0.95, 1.3, 1.1, 0, 1, 'BLAST_STEP'],
         ['WRAITH', 1.05, 0.9, 1, 0.15, 1, 'SPECTRAL_ECHO'],
+        ['SWORDSMAN', 0.95, 1.15, 1.1, -0.2, 1, 'STEADFAST'],
+        ['CYBER_NINJA', 1.2, 0.9, 0.95, 0.2, 1, 'SHADOW_RUSH'],
     ]);
     expect(data.kaze).toEqual({
         id: 'KAZE', speed: 1, maxHp: 1, reach: 1, cdr: 0, airDashes: 1,
@@ -352,7 +354,7 @@ test('Characters panel: K opens it, 1-8 pick, ESC closes with the 150 ms lock (c
     await page.keyboard.press('k');
     let s = await menu();
     expect(s.modal).toBe('characters');
-    expect(s.states).toEqual(['SELECTED', 'SELECT', 'BUY  ◆ 500', 'BUY  ◆ 800', 'BUY  ◆ 600', 'BUY  ◆ 700', 'BUY  ◆ 900', 'BUY  ◆ 1000']);
+    expect(s.states).toEqual(['SELECTED', 'SELECT', 'BUY  ◆ 500', 'BUY  ◆ 800', 'BUY  ◆ 600', 'BUY  ◆ 700', 'BUY  ◆ 900', 'BUY  ◆ 1000', 'SELECT', 'SELECT']);
     await page.keyboard.press('2');
     s = await menu();
     expect(s.label).toBe('HERO · VEX');
