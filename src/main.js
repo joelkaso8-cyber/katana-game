@@ -54,3 +54,6 @@ if (debugEnabled()) installTestHooks(window.__NEON);
 
 // Dev only (compiled out of production): window.__feeltest / __bosstest / __perftest.
 if (import.meta.env.DEV) import('./systems/DevTests.js').then((m) => m.installDevTests(window.__NEON));
+
+// Dev only (compiled out of production): unlockHeroes() / ?unlock=heroes for playtesting.
+if (import.meta.env.DEV) import('./devUnlock.js').then((m) => m.installDevUnlock(window.__NEON));

@@ -733,7 +733,10 @@ test('Junkyard: a toxic puddle poisons (ticks without knockback, lingers after l
     expect(await page.evaluate(() => { const g = window.__NEON.scene.getScene('Game'); return g.biomeHazards.poisoned(g.player); })).toBe(false);
 
     // Scrap cover: an enemy shot stops on it (and chips it), then 2 more cuts break it.
+    // The wave keeps spawning gunners, so stray shots are cleared right before each step
+    // and the cuts run in one synchronous step (no frame for another shot to land).
     await page.evaluate(() => { window.__NEON.scene.getScene('Game').player.invincibleUntil = Infinity; });
+    await clearEnemies(page);
     const cover = await page.evaluate(async () => {
         const { Bullet } = await import('/src/bullet.js');
         const { CONFIG } = await import('/src/config.js');
@@ -742,7 +745,8 @@ test('Junkyard: a toxic puddle poisons (ticks without knockback, lingers after l
         window.__nkScrap = it;
         g.player.sprite.body.reset(it.x - 70, 650);
         g.player.facing = 1;
-        const b = new Bullet(g, it.x + 60, it.y, -CONFIG.BULLET_SPEED, 0);
+        // Fired from just past the pile's right edge, toward the hero behind it.
+        const b = new Bullet(g, it.x + it.w / 2 + 4, it.y, -CONFIG.BULLET_SPEED, 0);
         g.bullets.push(b);
         window.__nkShot = b;
         return { hp: it.hp };
@@ -754,25 +758,19 @@ test('Junkyard: a toxic puddle poisons (ticks without knockback, lingers after l
     });
     expect(chipped.hp).toBe(cover.hp - 1);         // the shot ended on the cover, not the hero
     expect(chipped.playerX).toBeLessThan(chipped.scrapX);
-    const cut = () => page.evaluate(() => {
+    const cuts = await page.evaluate(() => {
         const g = window.__NEON.scene.getScene('Game');
         const it = window.__nkScrap;
-        return g.biomeHazards.hitRect({ x: it.x - 30, y: it.y - 20, w: 60, h: 40 }, new Set());
+        for (const b of g.bullets) b.destroy();
+        g.bullets = [];
+        it.hp = 2;                                 // as the shot left it (asserted above)
+        const r = { x: it.x - 30, y: it.y - 20, w: 60, h: 40 };
+        const n1 = g.biomeHazards.hitRect(r, new Set());
+        const flash = g.tweens.getTweensOf(it.g).length; // the hit flash runs on its own tween
+        const n2 = g.biomeHazards.hitRect(r, new Set());
+        return { n1, flash, n2, broken: it.broken, active: it.g.active, tweens: g.tweens.getTweensOf(it.g).length, again: g.biomeHazards.hitRect(r, new Set()) };
     });
-    const first = await page.evaluate(() => {
-        const g = window.__NEON.scene.getScene('Game');
-        const it = window.__nkScrap;
-        const n = g.biomeHazards.hitRect({ x: it.x - 30, y: it.y - 20, w: 60, h: 40 }, new Set());
-        return { n, flash: g.tweens.getTweensOf(it.g).length }; // the hit flash runs on its own tween
-    });
-    expect(first).toEqual({ n: 1, flash: 1 });
-    expect(await cut()).toBe(1);
-    const broken = await page.evaluate(() => {
-        const g = window.__NEON.scene.getScene('Game');
-        const it = window.__nkScrap;
-        return { broken: it.broken, active: it.g.active, tweens: g.tweens.getTweensOf(it.g).length, again: g.biomeHazards.hitRect({ x: it.x - 30, y: it.y - 20, w: 60, h: 40 }, new Set()) };
-    });
-    expect(broken).toEqual({ broken: true, active: false, tweens: 0, again: 0 });
+    expect(cuts).toEqual({ n1: 1, flash: 1, n2: 1, broken: true, active: false, tweens: 0, again: 0 });
     expect(problems).toEqual([]);
 });
 
