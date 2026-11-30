@@ -18,7 +18,7 @@ const MONO = { fontFamily: CONFIG.UI_FONT };
 const ABILITY_RING = { r: 24, stroke: 4, gap: 24, y: 82 };
 
 /** The ability icon (abilities.js icon.shape) drawn with plain shapes. */
-function drawAbilityIcon(g, shape, x, y, s, color) {
+export function drawAbilityIcon(g, shape, x, y, s, color) {
     g.lineStyle(3, color, 1);
     g.fillStyle(color, 1);
     if (shape === 'diamond') {
@@ -50,6 +50,18 @@ function drawAbilityIcon(g, shape, x, y, s, color) {
         g.strokePoints([{ x: x + s * 0.4, y: y - s * 0.5 }, { x: x + s, y }, { x: x + s * 0.4, y: y + s * 0.5 }], false);
         g.lineStyle(2, color, 0.5);
         g.lineBetween(x - s * 0.1, y - s, x - s * 0.1, y + s);
+    } else if (shape === 'clock') {
+        // Chrono Shift: a clock face with two hands.
+        g.strokeCircle(x, y, s);
+        g.lineBetween(x, y, x, y - s * 0.7);
+        g.lineBetween(x, y, x + s * 0.5, y + s * 0.2);
+    } else if (shape === 'guard') {
+        // Deflect: a star burst round a core.
+        g.fillCircle(x, y, s * 0.28);
+        for (let i = 0; i < 8; i++) {
+            const a = (i * Math.PI) / 4;
+            g.lineBetween(x + Math.cos(a) * s * 0.45, y + Math.sin(a) * s * 0.45, x + Math.cos(a) * s, y + Math.sin(a) * s);
+        }
     } else {
         // spiral (and any new shape until it gets its own drawing)
         const pts = [];

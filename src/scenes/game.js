@@ -24,6 +24,9 @@ import { settings } from '../settings.js';
 import { SHOP_UPGRADES } from '../data/shop.js';
 import { HookBus } from '../systems/HookBus.js';
 import { AbilityController } from '../systems/AbilitySystem.js';
+import { ChronoField } from '../systems/ChronoField.js';
+import { CombatResolver } from '../systems/CombatResolver.js';
+import { addBloom, glowEnabled, setGlowEnabled } from '../vfx/glow.js';
 import { getLoadout, resolveRunConfig } from '../loadout.js';
 import { MAPS } from '../data/maps.js';
 import { WARDEN_RULES } from '../data/biomeWaves.js';
@@ -219,6 +222,11 @@ export class GameScene extends Phaser.Scene {
         this.vfx = new VFXManager(this);
         this.vfx.createOverlay();
         this.cameras.main.resetFX(); // no shake/flash carried over from a previous run
+        // Cyber Arena: enemy-only Chrono Shift time, the parry -> i-frames -> damage
+        // order for hits on the heroes, and the neon bloom (WebGL; G toggles it).
+        this.chrono = new ChronoField(this);
+        this.combat = new CombatResolver(this);
+        this.applyBloom();
 
         // Local co-op (Phase O): the menu's CO-OP lobby sets registry 'coop' = { p2Pad }.
         // Player 2 plays on that controller; Player 1 keeps keyboard, mouse and other pads.
@@ -259,6 +267,11 @@ export class GameScene extends Phaser.Scene {
             pl.setWeapon(this.weapon);
             const ch = this.characterOf(pl);
             pl.setCharacter(ch);
+            // Cyber Arena hero fields (data/characters.js): damage taken, Deflect window, trail colour.
+            const cd = CHARACTER_DATA[ch.id];
+            pl.damageTakenMult *= cd.stats.damageTaken ?? 1;
+            pl.parryWindowMs = cd.parryWindowMs ?? null;
+            pl.trailColor = cd.trailColor ?? cd.silhouette.colors[0];
             if (this.biomeMap) pl.setBiomeGravity(this.biomeMap.atmosphere.gravityScale);
             // Active ability: its own slot in the player's AbilitySystem. A co-op Player 2
             // on a hero of its own brings that hero's signature ability.
@@ -342,6 +355,7 @@ export class GameScene extends Phaser.Scene {
         // Pause menu (ESC, or Start on a controller through the UI scene).
         this.pauseMenuActive = false;
         this.input.keyboard.on('keydown-ESC', this.onPauseKey, this);
+        this.input.keyboard.on('keydown-G', this.toggleGlow, this);
         audio.duckMusic(false);
         audio.startMusic();
         this.events.on('skill-chosen', this.chooseSkill, this);
@@ -382,6 +396,7 @@ export class GameScene extends Phaser.Scene {
             this.input.keyboard.off('keydown-R', this.handleRestart, this);
             this.input.keyboard.off('keydown-M', this.toggleMute, this);
             this.input.keyboard.off('keydown-ESC', this.onPauseKey, this);
+            this.input.keyboard.off('keydown-G', this.toggleGlow, this);
             this.pauseMenuActive = false;
             audio.stopMusic(false); // the next run's create() asks for it again
             this.bounty = null;
@@ -627,7 +642,8 @@ export class GameScene extends Phaser.Scene {
     }
 
     /** TWIN KUNAI: every Nth landed slash hit throws a piercing kunai forward. */
-    onHookHit({ player: pl, source }) {
+    onHookHit({ player: pl, enemy, source }) {
+        if (pl && source === 'slash') this.cyberWeaponTrait(pl, enemy);
         if (!pl || source !== 'slash' || this.weapon.special.trait !== 'thrownKunai') return;
         const K = this.weapon.special.params;
         pl.slashHitCount = (pl.slashHitCount || 0) + 1;
@@ -667,8 +683,71 @@ export class GameScene extends Phaser.Scene {
         }
     }
 
+    /**
+     * Cyber Arena weapon traits on a landed slash: NEON KATANA refunds slow-mo energy,
+     * CHRONO BLADE winds the ability cooldown back, GRAVITY DAGGER tugs nearby enemies in.
+     */
+    cyberWeaponTrait(pl, enemy) {
+        const sp = this.weapon.special;
+        if (sp.trait === 'neonCharge') this.refundFocus(sp.params.focusRefund);
+        else if (sp.trait === 'chronoRefund' && pl.abilities.has('ability')) pl.abilities.reduce('ability', sp.params.chronoRefundMs);
+        else if (sp.trait === 'gravityPull' && enemy && !enemy.dead) this.gravityPull(enemy, sp.params);
+    }
+
+    /**
+     * GRAVITY DAGGER: every other grounded enemy within radius (and roughly level with
+     * the target) is pulled toward it by pullForce x 0.3 px, stopping short of contact.
+     */
+    gravityPull(target, P) {
+        const tx = target.sprite.x;
+        const ty = target.sprite.y;
+        const pulled = [];
+        const g = this.add.graphics().setDepth(15).setBlendMode(Phaser.BlendModes.ADD);
+        g.lineStyle(2, this.weapon.trail.color, 0.9);
+        for (const e of this.enemies) {
+            if (e === target || e.dead || e.hovers || !e.sprite.body || !e.sprite.active) continue;
+            const dx = tx - e.sprite.x;
+            if (Math.abs(dx) > P.radius || Math.abs(e.sprite.y - ty) > 80) continue;
+            const gap = Math.abs(dx) - (e.width + target.width) / 2 - 4;
+            const step = Math.max(0, Math.min(gap, P.pullForce * 0.3));
+            if (step <= 0) continue;
+            const x = Phaser.Math.Clamp(e.sprite.x + Math.sign(dx) * step, this.worldMargin, this.worldWidth - this.worldMargin);
+            g.lineBetween(e.sprite.x, e.sprite.y, tx, ty);
+            e.sprite.body.reset(x, e.sprite.y);
+            pulled.push({ enemy: e, step });
+        }
+        this.tweens.add({ targets: g, alpha: 0, duration: 160, onComplete: () => g.destroy() });
+        this.lastGravityPull = { target, pulled, at: this.runTime };
+    }
+
+    /** The dash direction for its VFX: the dash's own direction, else velocity, else facing. */
+    dashAngle(pl) {
+        if (pl.dashDirection) return pl.dashDirection < 0 ? Math.PI : 0;
+        const v = pl.sprite.body ? pl.sprite.body.velocity : { x: 0, y: 0 };
+        if (v.x !== 0 || v.y !== 0) return Math.atan2(v.y, v.x);
+        return pl.facing < 0 ? Math.PI : 0;
+    }
+
+    /** (Re)builds the camera bloom from the saved glow choice. */
+    applyBloom() {
+        const cam = this.cameras.main;
+        if (this.bloomFX && cam.postFX) cam.postFX.remove(this.bloomFX);
+        this.bloomFX = addBloom(this, cam);
+    }
+
+    /** G: neon glow on / off (saved). */
+    toggleGlow(event) {
+        if (event && !firstKeyEvent(event, 'glow')) return;
+        setGlowEnabled(!glowEnabled());
+        this.applyBloom();
+        if (this.arena && this.arena.atmosphere) this.arena.atmosphere.refreshGlow();
+    }
+
     /** onDash bridge, then AFTERIMAGE (Vex): track the dash for a crossing. */
     onPlayerDash(pl) {
+        if (pl.sprite && pl.sprite.active) {
+            this.vfx.dash(pl.sprite.x, pl.sprite.y, this.dashAngle(pl), pl.trailColor ?? CHARACTERS[pl.character].color);
+        }
         this.hooks.emit('onDash', { player: pl });
         if (pl.passive !== 'AFTERIMAGE' || pl.downed) return;
         this.trails.push({ pl, segments: [], hit: new Set(), crossed: false, until: Infinity, lastDrop: -1e9 });
@@ -1048,12 +1127,16 @@ export class GameScene extends Phaser.Scene {
             pl.update(time, delta);
             if (pl.abilityCtl) pl.abilityCtl.update(delta);
         }
+        // Chrono Shift: enemies think and move on chrono time (ChronoField scales their
+        // movement after each physics step); the heroes above ran on full time.
+        this.chrono.update(delta);
+        const enemyDelta = this.chrono.enemyDelta(delta);
         for (const e of this.enemies) {
             if (e.stunnedUntil > this.runTime) { // EMP Shockwave stun: frozen in place
                 if (!e.hovers && e.sprite.body) e.sprite.body.setVelocityX(0);
                 continue;
             }
-            e.update(time, delta, this.enemyTarget(e.sprite.x, e.sprite.y));
+            e.update(time, enemyDelta, this.enemyTarget(e.sprite.x, e.sprite.y));
         }
         this.updateTrails();
         this.hazards.update(delta);
@@ -1067,6 +1150,7 @@ export class GameScene extends Phaser.Scene {
 
         for (let i = this.bullets.length - 1; i >= 0; i--) {
             const b = this.bullets[i];
+            this.chrono.extendShot(b, delta);
             if (b.isExpired()) {
                 b.destroy();
                 this.bullets.splice(i, 1);
@@ -1087,6 +1171,7 @@ export class GameScene extends Phaser.Scene {
             this.bountyEvent('damage');
             this.dropCombo('damage');
             this.cameras.main.shake(CONFIG.SHAKE_DURATION, CONFIG.SHAKE_INTENSITY);
+            this.combat.onPlayerHit(pl); // hit-stop + spark burst
             audio.playHurt();
             this.hapticHit(pl);
             this.vfx.hitSpark(
@@ -1165,6 +1250,8 @@ export class GameScene extends Phaser.Scene {
                     this.heavyKnockback(e);
                     this.weaponKnockback(e, swing);
                     this.vfx.hitSpark(e.sprite.x, e.sprite.y, pl.facing);
+                    // Weapons with an accent (Cyber Arena) throw an additive spark burst.
+                    if (this.weapon.accent) this.vfx.sparkBurst(e.sprite.x, e.sprite.y, this.weapon.accent, 8);
                     this.reportHit(pl, e, res, damage, 'slash', pl.chainStep);
                     if (parried) {
                         this.vfx.parryImpact(e.sprite.x, e.sprite.y, pl.facing);
@@ -1223,7 +1310,7 @@ export class GameScene extends Phaser.Scene {
         }
 
         if (hitSomething) {
-            this.timeController.triggerHitstop(CONFIG.HITSTOP);
+            this.timeController.triggerHitstop(this.weapon.hitStopMs ?? CONFIG.HITSTOP);
             this.cameras.main.shake(CONFIG.SHAKE_DURATION, CONFIG.SHAKE_INTENSITY);
         }
     }
@@ -1287,6 +1374,8 @@ export class GameScene extends Phaser.Scene {
                     h: CONFIG.PLAYER_HEIGHT,
                 };
                 if (rectsOverlap(br, pr)) {
+                    // A Deflect parry turns the shot around instead (it stays in play).
+                    if (pl.isParrying() && this.combat.deflectBullet(pl, b)) return false;
                     pl.takeDamage(b.damage, b.sprite.x, 'bullet');
                     return true;
                 }

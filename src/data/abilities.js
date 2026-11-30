@@ -2,9 +2,9 @@
 // Executed by src/systems/AbilitySystem.js (Phase 2), which maps each effectType
 // to its handler. Keys: Q (keyboard), Y (gamepad), ABILITY (touch).
 // params: distances in px, times in ms, damage in blade hits (a rusher has 2 HP).
-export const ABILITY_ORDER = ['SHADOW_DECOY', 'EMP_SHOCKWAVE', 'PHASE_BLINK', 'GRAVITY_WELL', 'VOID_STEP', 'THUNDER_STRIKE', 'CLUSTER_CHARGE', 'PHASE_SHOT'];
+export const ABILITY_ORDER = ['SHADOW_DECOY', 'EMP_SHOCKWAVE', 'PHASE_BLINK', 'GRAVITY_WELL', 'VOID_STEP', 'THUNDER_STRIKE', 'CLUSTER_CHARGE', 'PHASE_SHOT', 'CHRONO_SHIFT', 'DEFLECT'];
 export const DEFAULT_ABILITY_ID = 'PHASE_BLINK';
-export const EFFECT_TYPES = ['decoy', 'shockwave', 'blink', 'gravityWell', 'blinkDash', 'lightning', 'clusterCharge', 'phaseShot'];
+export const EFFECT_TYPES = ['decoy', 'shockwave', 'blink', 'gravityWell', 'blinkDash', 'lightning', 'clusterCharge', 'phaseShot', 'chronoShift', 'deflect'];
 
 export const ABILITIES = {
     SHADOW_DECOY: {
@@ -92,6 +92,31 @@ export const ABILITIES = {
         icon: { shape: 'arrow', color: 0x6affd4 },
         effectType: 'phaseShot',
         params: { speed: 900, range: 1100, size: 26, damage: 2, reflectsShots: true },
+        hudCooldownRing: true,
+    },
+    // Cyber Arena. CHRONO SHIFT slows enemies only (movement, attack timers and their
+    // shots run at slowFactor of normal time); the hero, the UI and the world clock
+    // keep full speed. DEFLECT is a short guard: shots that touch the hero fly back
+    // and a melee attacker is stunned. Its window is the hero's parryWindowMs when
+    // it has one (Swordsman 200, Cyber Ninja 150), else defaultWindowMs.
+    CHRONO_SHIFT: {
+        id: 'CHRONO_SHIFT',
+        name: 'CHRONO SHIFT',
+        description: 'Enemies, their attacks and their shots slow to 25% for 2.5 s. You stay at full speed.',
+        cooldownSec: 8,
+        icon: { shape: 'clock', color: 0x00f0ff },
+        effectType: 'chronoShift',
+        params: { durationMs: 2500, slowFactor: 0.25 },
+        hudCooldownRing: true,
+    },
+    DEFLECT: {
+        id: 'DEFLECT',
+        name: 'DEFLECT',
+        description: 'A split-second guard: shots that touch you fly back, melee attackers are stunned.',
+        cooldownSec: 1.2,
+        icon: { shape: 'guard', color: 0xffe600 },
+        effectType: 'deflect',
+        params: { defaultWindowMs: 180, radius: 64, stunMs: 900, hitStopMs: 50 },
         hudCooldownRing: true,
     },
 };

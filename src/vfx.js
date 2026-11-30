@@ -1,9 +1,15 @@
+import Phaser from 'phaser';
 import { CONFIG } from './config.js';
 
-// All effects are plain shapes animated by tweens: no particle textures, emitters
-// or post-FX pipelines, so they work the same in WebGL, Canvas and headless tests.
-// Tweens follow tweens.timeScale, which TimeController slows in slow-mo and stops
-// during hit-stop, so every burst also freezes on impact frames.
+// All effects are plain shapes animated by tweens: no post-FX pipelines, so they
+// work the same in WebGL, Canvas and headless tests. Tweens follow tweens.timeScale,
+// which TimeController slows in slow-mo and stops during hit-stop, so every burst
+// also freezes on impact frames.
+//
+// Cyber Arena additions (bottom of the class): hitStop, chronoShift, dash, deflect
+// and sparkBurst. The spark bursts use one small particle emitter each, built on the
+// 4x4 'spark' texture (made here when missing) with additive blending, and destroyed
+// right after their burst. Glow and bloom (post-FX, WebGL only) live in src/vfx/glow.js.
 
 const SLASH_COLORS = [0xffffff, 0x00ffff];
 const PARRY_COLORS = [0xffdd00, 0xff6600];
@@ -20,6 +26,7 @@ export class VFXManager {
         this.scene = scene;
         this.slowmoTint = null;
         this.scanlines = null;
+        ensureSparkTexture(scene);
     }
 
     createOverlay() {
@@ -391,4 +398,125 @@ export class VFXManager {
             });
         }
     }
+    // ---------------------------------------------------------------- Cyber Arena
+
+    /** Freeze frames: the run's TimeController owns hit-stop (physics + tweens pause). */
+    hitStop(durationMs) {
+        const tc = this.scene.timeController;
+        if (tc) tc.triggerHitstop(durationMs);
+    }
+
+    /**
+     * Chrono Shift: a cyan wash over the view that fades out over durationMs, and a
+     * trail of additive echoes of `target` (the hero's visible sprite) every 50 ms.
+     * Returns { stop() } to end the echoes early (the ability ending or a restart).
+     */
+    chronoShift(target, durationMs, color = 0x00f0ff) {
+        const s = this.scene;
+        const tint = s.add
+            .rectangle(-OVERLAY_BLEED, -OVERLAY_BLEED, CONFIG.ARENA_WIDTH + OVERLAY_BLEED * 2, CONFIG.ARENA_HEIGHT + OVERLAY_BLEED * 2, color, 0.2)
+            .setOrigin(0).setScrollFactor(0).setDepth(89);
+        s.tweens.add({ targets: tint, alpha: 0, duration: durationMs, onComplete: () => tint.destroy() });
+        const ghosts = [];
+        const spawn = s.time.addEvent({
+            delay: 50,
+            loop: true,
+            callback: () => {
+                if (!target || !target.active || !target.texture) return;
+                const ghost = s.add
+                    .sprite(target.x, target.y, target.texture.key, target.frame.name)
+                    .setOrigin(target.originX, target.originY)
+                    .setFlipX(target.flipX)
+                    .setScale(target.scaleX, target.scaleY)
+                    .setRotation(target.rotation)
+                    .setTint(color)
+                    .setAlpha(0.6)
+                    .setDepth((target.depth || 5) - 0.5)
+                    .setBlendMode(Phaser.BlendModes.ADD);
+                ghosts.push(ghost);
+                s.tweens.add({ targets: ghost, alpha: 0, duration: 300, onComplete: () => ghost.destroy() });
+            },
+        });
+        const stop = () => {
+            spawn.remove(false);
+            if (tint.active) {
+                s.tweens.killTweensOf(tint);
+                tint.destroy();
+            }
+        };
+        const timer = s.time.delayedCall(durationMs, () => spawn.remove(false));
+        return { stop: () => { timer.remove(false); stop(); }, tint, ghosts };
+    }
+
+    /**
+     * Dash: a light shake, five additive speed lines trailing behind (x, y) along
+     * `angle` (radians, the dash direction) and a cone of sparks thrown forward.
+     */
+    dash(x, y, angle, color = 0xff007f, sparkColor = 0xffe600) {
+        const s = this.scene;
+        s.cameras.main.shake(100, 0.005);
+        const gfx = s.add.graphics().setBlendMode(Phaser.BlendModes.ADD).setDepth(20);
+        gfx.lineStyle(4, color, 1);
+        for (let i = 0; i < 5; i++) {
+            const offsetY = Phaser.Math.Between(-20, 20);
+            gfx.beginPath();
+            gfx.moveTo(x, y + offsetY);
+            gfx.lineTo(x - Math.cos(angle) * 60, y - Math.sin(angle) * 60 + offsetY);
+            gfx.strokePath();
+        }
+        s.tweens.add({ targets: gfx, alpha: 0, duration: 150, onComplete: () => gfx.destroy() });
+        const deg = Phaser.Math.RadToDeg(angle);
+        this.sparkBurst(x, y, sparkColor, 10, { angle: { min: deg - 30, max: deg + 30 }, lifespan: 300, life: 350 });
+        this.lastDash = { x, y, angle, color };
+    }
+
+    /** Deflect: a short freeze, then a ring and eight rays bursting out from the contact point. */
+    deflect(x, y, color = 0xffe600, rayColor = 0x00f0ff) {
+        this.hitStop(50);
+        const s = this.scene;
+        const gfx = s.add.graphics({ x, y }).setBlendMode(Phaser.BlendModes.ADD).setDepth(20);
+        gfx.lineStyle(3, color, 1);
+        gfx.strokeCircle(0, 0, 10);
+        gfx.lineStyle(2, rayColor, 0.8);
+        for (let i = 0; i < 8; i++) {
+            const a = ((Math.PI * 2) / 8) * i;
+            gfx.beginPath();
+            gfx.moveTo(Math.cos(a) * 15, Math.sin(a) * 15);
+            gfx.lineTo(Math.cos(a) * 60, Math.sin(a) * 60);
+            gfx.strokePath();
+        }
+        s.tweens.add({
+            targets: gfx, scaleX: 2.5, scaleY: 2.5, alpha: 0, duration: 180, ease: 'Cubic.easeOut',
+            onComplete: () => gfx.destroy(),
+        });
+        this.sparkBurst(x, y, color, 8);
+    }
+
+    /**
+     * Additive spark burst from the 'spark' texture. The emitter destroys itself
+     * after `life` ms (250 by default), so none are left behind.
+     */
+    sparkBurst(x, y, color = 0xffe600, count = 8, { angle = { min: 0, max: 360 }, speed = { min: 50, max: 200 }, lifespan = 220, life = 250 } = {}) {
+        const s = this.scene;
+        if (!s.textures.exists(SPARK_KEY) || !s.add.particles) return null;
+        const emitter = s.add.particles(x, y, SPARK_KEY, {
+            speed, angle, lifespan,
+            scale: { start: 1, end: 0 },
+            blendMode: 'ADD',
+            tint: color,
+            emitting: false,
+        }).setDepth(19);
+        emitter.explode(count);
+        s.time.delayedCall(life, () => { if (emitter.active) emitter.destroy(); });
+        return emitter;
+    }
+}
+
+const SPARK_KEY = 'spark';
+
+/** The 4x4 white spark texture the bursts use (made once per game, if missing). */
+export function ensureSparkTexture(scene) {
+    if (!scene || !scene.textures || scene.textures.exists(SPARK_KEY)) return;
+    // Palette index '2' is white in Phaser's default palette, so tints come out true.
+    scene.textures.generate(SPARK_KEY, { data: ['2'], pixelWidth: 4, pixelHeight: 4 });
 }

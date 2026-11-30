@@ -588,6 +588,58 @@ export const EFFECTS = {
             if (state.core && state.core.active) state.core.destroy();
         },
     },
+
+    // CHRONO SHIFT: enemies, their attacks and their shots run at slowFactor of
+    // normal time (scene.chrono, src/systems/ChronoField.js); the hero does not slow.
+    chronoShift: {
+        start(ctx) {
+            const { scene, player, params, state } = ctx;
+            if (scene.chrono) scene.chrono.start(params.durationMs, params.slowFactor);
+            const visible = player.skin && player.skin.sprite ? player.skin.sprite : player.sprite;
+            state.fx = scene.vfx && scene.vfx.chronoShift ? scene.vfx.chronoShift(visible, params.durationMs, player.abilityColor) : null;
+            return params.durationMs;
+        },
+        end(ctx) {
+            const { scene, state } = ctx;
+            if (state.fx) state.fx.stop();
+            if (scene.chrono) scene.chrono.stop();
+        },
+    },
+
+    // DEFLECT: a parry window on the hero (Player.isParrying, run time). Enemy shots
+    // within `radius` turn back every frame of it; hits that still reach the hero go
+    // through scene.combat (CombatResolver): shots fly back, melee attackers are stunned.
+    deflect: {
+        start(ctx) {
+            const { scene, player, params, state } = ctx;
+            const windowMs = player.parryWindowMs || params.defaultWindowMs;
+            player.parryUntil = (scene.runTime || 0) + windowMs;
+            state.windowMs = windowMs;
+            const ps = player.sprite;
+            state.guard = scene.add.circle(ps.x, ps.y, params.radius * 0.7).setDepth(15)
+                .setStrokeStyle(3, player.abilityColor, 0.9);
+            scene.tweens.add({ targets: state.guard, scale: 1.3, alpha: 0.25, duration: windowMs });
+            return windowMs;
+        },
+        update(ctx) {
+            const { scene, player, params, state } = ctx;
+            if (state.guard && state.guard.active) state.guard.setPosition(player.sprite.x, player.sprite.y);
+            if (!scene.combat || !player.isParrying()) return;
+            for (const b of scene.bullets) {
+                if (b.deflected || !b.sprite.active) continue;
+                if (dist(b.sprite, player.sprite) > params.radius + b.size / 2) continue;
+                scene.combat.deflectBullet(player, b);
+            }
+        },
+        end(ctx) {
+            const { scene, player, state } = ctx;
+            player.parryUntil = 0;
+            if (state.guard && state.guard.active) {
+                scene.tweens.killTweensOf(state.guard);
+                state.guard.destroy();
+            }
+        },
+    },
 };
 
 /** THUNDER STRIKE's bolt: target, chain, damage, stun and the drawn path. */

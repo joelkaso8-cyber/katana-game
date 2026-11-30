@@ -4,6 +4,7 @@
 // so headless runs never draw a missing-texture sprite.
 import { CONFIG } from './config.js';
 import { skinPlatform } from './sprites.js';
+import { ArenaAtmosphere } from './vfx/ArenaAtmosphere.js';
 
 const BG_SCALE = 3; // 480x320 layers -> 1440x960, same scale as before
 const LAYER_ALPHA = [0.42, 0.5, 0.62]; // art layers, back to front, over the dark camera background
@@ -30,6 +31,8 @@ export class Arena {
         this.lighting = null;     // { rect, base, flicker, scan }
         this.tileKey = 'platform';
         this.lightTime = 0;
+        // Cyber Arena maps (art.fx): rain, reflections, signs, vats and arcs.
+        this.atmosphere = new ArenaAtmosphere(scene);
         scene.events.on('postupdate', this.syncMoving, this);
         scene.events.once('shutdown', () => scene.events.off('postupdate', this.syncMoving, this));
     }
@@ -70,6 +73,7 @@ export class Arena {
         for (const layer of this.backdrop) layer.setVisible(!art);
         for (const g of this.groundSkins) if (g.setTexture && s.textures.exists(this.tileKey)) g.setTexture(this.tileKey);
         if (!art) return;
+        this.atmosphere.build(art.fx || null);
         const W = CONFIG.ARENA_WIDTH;
         const H = CONFIG.WORLD_HEIGHT;
         art.layers.forEach((l, i) => {
@@ -102,6 +106,7 @@ export class Arena {
     }
 
     clearArt() {
+        this.atmosphere.clear();
         for (const l of this.artLayers) if (l.img.active) l.img.destroy();
         this.artLayers = [];
         if (this.lighting) {
@@ -113,6 +118,7 @@ export class Arena {
 
     /** Parallax offsets from the camera, and the lighting's flicker (on world time). */
     updateArt(dt) {
+        this.atmosphere.update(dt);
         if (!this.artLayers.length && !this.lighting) return;
         const cam = this.scene.cameras.main;
         for (const l of this.artLayers) l.img.tilePositionX = (cam.scrollX * l.scrollFactor) / l.scale;

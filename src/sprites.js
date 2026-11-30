@@ -225,6 +225,9 @@ export class CharacterSkin {
         else if (tc && tc.slowmoActive) {
             rate = this.kind === 'player' ? CONFIG.PLAYER_SLOWMO_FACTOR : CONFIG.WORLD_TIMESCALE;
         }
+        // Chrono Shift slows enemies only (src/systems/ChronoField.js).
+        const chrono = this.scene.chrono;
+        if (this.kind !== 'player' && chrono && chrono.active) rate *= chrono.timeModifier;
         this.sprite.anims.timeScale = rate;
     }
 

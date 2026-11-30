@@ -85,7 +85,7 @@ export function characterStatLines(id) {
 /** How a locked character is earned, for the menu. */
 export function unlockText(id) {
     const u = CHARACTER_DATA[id].unlock;
-    if (!u) return 'Always available';
+    if (!u || u.starter) return 'Always available';
     const how = u.kills ? `${u.kills} lifetime kills` : `clear wave ${u.wave}`;
     return `${how}  ·  or ◆ ${u.shards}`;
 }

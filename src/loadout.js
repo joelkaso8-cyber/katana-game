@@ -11,7 +11,7 @@ import { CHARACTERS, CHARACTER_ORDER, DEFAULT_CHARACTER_ID } from './data/charac
 import { WEAPON_ORDER, DEFAULT_WEAPON_ID } from './data/weapons.js';
 import { ABILITY_ORDER, DEFAULT_ABILITY_ID } from './data/abilities.js';
 import { BIOME_OPTIONS, DEFAULT_BIOME_OPTION_ID, MAPS } from './data/maps.js';
-import { getCharacterState, selectCharacter, getAbilityBiomePicks, setAbilityBiomePicks } from './save.js';
+import { getCharacterState, ownsCharacter, selectCharacter, getAbilityBiomePicks, setAbilityBiomePicks } from './save.js';
 import { isWeaponUnlocked, getEquippedWeapon, equipWeapon } from './upgrades.js';
 
 export const LOADOUT_SLOTS = ['character', 'weapon', 'ability', 'biome'];
@@ -28,9 +28,9 @@ export function loadoutOptions() {
 
 /** Which options can be picked right now (characters and weapons can be locked). */
 export function availability() {
-    const chars = getCharacterState().unlocked;
+    const state = getCharacterState();
     return {
-        character: Object.fromEntries(CHARACTER_ORDER.map((id) => [id, chars.includes(id)])),
+        character: Object.fromEntries(CHARACTER_ORDER.map((id) => [id, ownsCharacter(id, state)])),
         weapon: Object.fromEntries(WEAPON_ORDER.map((id) => [id, isWeaponUnlocked(id)])),
         ability: Object.fromEntries(ABILITY_ORDER.map((id) => [id, true])),
         biome: Object.fromEntries(BIOME_OPTIONS.map((o) => [o.id, true])),

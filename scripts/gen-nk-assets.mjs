@@ -183,6 +183,19 @@ export const HEROES = {
         accent: 0x6affd4, glow: 0xd2fff2, dark: 0x1a3a36, mid: 0x2f6660, light: 0x5aa89c, skin: 0xc4ece2,
         torso: 3, shoulder: 0, head: 'cowl', legs: 'cloak', weapon: 'orb', extra: 'tatters',
     },
+    // Cyber Arena heroes.
+    swordsman: {
+        // Teal-grey plate, plum undersuit, gold scarf, cyan visor and katana edge.
+        accent: 0xffe600, pants: 0x6e2852, pantsDark: 0x441834, glow: 0x00f0ff, dark: 0x263634, mid: 0x46605c, light: 0x7fa49c, skin: 0xd8b090,
+        blade: 0x00f0ff, bladeGlow: 0xc8fcff,
+        torso: 4, shoulder: 2, head: 'topknot', legs: 'armored', weapon: 'katana', extra: 'scarf',
+    },
+    cyberninja: {
+        // Black suit with pink circuit traces, pink visor and blade.
+        accent: 0xff007f, glow: 0xff8ac4, dark: 0x2a2538, mid: 0x3e3852, light: 0x625a7c, skin: 0x3e3852,
+        blade: 0xff007f, bladeGlow: 0xffc4e2,
+        torso: 3, shoulder: 1, head: 'mask', legs: 'slim', weapon: 'katana', extra: 'circuits',
+    },
 };
 
 /** Pose per animation frame: hip height, lean, leg phase, arm/weapon angles, effects. */
@@ -284,7 +297,7 @@ function drawHero(def, anim, f, n) {
     });
     if (def.legs !== 'cloak') {
         for (const L of legs) {
-            const c = L.back ? def.dark : def.mid;
+            const c = def.pants ? (L.back ? def.pantsDark : def.pants) : (L.back ? def.dark : def.mid);
             body.line(cx + (L.back ? -1 : 0), hipY, L.kneeX, L.kneeY, c, 255, legW + 1);
             body.line(L.kneeX, L.kneeY, L.footX, L.footY, c, 255, legW + 1);
             body.rect(Math.round(L.footX) - 1, Math.round(L.footY) - 1, 3 + (legW > 1 ? 1 : 0), 2, def.dark);
@@ -340,8 +353,16 @@ function drawHero(def, anim, f, n) {
     } else if (def.head === 'cowl') {
         body.rect(hx - 1, headY - 1, 7, 3, def.dark);
         body.rect(hx - 1, headY + 2, 1, 4, def.dark);
+    } else if (def.head === 'topknot') {
+        body.rect(hx, headY - 1, 5, 2, 0x1a1414);          // hair
+        body.rect(hx + 1, headY - 3, 2, 2, 0x1a1414);      // the knot
+        body.px(hx - 1, headY + 1, 0x1a1414);
+    } else if (def.head === 'mask') {
+        body.rect(hx - 1, headY - 1, 7, 7, def.dark);      // full helmet
+        body.rect(hx, headY - 1, 5, 1, def.light);
     }
     // Visor / eyes glow (outside the outline pass, so it reads as light).
+    if (def.head === 'topknot' || def.head === 'mask') fx.rect(hx + 1, headY + 2, 5, 1, def.glow);
     fx.rect(hx + 3, headY + 2, 2, 1, def.head === 'cowl' ? def.accent : def.glow);
     if (def.head === 'cowl') fx.px(hx + 2, headY + 2, def.accent);
 
@@ -377,6 +398,21 @@ function drawHero(def, anim, f, n) {
         fx.disc(hf.x + 1, hf.y, 1, def.accent);
         fx.px(hf.x + 1, hf.y, def.glow);
         fx.ring(hf.x + 1, hf.y, 3, def.accent, 90);
+    } else if (def.weapon === 'katana') {
+        // Short dark grip, then a long glowing edge with a bright tip.
+        const grip = { x: hf.x - dir.x * 3, y: hf.y - dir.y * 3 };
+        body.line(grip.x, grip.y, hf.x + dir.x, hf.y + dir.y, 0x2a1e24, 255, 1);
+        const tip = { x: hf.x + dir.x * 12, y: hf.y + dir.y * 12 };
+        fx.line(hf.x + dir.x * 2, hf.y + dir.y * 2, tip.x, tip.y, def.blade);
+        fx.px(tip.x, tip.y, def.bladeGlow);
+        fx.px(hf.x + dir.x * 2, hf.y + dir.y * 2, def.accent); // guard
+    }
+    if (def.extra === 'circuits' && def.legs !== 'cloak') {
+        // Pink circuit traces down the suit: chest, arm and both legs.
+        fx.line(cx - w + 1, shoulderY + 1, cx - w + 1, hipY - 2, def.accent, 210);
+        fx.px(cx - w + 2, shoulderY + 4, def.glow);
+        fx.line(shX + 1, shoulderY + 1, (shX + 1 + hf.x) / 2, (shoulderY + 1 + hf.y) / 2, def.accent, 180);
+        for (const L of legs) fx.line(L.kneeX, L.kneeY, L.footX, L.footY - 1, def.accent, L.back ? 110 : 200);
     }
 
     // Effects.
@@ -569,6 +605,125 @@ function junkyardLayers() {
     return { sky, mid, fg };
 }
 
+// Cyber Arena backdrops. Base dark #0A0B14; neon comes from signs and windows only.
+function cybercityLayers() {
+    const sky = new Img(LW, LH);
+    gradient(sky, 0x07070f, 0x1c0c2c);
+    const r = rng(51);
+    // Far towers with sparse pink / cyan windows, and a low magenta haze band.
+    blocks(sky, 52, { color: 0x0e0e1c, minH: 120, maxH: 260, minW: 24, maxW: 56, lit: 0x5ad8ff, litChance: 0.08, litAlpha: 140 });
+    for (let y = 230; y < 290; y++) sky.rect(0, y, LW, 1, 0xff007f, Math.round(18 * Math.sin(((y - 230) / 60) * Math.PI)));
+    const mid = new Img(LW, LH);
+    // Alley facades: window grids, AC units, fire-escape rails, hanging cables.
+    let x = 0;
+    while (x < LW) {
+        const bw = 60 + Math.round(r() * 50);
+        const top = 40 + Math.round(r() * 60);
+        mid.rect(x, top, bw, LH - top, x % 2 ? 0x141428 : 0x18162e);
+        for (let wy = top + 10; wy < LH - 30; wy += 16) {
+            for (let wx = x + 6; wx < x + bw - 10; wx += 14) {
+                const lit = r();
+                const c = lit < 0.12 ? 0xff4fa8 : lit < 0.24 ? 0x4fe6ff : lit < 0.3 ? 0xffd25a : 0x221f3a;
+                mid.rect(wx, wy, 8, 9, c, lit < 0.3 ? 170 : 255);
+            }
+        }
+        if (r() < 0.6) { // fire escape
+            for (let fy = top + 30; fy < LH - 40; fy += 48) {
+                mid.rect(x + 4, fy, bw - 8, 2, 0x2c2a44);
+                for (let fx = x + 4; fx < x + bw - 4; fx += 6) mid.rect(fx, fy - 8, 1, 8, 0x2c2a44);
+            }
+        }
+        mid.rect(x + bw - 18, top + 20 + Math.round(r() * 60), 14, 10, 0x2a2840); // AC unit
+        x += bw + 4;
+    }
+    for (let i = 0; i < 5; i++) { // cables across the alley
+        const x0 = i * 100;
+        for (let cx = 0; cx < 100; cx++) mid.px(x0 + cx, Math.round(30 + i * 6 + Math.sin((cx / 100) * Math.PI) * 18), 0x0a0a14);
+    }
+    const fg = new Img(LW, LH);
+    // Near alley walls, crates, bags and the wet street with neon smears.
+    for (let i = 0; i < 4; i++) {
+        const x0 = i * 120 + Math.round(r() * 30);
+        fg.rect(x0, 262, 26, 20, 0x15131f);             // crate
+        fg.rect(x0 + 2, 264, 22, 1, 0x2a2638);
+        fg.disc(x0 + 46, 276, 8, 0x0f0d17);              // trash bag
+        fg.px(x0 + 44, 270, 0x3a3650);
+    }
+    fg.rect(0, 284, LW, 36, 0x0a0b14);
+    const smear = [0xff007f, 0x00f0ff, 0xffe600];
+    for (let i = 0; i < 26; i++) {
+        const sx = Math.round(r() * LW);
+        const c = smear[i % 3];
+        for (let k = 0; k < 10; k++) fg.rect(sx + ((k % 2) ? 1 : 0), 288 + k * 3, 6 - Math.floor(k / 2), 1, c, 90 - k * 8);
+    }
+    return { sky, mid, fg };
+}
+
+function dojoLayers() {
+    const sky = new Img(LW, LH);
+    gradient(sky, 0x0a0818, 0x1c1434);
+    // Ceiling beams across the top.
+    for (let y = 0; y < 40; y += 12) sky.rect(0, y, LW, 6, 0x24183a);
+    for (let x = 0; x < LW; x += 80) sky.rect(x, 0, 8, 46, 0x2c1e44);
+    const mid = new Img(LW, LH);
+    // Shoji door panels lit from behind (pale violet), dark wooden posts between them.
+    for (let x = 0; x < LW; x += 96) {
+        mid.rect(x, 70, 8, LH - 70, 0x2a1a2e);                      // post
+        mid.rect(x + 8, 70, 88, LH - 90, 0x3a2c5a);                 // panel back
+        for (let gy = 78; gy < LH - 24; gy += 22) {
+            for (let gx = x + 12; gx < x + 92; gx += 20) mid.rect(gx, gy, 17, 19, 0x8a70c0, 120);
+        }
+        mid.rect(x + 8, 70, 88, 3, 0x2a1a2e);
+    }
+    mid.rect(0, 64, LW, 8, 0x2a1a2e);                              // lintel
+    const fg = new Img(LW, LH);
+    // Hanging lanterns and the raised tatami edge.
+    for (let i = 0; i < 4; i++) {
+        const x0 = 60 + i * 120;
+        fg.line(x0, 0, x0, 40, 0x140c1c);
+        fg.disc(x0, 50, 9, 0x2a1626);
+        fg.disc(x0, 50, 6, 0xff5aa8, 120);
+        fg.rect(x0 - 6, 41, 12, 2, 0x140c1c);
+    }
+    fg.rect(0, 296, LW, 24, 0x1a1226);
+    for (let x = 0; x < LW; x += 40) fg.rect(x, 296, 2, 24, 0x0e0a16);
+    fg.rect(0, 296, LW, 2, 0x00f0ff, 120);
+    return { sky, mid, fg };
+}
+
+function biolabLayers() {
+    const sky = new Img(LW, LH);
+    gradient(sky, 0x020606, 0x06221a);
+    for (let i = 0; i < 6; i++) sky.rect(0, 20 + i * 14, LW, 4, 0x0a1a16);   // overhead pipes
+    for (let x = 0; x < LW; x += 60) sky.rect(x, 0, 6, 110, 0x081812);
+    const r = rng(61);
+    const mid = new Img(LW, LH);
+    // Specimen vats: glass tube, green fluid, bubbles, metal caps; consoles between.
+    for (let x = 20; x < LW; x += 120) {
+        const vx = x;
+        mid.rect(vx, 120, 40, 170, 0x0c1a16);
+        mid.rect(vx + 4, 140, 32, 146, 0x00ff66, 110);
+        mid.rect(vx + 4, 140, 6, 146, 0x9dffc8, 70);
+        for (let b = 0; b < 6; b++) mid.disc(vx + 10 + Math.round(r() * 20), 160 + Math.round(r() * 110), 1, 0xc8ffe0, 200);
+        mid.rect(vx - 2, 112, 44, 10, 0x1e2e2a);
+        mid.rect(vx - 2, 286, 44, 12, 0x1e2e2a);
+        // Console with two screens.
+        mid.rect(vx + 58, 220, 44, 70, 0x0e1c18);
+        mid.rect(vx + 62, 226, 16, 12, 0x00ff66, 150);
+        mid.rect(vx + 82, 226, 16, 12, 0x00f0ff, 120);
+        for (let k = 0; k < 4; k++) mid.px(vx + 64 + k * 8, 250, k % 2 ? 0xffe600 : 0x00ff66);
+    }
+    const fg = new Img(LW, LH);
+    for (let i = 0; i < 6; i++) { // hanging cables
+        const x0 = i * 80 + 10;
+        for (let x = 0; x < 80; x++) fg.rect(x0 + x, Math.round(14 + Math.sin((x / 80) * Math.PI) * (16 + i * 3)), 1, 2, 0x020a08);
+    }
+    for (let x = 0; x < LW; x += 160) fg.rect(x + 120, 0, 10, LH, 0x041410);
+    fg.rect(0, 300, LW, 20, 0x030a08);
+    for (let x = 0; x < LW; x += 12) fg.px(x, 301, 0x00ff66);
+    return { sky, mid, fg };
+}
+
 function tile(kind) {
     const t = new Img(16, 16);
     if (kind === 'skyrail') {
@@ -585,6 +740,30 @@ function tile(kind) {
         t.rect(0, 8, 16, 1, 0xff7a2e, 220);
         t.px(2, 4, 0x6e4a38); t.px(13, 4, 0x6e4a38);
         t.rect(0, 15, 16, 1, 0x120806);
+    } else if (kind === 'cybercity') {
+        // Wet asphalt / steel grating: dark, a pink rim and two cyan glints.
+        t.rect(0, 0, 16, 16, 0x15141f);
+        t.rect(0, 0, 16, 2, 0x2c2a40);
+        t.rect(0, 2, 16, 1, 0xff007f, 200);
+        for (let x = 2; x < 16; x += 6) t.rect(x, 7, 3, 1, 0x232136);
+        t.px(4, 11, 0x00f0ff, 160); t.px(12, 13, 0x00f0ff, 110);
+        t.rect(0, 15, 16, 1, 0x0a0b14);
+    } else if (kind === 'dojo') {
+        // Tatami: pale straw weave with a dark cloth border.
+        t.rect(0, 0, 16, 16, 0x8a8a52);
+        for (let y = 3; y < 15; y += 2) t.rect(0, y, 16, 1, 0x767644);
+        t.rect(0, 0, 16, 2, 0x2a1e30);
+        t.rect(0, 2, 16, 1, 0x00f0ff, 140);
+        t.rect(15, 2, 1, 14, 0x5e5e38);
+        t.rect(0, 15, 16, 1, 0x2a1e30);
+    } else if (kind === 'biolab') {
+        // Steel grate with a green conduit.
+        t.rect(0, 0, 16, 16, 0x16221e);
+        t.rect(0, 0, 16, 2, 0x2e403a);
+        for (let x = 1; x < 16; x += 3) t.rect(x, 3, 1, 11, 0x0c1612);
+        t.rect(0, 9, 16, 1, 0x00ff66, 200);
+        t.px(3, 5, 0xffe600, 180);
+        t.rect(0, 15, 16, 1, 0x050a0a);
     } else if (kind === 'dataspire') {
         t.rect(0, 0, 16, 16, 0x07201a);
         t.rect(0, 0, 16, 2, 0x0f3a2c);
@@ -620,16 +799,18 @@ function scrapCover() {
 // ---------------------------------------------------------------- write + verify
 
 const ANSIMUZ = join(ROOT, 'tmp/street/cyberpunk-street-files/Assets/city skyline/Layers');
+const CYBER_ARENAS = { cybercity: cybercityLayers, dojo: dojoLayers, biolab: biolabLayers };
+const TILED = ['skyrail', 'reactor', 'dataspire', 'junkyard', ...Object.keys(CYBER_ARENAS)];
 
 function files() {
     const out = [];
     for (const [id, def] of Object.entries(HEROES)) out.push([join(CHAR_DIR, `${id}.png`), () => heroSheet(def)]);
-    const gen = { reactor: reactorLayers, dataspire: dataspireLayers, junkyard: junkyardLayers };
+    const gen = { reactor: reactorLayers, dataspire: dataspireLayers, junkyard: junkyardLayers, ...CYBER_ARENAS };
     for (const [id, make] of Object.entries(gen)) {
         let layers = null;
         for (const part of ['sky', 'mid', 'fg']) out.push([join(ARENA_DIR, `${id}_${part}.png`), () => { layers = layers || make(); return layers[part]; }]);
     }
-    for (const id of ['skyrail', 'reactor', 'dataspire', 'junkyard']) out.push([join(ARENA_DIR, `${id}_tiles.png`), () => tile(id)]);
+    for (const id of TILED) out.push([join(ARENA_DIR, `${id}_tiles.png`), () => tile(id)]);
     out.push([join(ARENA_DIR, 'junkyard_scrap.png'), scrapCover]);
     return out;
 }
@@ -637,7 +818,7 @@ function files() {
 /** Every file the game loads from public/assets (the verify list). */
 export const ALL_FILES = [
     ...Object.keys(HEROES).map((id) => `characters/${id}.png`),
-    ...['skyrail', 'reactor', 'dataspire', 'junkyard'].flatMap((id) => ['sky', 'mid', 'fg', 'tiles'].map((p) => `arenas/${id}_${p}.png`)),
+    ...TILED.flatMap((id) => ['sky', 'mid', 'fg', 'tiles'].map((p) => `arenas/${id}_${p}.png`)),
     'arenas/junkyard_scrap.png',
 ];
 

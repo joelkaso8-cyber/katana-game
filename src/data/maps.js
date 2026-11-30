@@ -28,8 +28,17 @@
 //   toxicPuddle     floor puddles: a grounded hero is poisoned (damage every tickMs,
 //                   lasting lingerMs after leaving)
 //   scrapCover      destructible piles: stop enemy shots, break after hp slashes
+// art.fx (Cyber Arena maps only, drawn by src/vfx/ArenaAtmosphere.js on top of the
+// layers; cosmetic, no physics, freezes with the world):
+//   rain            { count, color, speed, angle, alpha } falling streaks
+//   reflections     { y, colors } neon smears on the wet floor under the signs
+//   signs           [{ x, y, w, h, color, text }] glowing neon signs in the world
+//   vats            [{ x, w, h, color }] glowing liquid tanks standing on the floor
+//   arcs            { every, color, color2, pairs: [[x0, x1]] } electric arcs between vats
+//   scrolls         [{ x, y, w, h, color }] neon-framed hanging scrolls (dojo)
+//   motes           { count, color, alpha } slow drifting dust in the light
 export const WARDEN_EVERY_WAVES = 3;
-export const MAP_ORDER = ['NEON_ROOFTOPS', 'SUBTERRANEAN_REACTOR', 'SKY_TEMPLE', 'ORBITAL_SPIRE', 'SKYRAIL_ROOFTOP', 'REACTOR_CORE', 'DATA_SPIRE', 'JUNKYARD_SLUMS'];
+export const MAP_ORDER = ['NEON_ROOFTOPS', 'SUBTERRANEAN_REACTOR', 'SKY_TEMPLE', 'ORBITAL_SPIRE', 'SKYRAIL_ROOFTOP', 'REACTOR_CORE', 'DATA_SPIRE', 'JUNKYARD_SLUMS', 'CYBER_CITY', 'NEON_DOJO', 'BIO_LAB'];
 export const WARDEN_BASES = ['guardian', 'phantom'];   // existing boss classes in enemy.js
 
 // Loadout "Biome" column, in order. 'campaign' = the existing story run.
@@ -43,6 +52,9 @@ export const BIOME_OPTIONS = [
     { id: 'REACTOR_CORE', name: 'REACTOR CORE', mode: 'biome', mapId: 'REACTOR_CORE' },
     { id: 'DATA_SPIRE', name: 'DATA SPIRE', mode: 'biome', mapId: 'DATA_SPIRE' },
     { id: 'JUNKYARD_SLUMS', name: 'JUNKYARD SLUMS', mode: 'biome', mapId: 'JUNKYARD_SLUMS' },
+    { id: 'CYBER_CITY', name: 'CYBER CITY', mode: 'biome', mapId: 'CYBER_CITY' },
+    { id: 'NEON_DOJO', name: 'NEON DOJO', mode: 'biome', mapId: 'NEON_DOJO' },
+    { id: 'BIO_LAB', name: 'BIO-ELECTRIC LAB', mode: 'biome', mapId: 'BIO_LAB' },
     {
         id: 'ENDLESS_ROTATION', name: 'ENDLESS ROTATION', mode: 'endless',
         description: 'Biome swaps through a portal after every Warden.',
@@ -415,6 +427,184 @@ export const MAPS = {
                 { move: 'billboardDrop', telegraphMs: 600, count: 3, width: 110, damage: 18, spacing: 200 },
                 { move: 'aimedShot', telegraphMs: 350, shots: 2, speed: 320 },
                 { move: 'laserSweep', telegraphMs: 700, durationMs: 1100, speed: 400, damage: 14, width: 12 },
+            ],
+        },
+    },
+    // ---------------------------------------------------------------- Cyber Arena
+    CYBER_CITY: {
+        id: 'CYBER_CITY',
+        name: 'CYBER CITY',
+        description: 'A rain-soaked back alley under pink and cyan signs. The wet street sends dashes sliding.',
+        palette: { bg: 0x0a0b14, accent: 0xff007f, particle: 0x00f0ff },
+        bgLayers: [
+            { id: 'cybercity-sky', shape: 'image', key: 'nk-cybercity-sky', scrollFactor: 0.08 },
+            { id: 'cybercity-mid', shape: 'image', key: 'nk-cybercity-mid', scrollFactor: 0.25 },
+            { id: 'cybercity-fg', shape: 'image', key: 'nk-cybercity-fg', scrollFactor: 0.5 },
+        ],
+        art: {
+            layers: [
+                { key: 'nk-cybercity-sky', file: 'assets/arenas/cybercity_sky.png', scale: 3, scrollFactor: 0.08 },
+                { key: 'nk-cybercity-mid', file: 'assets/arenas/cybercity_mid.png', scale: 3, scrollFactor: 0.25, alpha: 0.34 },
+                { key: 'nk-cybercity-fg', file: 'assets/arenas/cybercity_fg.png', scale: 3, scrollFactor: 0.5 },
+            ],
+            tiles: { key: 'nk-cybercity-tiles', file: 'assets/arenas/cybercity_tiles.png' },
+            lighting: { color: 0x1a0a2a, alpha: 0.14, flicker: 'neon' },
+            fx: {
+                rain: { count: 140, color: 0x9fd8ff, speed: 1100, angle: 12, alpha: 0.32 },
+                reflections: { y: 680, colors: [0xff007f, 0x00f0ff, 0xffe600] },
+                signs: [
+                    { x: 420, y: 250, w: 46, h: 120, color: 0xff007f, text: 'ネオン' },
+                    { x: 1010, y: 220, w: 120, h: 40, color: 0x00f0ff, text: 'BAR 24' },
+                    { x: 1560, y: 260, w: 46, h: 110, color: 0xffe600, text: '酒場' },
+                    { x: 2080, y: 230, w: 110, h: 40, color: 0xff007f, text: 'HOTEL' },
+                ],
+            },
+        },
+        platforms: [
+            { x: 300, y: 570, w: 220, kind: 'fire-escape' }, { x: 860, y: 570, w: 240, kind: 'fire-escape' },
+            { x: 1400, y: 570, w: 220, kind: 'fire-escape' }, { x: 1940, y: 570, w: 240, kind: 'fire-escape' },
+            { x: 580, y: 450, w: 180, kind: 'awning' }, { x: 1130, y: 450, w: 200, kind: 'awning' },
+            { x: 1660, y: 450, w: 180, kind: 'awning' }, { x: 2200, y: 450, w: 160, kind: 'awning' },
+            { x: 820, y: 330, w: 160, kind: 'fire-escape' }, { x: 1400, y: 330, w: 180, kind: 'fire-escape' },
+            { x: 1950, y: 330, w: 160, kind: 'fire-escape' },
+        ],
+        hazards: [
+            // Puddled street: low traction, so dashes and stops slide.
+            { type: 'slickZone', segments: [[620, 940], [1480, 1820]], traction: 0.25, color: 0x00f0ff },
+        ],
+        atmosphere: {
+            particles: { type: 'rain', color: 0x9fd8ff, count: 140, speed: 1100, angle: 12, alpha: 0.32 },
+            lighting: { ambient: 0x1a0a2a, vignette: 0.3, flicker: 'neon' },
+            gravityScale: 1,
+        },
+        biomeWarden: {
+            id: 'ALLEY_ENFORCER',
+            name: 'ALLEY ENFORCER',
+            base: 'phantom',
+            hp: 20, hpPerCycle: 8, tint: 0xff007f,
+            attackPattern: [
+                { move: 'dash', telegraphMs: 420, speed: 680, damage: 20 },
+                { move: 'shotSpread', telegraphMs: 400, shots: 3, spread: 0.2, speed: 320 },
+                { move: 'teleportBehind', telegraphMs: 300, offset: 150 },
+            ],
+        },
+    },
+    NEON_DOJO: {
+        id: 'NEON_DOJO',
+        name: 'NEON DOJO',
+        description: 'Tatami, shoji doors and neon-framed scrolls. The upper frames surge with current.',
+        palette: { bg: 0x121024, accent: 0x00f0ff, particle: 0xff007f },
+        bgLayers: [
+            { id: 'dojo-sky', shape: 'image', key: 'nk-dojo-sky', scrollFactor: 0.08 },
+            { id: 'dojo-mid', shape: 'image', key: 'nk-dojo-mid', scrollFactor: 0.25 },
+            { id: 'dojo-fg', shape: 'image', key: 'nk-dojo-fg', scrollFactor: 0.5 },
+        ],
+        art: {
+            layers: [
+                { key: 'nk-dojo-sky', file: 'assets/arenas/dojo_sky.png', scale: 3, scrollFactor: 0.08 },
+                { key: 'nk-dojo-mid', file: 'assets/arenas/dojo_mid.png', scale: 3, scrollFactor: 0.25 },
+                { key: 'nk-dojo-fg', file: 'assets/arenas/dojo_fg.png', scale: 3, scrollFactor: 0.5 },
+            ],
+            tiles: { key: 'nk-dojo-tiles', file: 'assets/arenas/dojo_tiles.png' },
+            lighting: { color: 0x24123a, alpha: 0.12, flicker: 'pulse' },
+            fx: {
+                scrolls: [
+                    { x: 300, y: 240, w: 60, h: 130, color: 0xb050ff },
+                    { x: 1200, y: 220, w: 70, h: 150, color: 0x00f0ff },
+                    { x: 2100, y: 240, w: 60, h: 130, color: 0xb050ff },
+                ],
+                signs: [
+                    { x: 760, y: 200, w: 44, h: 96, color: 0xff007f, text: '道場' },
+                    { x: 1650, y: 200, w: 44, h: 96, color: 0x00f0ff, text: '武士' },
+                ],
+                motes: { count: 36, color: 0xffd1f0, alpha: 0.45 },
+            },
+        },
+        platforms: [
+            { x: 300, y: 570, w: 220, kind: 'beam' }, { x: 800, y: 570, w: 200, kind: 'beam' },
+            { x: 1300, y: 570, w: 220, kind: 'beam' }, { x: 1800, y: 570, w: 200, kind: 'beam' },
+            { x: 2200, y: 570, w: 180, kind: 'beam' },
+            { x: 540, y: 450, w: 150, kind: 'frame' }, { x: 1050, y: 450, w: 170, kind: 'frame' },
+            { x: 1550, y: 450, w: 170, kind: 'frame' }, { x: 2000, y: 450, w: 150, kind: 'frame' },
+            { x: 800, y: 330, w: 160, kind: 'beam' }, { x: 1300, y: 330, w: 170, kind: 'beam' },
+            { x: 1800, y: 330, w: 160, kind: 'beam' },
+        ],
+        hazards: [
+            // The neon scroll frames on the 450 row electrify on a cycle.
+            { type: 'billboardSurge', boards: [{ x: 540, w: 150, y: 450 }, { x: 1550, w: 170, y: 450 }], height: 80, warnMs: 900, activeMs: 800, offMs: 4200, damage: 12, color: 0x00f0ff },
+        ],
+        atmosphere: {
+            particles: { type: 'motes', color: 0xffd1f0, count: 36, speed: 20, angle: 0, alpha: 0.45 },
+            lighting: { ambient: 0x24123a, vignette: 0.25, flicker: 'pulse' },
+            gravityScale: 1,
+        },
+        biomeWarden: {
+            id: 'SHOGUN_UNIT',
+            name: 'SHOGUN UNIT',
+            base: 'phantom',
+            hp: 22, hpPerCycle: 9, tint: 0x00f0ff,
+            attackPattern: [
+                { move: 'windSlash', telegraphMs: 450, speed: 520, width: 24, damage: 18 },
+                { move: 'dash', telegraphMs: 400, speed: 700, damage: 20 },
+                { move: 'teleportBehind', telegraphMs: 300, offset: 140 },
+            ],
+        },
+    },
+    BIO_LAB: {
+        id: 'BIO_LAB',
+        name: 'BIO-ELECTRIC LAB',
+        description: 'Green specimen vats and live cabling. Arcs jump between the tanks; spilled fluid burns.',
+        palette: { bg: 0x050a0a, accent: 0x00ff66, particle: 0xffe600 },
+        bgLayers: [
+            { id: 'biolab-sky', shape: 'image', key: 'nk-biolab-sky', scrollFactor: 0.08 },
+            { id: 'biolab-mid', shape: 'image', key: 'nk-biolab-mid', scrollFactor: 0.25 },
+            { id: 'biolab-fg', shape: 'image', key: 'nk-biolab-fg', scrollFactor: 0.5 },
+        ],
+        art: {
+            layers: [
+                { key: 'nk-biolab-sky', file: 'assets/arenas/biolab_sky.png', scale: 3, scrollFactor: 0.08 },
+                { key: 'nk-biolab-mid', file: 'assets/arenas/biolab_mid.png', scale: 3, scrollFactor: 0.25 },
+                { key: 'nk-biolab-fg', file: 'assets/arenas/biolab_fg.png', scale: 3, scrollFactor: 0.5 },
+            ],
+            tiles: { key: 'nk-biolab-tiles', file: 'assets/arenas/biolab_tiles.png' },
+            lighting: { color: 0x062a14, alpha: 0.14, flicker: 'pulse', scanlines: 0x00ff66 },
+            fx: {
+                vats: [
+                    { x: 160, w: 54, h: 150, color: 0x00ff66 }, { x: 460, w: 54, h: 150, color: 0x00ff66 },
+                    { x: 1040, w: 60, h: 170, color: 0x00ff66 }, { x: 1360, w: 60, h: 170, color: 0x00ff66 },
+                    { x: 1960, w: 54, h: 150, color: 0x00ff66 }, { x: 2250, w: 54, h: 150, color: 0x00ff66 },
+                ],
+                arcs: { every: 1700, color: 0xffe600, color2: 0x00f0ff, pairs: [[160, 460], [1040, 1360], [1960, 2250]] },
+            },
+        },
+        platforms: [
+            { x: 300, y: 570, w: 200, kind: 'catwalk' }, { x: 720, y: 570, w: 180, kind: 'catwalk' },
+            { x: 1200, y: 570, w: 240, kind: 'catwalk' }, { x: 1680, y: 570, w: 180, kind: 'catwalk' },
+            { x: 2100, y: 570, w: 200, kind: 'catwalk' },
+            { x: 510, y: 450, w: 150, kind: 'catwalk' }, { x: 960, y: 450, w: 160, kind: 'catwalk' },
+            { x: 1440, y: 450, w: 160, kind: 'catwalk' }, { x: 1890, y: 450, w: 150, kind: 'catwalk' },
+            { x: 720, y: 330, w: 160, kind: 'catwalk' }, { x: 1200, y: 330, w: 200, kind: 'catwalk' },
+            { x: 1680, y: 330, w: 160, kind: 'catwalk' },
+        ],
+        hazards: [
+            { type: 'toxicPuddle', segments: [[600, 780], [1500, 1660]], damage: 4, tickMs: 500, lingerMs: 1500, color: 0x00ff66 },
+            // Electric arcs leap across the lab at two heights on a timer.
+            { type: 'energyBeam', beams: [{ y: 520, x0: 300, x1: 900, offsetMs: 0 }, { y: 640, x0: 1300, x1: 2100, offsetMs: 1600 }], thickness: 8, warnMs: 900, activeMs: 600, offMs: 3000, damage: 12, color: 0xffe600 },
+        ],
+        atmosphere: {
+            particles: { type: 'spores', color: 0x00ff66, count: 40, speed: 25, angle: -90, alpha: 0.4 },
+            lighting: { ambient: 0x062a14, vignette: 0.3, flicker: 'pulse' },
+            gravityScale: 1,
+        },
+        biomeWarden: {
+            id: 'VAT_MIND',
+            name: 'VAT MIND',
+            base: 'guardian',
+            hp: 24, hpPerCycle: 10, tint: 0x00ff66,
+            attackPattern: [
+                { move: 'orbitShots', telegraphMs: 500, shots: 8, radius: 60, speed: 240 },
+                { move: 'laserSweep', telegraphMs: 700, durationMs: 1100, speed: 380, damage: 14, width: 12 },
+                { move: 'aimedShot', telegraphMs: 350, shots: 2, speed: 330 },
             ],
         },
     },
