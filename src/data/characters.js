@@ -142,7 +142,7 @@ export const CHARACTERS = {
         id: 'RAZE',
         name: 'RAZE',
         subtitle: 'GRENADIER',
-        blurb: 'Incendiary gauntlets. Leaves something burning wherever it dashes.',
+        blurb: 'Incendiary gauntlets. Every dash leaves a fire behind.',
         stats: { hp: 1.3, speed: 0.95, dashCooldown: 1, jumpPower: 1.05, gravity: 1.15, airControl: 0.85, reach: 1.1, airDashBonus: 0 },
         silhouette: { colors: [0xff5a3c, 0xffb347], accentHex: '#ff5a3c', tint: null, shapeHint: 'stocky brawler, ember gauntlets, grenade belt' },
         art: { sheet: 'nk-hero-raze', file: 'assets/characters/raze.png', anim: 'raze', frameSize: 32, columns: 8 },

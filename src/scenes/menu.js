@@ -83,7 +83,7 @@ const CHAR_PER_ROW = 4;
 const CHAR_ROWS = Math.ceil(CHARACTER_ORDER.length / CHAR_PER_ROW);
 const CHAR_W = 1040;
 const CHAR_CARD_W = 232;
-const CHAR_CARD_H = CHAR_ROWS > 1 ? 262 : 330;
+const CHAR_CARD_H = CHAR_ROWS > 1 ? 280 : 330;
 const CHAR_GAP = 16;
 const CHAR_H = CHAR_ROWS > 1 ? 62 + CHAR_ROWS * CHAR_CARD_H + (CHAR_ROWS - 1) * 12 + 62 : 470;
 const CHAR_TOP = (CONFIG.ARENA_HEIGHT - CHAR_H) / 2;
@@ -1381,11 +1381,13 @@ export class MenuScene extends Phaser.Scene {
                 .setInteractive({ useHandCursor: true });
             const stripe = this.add.rectangle(x, top, CHAR_CARD_W, 4, ch.color).setOrigin(0);
             const name = this.add.text(x + 14, top + (compact ? 12 : 16), `[${i + 1}] ${ch.name}`, { ...MONO, fontSize: compact ? '17px' : '19px', fontStyle: 'bold', color: hex(ch.color) });
+            // Heroes with a preview (top right) wrap their blurb short of it.
+            const hasArt = !!CHARACTER_DATA[id].art;
             const blurb = this.add.text(x + 14, top + (compact ? 38 : 48), ch.blurb, {
-                ...MONO, fontSize: compact ? '11px' : '12px', color: '#aab0bf', wordWrap: { width: CHAR_CARD_W - 28, useAdvancedWrap: true },
+                ...MONO, fontSize: compact ? '11px' : '12px', color: '#aab0bf', wordWrap: { width: CHAR_CARD_W - 28 - (hasArt ? 44 : 0), useAdvancedWrap: true },
             });
-            const stats = this.add.text(x + 14, top + (compact ? 74 : 96), characterStatLines(id).join('\n'), { ...MONO, fontSize: compact ? '10px' : '12px', color: '#c8d0de', lineSpacing: compact ? 1 : 3 });
-            const passive = this.add.text(x + 14, top + (compact ? 164 : 186), ch.passiveText, {
+            const stats = this.add.text(x + 14, top + (compact ? 90 : 96), characterStatLines(id).join('\n'), { ...MONO, fontSize: compact ? '10px' : '12px', color: '#c8d0de', lineSpacing: compact ? 1 : 3 });
+            const passive = this.add.text(x + 14, top + (compact ? 182 : 186), ch.passiveText, {
                 ...MONO, fontSize: compact ? '10px' : '11px', color: '#9fffe0', wordWrap: { width: CHAR_CARD_W - 28, useAdvancedWrap: true }, lineSpacing: compact ? 1 : 2,
             });
             // Own-sheet heroes show their idle animation in the card's corner (the preview).
