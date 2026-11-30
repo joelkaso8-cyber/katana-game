@@ -522,27 +522,31 @@ async function boot(page, mode, opts = {}) {
 test.describe('Neon Sovereign Expansion — in game', () => {
     test('denied ability cast: red HUD flash for 200 ms, lastFailReason, zero mutation', async ({ page }) => {
         await boot(page, 'feeltest');
-        const r = await page.evaluate(async () => {
+        // No fixed sleeps (they flaked under parallel workers): the deny is read in the same tick it
+        // happens, through the deterministic snapshot().abilityDenied signal, and the end of the
+        // 200 ms flash is polled.
+        const r = await page.evaluate(() => {
             const g = window.__sov.game();
             const a = g.abilities;
             const hud = window.__NEON.scene.getScene('SovHud');
             g.enemies.clear();
             a.cast();
-            const before = { cd: a.remaining(), x: g.player.x, casts: a.casts };
+            const before = { cd: a.remaining(), x: g.player.x, casts: a.casts, deniedCount: window.__sov.snapshot().abilityDenied.count };
             const denied = a.cast();
-            await new Promise((res) => setTimeout(res, 50));
-            const tintDuring = hud.abilIcon.tintTopLeft;
+            const tintDuring = hud.abilIcon.tintTopLeft; // set by the 'ability:denied' event, no frame needed
             const after = { cd: a.remaining(), x: g.player.x, casts: a.casts };
-            await new Promise((res) => setTimeout(res, 300));
-            return { denied, reason: a.lastFailReason, before, after, tintDuring, flashOver: !a.denying() };
+            return { denied, reason: a.lastFailReason, before, after, tintDuring, signal: window.__sov.snapshot().abilityDenied };
         });
         expect(r.denied).toBe(false);
         expect(r.reason).toBe('cooldown');
+        expect(r.signal).toEqual({ count: r.before.deniedCount + 1, reason: 'cooldown', flashing: true });
         expect(r.after.casts).toBe(r.before.casts);
         expect(r.after.x).toBe(r.before.x);
         expect(r.after.cd).toBeLessThanOrEqual(r.before.cd); // only time passed, nothing was added
         expect(r.tintDuring).toBe(0xff2244);
-        expect(r.flashOver).toBe(true);
+        // The flash ends on its own (200 ms) and the HUD drops the red tint.
+        await expect.poll(() => page.evaluate(() => window.__sov.snapshot().abilityDenied.flashing), { timeout: 2000 }).toBe(false);
+        await expect.poll(() => page.evaluate(() => window.__NEON.scene.getScene('SovHud').abilIcon.tintTopLeft), { timeout: 2000 }).not.toBe(0xff2244);
     });
 
     test('same run seed -> identical wave composition; Phase 2 sheets and animations exist', async ({ page }) => {

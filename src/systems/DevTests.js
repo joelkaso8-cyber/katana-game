@@ -67,6 +67,9 @@ export function installDevTests(game) {
                 boss: g.bosses && g.bosses.snapshot ? g.bosses.snapshot() : null,
                 pickups: g.pickups ? g.pickups.snapshot() : [],
                 mapCleared: g.meta && g.meta.isMapCleared ? g.meta.isMapCleared(g.mapId) : false,
+                // Part 2 contracts: per-spot hazard lifecycle and the denied-cast signal.
+                hazards: g.map && g.map.hazardStates ? g.map.hazardStates(g.simNow) : [],
+                abilityDenied: { count: ab.deniedCount, reason: ab.lastFailReason, flashing: ab.denying() },
             };
         },
     };

@@ -183,6 +183,7 @@ export class SovereignAbilitySystem {
         this.pulses = [];
         this.lastFailReason = null; // 'cooldown' | 'no_target' | 'out_of_range' after a denied cast
         this.deniedAt = -Infinity;  // real ms of the last deny (HUD red flash)
+        this.deniedCount = 0;       // denied casts this run (debug hook: deterministic deny signal)
         this.g = scene.add.graphics().setDepth(15).setBlendMode(1);
         scene.events.once('shutdown', () => this.endDecoy(false));
     }
@@ -234,6 +235,7 @@ export class SovereignAbilitySystem {
         if (!this.denying(now) && this.scene.audioSys.deny) this.scene.audioSys.deny();
         this.lastFailReason = reason;
         this.deniedAt = now;
+        this.deniedCount++;
         this.scene.events.emit('ability:denied', reason);
         return false;
     }
