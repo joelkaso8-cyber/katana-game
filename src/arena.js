@@ -30,6 +30,8 @@ export class Arena {
         this.lighting = null;     // { rect, base, flicker, scan }
         this.tileKey = 'platform';
         this.lightTime = 0;
+        scene.events.on('postupdate', this.syncMoving, this);
+        scene.events.once('shutdown', () => scene.events.off('postupdate', this.syncMoving, this));
     }
 
     get theme() {
@@ -230,11 +232,21 @@ export class Arena {
             const body = p.rect.body;
             if (m.axis === 'y') body.setVelocity(0, -speed);
             else body.setVelocity(speed, 0);
-            if (p.skin) p.skin.setPosition(p.rect.x, p.rect.y);
-            if (p.rim) p.rim.setPosition(p.rect.x, p.rect.y - CONFIG.PLATFORM_HEIGHT / 2 + RIM_H / 2);
             p.top = p.rect.y - CONFIG.PLATFORM_HEIGHT / 2;
             p.left = p.rect.x - p.rect.width / 2;
             p.right = p.rect.x + p.rect.width / 2;
+        }
+    }
+
+    /**
+     * Moving ledges' tiles and rims follow their bodies AFTER the physics step
+     * ('postupdate'): set from update() they trailed the body by one frame.
+     */
+    syncMoving() {
+        for (const p of this.platforms) {
+            if (!p.move || !p.rect.active) continue;
+            if (p.skin) p.skin.setPosition(p.rect.x, p.rect.y);
+            if (p.rim) p.rim.setPosition(p.rect.x, p.rect.y - CONFIG.PLATFORM_HEIGHT / 2 + RIM_H / 2);
         }
     }
 
