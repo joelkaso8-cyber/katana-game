@@ -320,7 +320,7 @@ export const EFFECTS = {
                 player.facing = -f; // turn to face the enemy we passed
                 target.invincibleUntil = 0;
                 scene.hitEnemy(player, target, scene.bladeDamage() * params.critMult, {
-                    source: 'ability', fromX: x, dir: -f,
+                    source: 'ability', fromX: x, dir: -f, crit: true,
                 });
             }
             ctx.state.target = target;

@@ -13,6 +13,12 @@ export const BINDINGS = Object.freeze({
     ability: Object.freeze({ keyboard: Object.freeze(['Q', 'F']), gamepad: 'y', touch: 'ability' }),
 });
 
+/** "Eliminated by" text: an enemy's name, kind or type, a hazard's label, else the damage source. */
+function damageLabel(attacker, source) {
+    const raw = attacker && typeof attacker === 'object' ? attacker.name || attacker.kind || attacker.type : attacker || source;
+    return String(raw).replace(/[_-]+/g, ' ').replace(/\b[a-z]/g, (c) => c.toUpperCase());
+}
+
 export class Player {
     /**
      * slot: 1 or 2 (co-op). useKeyboard: keyboard + mouse drive this player (Player 2
@@ -114,6 +120,7 @@ export class Player {
         this.dashCooldownMult = 1;
         this.slashCooldownMult = 1;
         this.damageTakenMult = 1;   // Heat LETHAL raises it
+        this.lastDamageBy = null;   // who or what landed the last hit (Game Over "Eliminated by")
         this.lastSlowmoGhostAt = 0;
 
         // The equipped weapon (setWeapon); KATANA values are all 1 / no tint.
@@ -190,6 +197,7 @@ export class Player {
         if (this.hp <= 0 || this.downed) return false;
         const dealt = amount * this.damageTakenMult;
         this.hp = Math.max(0, this.hp - dealt);
+        this.lastDamageBy = 'Toxic Puddle';
         this.scene.events.emit('player-damaged', dealt);
         if (this.scene.hooks) this.scene.hooks.emit('onDamaged', { player: this, amount: dealt, blocked: false, source: 'hazard' });
         return true;
@@ -325,6 +333,7 @@ export class Player {
         const scaled = source === 'hazard' ? amount : Math.round(amount * (this.scene.waveDamageMult || 1));
         const dealt = scaled * this.damageTakenMult;
         this.hp = Math.max(0, this.hp - dealt);
+        this.lastDamageBy = damageLabel(attacker, source);
         this.invincibleUntil = performance.now() + CONFIG.PLAYER_HIT_INVULN;
         this.justDamaged = true;
         this.scene.events.emit('player-damaged', dealt);

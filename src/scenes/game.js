@@ -107,6 +107,9 @@ const ENEMY_TYPES = {
     },
 };
 
+/** A damage number over an enemy (centre, raised by half its height). */
+const damageNumberAt = (vfx, e, dmg, opts) => vfx.damageNumber(e.sprite.x, e.sprite.y - e.height / 2, dmg, opts);
+
 function rectsOverlap(a, b) {
     return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
@@ -536,11 +539,12 @@ export class GameScene extends Phaser.Scene {
     }
 
     /** Damages an enemy from a player-side effect (trail, kunai, ability): spark, onHit, kill. */
-    hitEnemy(pl, e, damage, { source, fromX = pl.sprite.x, dir = pl.facing, combo = true } = {}) {
+    hitEnemy(pl, e, damage, { source, fromX = pl.sprite.x, dir = pl.facing, combo = true, crit = false } = {}) {
         if (!e || e.dead) return null;
         const res = e.takeHit(fromX, dir, damage);
         if (res !== 'hit' && res !== 'kill') return res;
         this.vfx.hitSpark(e.sprite.x, e.sprite.y, dir);
+        damageNumberAt(this.vfx, e, damage, { crit });
         this.reportHit(pl, e, res, damage, source);
         if (res === 'kill') this.registerKill(e, { combo });
         return res;
@@ -1290,6 +1294,7 @@ export class GameScene extends Phaser.Scene {
                 const guarded = !pierce && e.guard ? e.guard(pl.sprite.x, pl.sprite.y, pl.isAirborne(), damage) : null;
                 if (guarded) {
                     if (guarded === 'blocked') {
+                        damageNumberAt(this.vfx, e, 0, { blocked: true });
                         // Heavy Nodachi (shieldBreaker): one blocked cut shatters the shield.
                         if (special.trait === 'shieldBreaker' && special.params.shieldHits <= 1) e.shieldHp = 0;
                         this.vfx.hitSpark(e.sprite.x + (e.facing || 1) * e.width / 2, e.sprite.y, -pl.facing);
@@ -1302,6 +1307,7 @@ export class GameScene extends Phaser.Scene {
                     this.heavyKnockback(e);
                     this.weaponKnockback(e, swing);
                     this.vfx.hitSpark(e.sprite.x, e.sprite.y, pl.facing);
+                    damageNumberAt(this.vfx, e, damage, { crit: pl.slashAerial || this.dashStrikeActive(pl) });
                     // Weapons with an accent (Cyber Arena) throw an additive spark burst.
                     if (this.weapon.accent) this.vfx.sparkBurst(e.sprite.x, e.sprite.y, this.weapon.accent, 8);
                     this.reportHit(pl, e, res, damage, 'slash', pl.chainStep);
@@ -1374,12 +1380,14 @@ export class GameScene extends Phaser.Scene {
     slashDamage(pl, swing) {
         const aerial = pl.slashAerial ? CONFIG.AERIAL_SLASH_DAMAGE_MULT : 1;
         const special = this.weapon.special;
-        let mult = 1;
-        if (special.trait === 'dashStrike'
-            && pl.abilities.sinceUse('dash') <= CONFIG.DASH_DURATION + special.params.windowMs) {
-            mult = special.params.damageMult;
-        }
+        const mult = this.dashStrikeActive(pl) ? special.params.damageMult : 1;
         return this.bladeDamage() * swing.dmgMult * aerial * mult;
+    }
+
+    /** Cyber-Katana dash strike: a cut within windowMs after a dash ends. */
+    dashStrikeActive(pl) {
+        const special = this.weapon.special;
+        return special.trait === 'dashStrike' && pl.abilities.sinceUse('dash') <= CONFIG.DASH_DURATION + special.params.windowMs;
     }
 
     checkBulletHits(b) {
@@ -1402,11 +1410,15 @@ export class GameScene extends Phaser.Scene {
                 };
                 if (rectsOverlap(br, er)) {
                     const dir = Math.sign(b.sprite.body.velocity.x) || 1;
-                    if (e.guard && e.guard(b.sprite.x, b.sprite.y, true, this.playerDamage()) === 'blocked') return true;
+                    if (e.guard && e.guard(b.sprite.x, b.sprite.y, true, this.playerDamage()) === 'blocked') {
+                        damageNumberAt(this.vfx, e, 0, { blocked: true });
+                        return true;
+                    }
                     const dmg = this.playerDamage() * (b.damageMult || 1);
                     const res = e.takeHit(b.sprite.x, dir, dmg);
                     if (res === 'hit' || res === 'kill') {
                         this.vfx.hitSpark(e.sprite.x, e.sprite.y, dir);
+                        damageNumberAt(this.vfx, e, dmg, { crit: true });
                         audio.playHit();
                         this.timeController.triggerHitstop(CONFIG.HITSTOP);
                         this.reportHit(b.deflectedBy || this.player, e, res, dmg, 'deflect');
@@ -1810,6 +1822,7 @@ export class GameScene extends Phaser.Scene {
                 const res = e.takeHit(w.g.x, w.dir, dmg);
                 if (res === 'hit' || res === 'kill') {
                     this.vfx.hitSpark(e.sprite.x, e.sprite.y, w.dir);
+                    damageNumberAt(this.vfx, e, dmg);
                     audio.playHit();
                     this.reportHit(this.player, e, res, dmg, 'slash');
                     if (res === 'kill') this.registerKill(e);
@@ -2509,6 +2522,7 @@ export class GameScene extends Phaser.Scene {
             weapon: this.weapon.name,
             rankUp: this.runSummary ? this.runSummary.rankUp : null,
             characters: this.runSummary ? this.runSummary.characters : [],
+            lastDamageBy: this.player.lastDamageBy,
             ...this.bankRetention(false),
         });
     }

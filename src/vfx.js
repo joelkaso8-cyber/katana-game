@@ -251,6 +251,15 @@ export class VFXManager {
         }
     }
 
+    /**
+     * Damage dealt to an enemy, as a rising number: gold for a crit, grey BLOCKED for a
+     * shielded hit. A landed hit never reads 0 (damage is fractional blade hits).
+     */
+    damageNumber(x, y, dmg, { crit = false, blocked = false } = {}) {
+        if (blocked) return this.floatText(x, y, 'BLOCKED', '#8899aa');
+        return this.floatText(x, y, String(Math.max(1, Math.round(dmg))), crit ? '#ffdd66' : '#ffffff');
+    }
+
     /** Rising label in the world, e.g. "+3" over a pickup or "OVERDRIVE!". */
     floatText(x, y, text, color = '#66e0ff', size = 16) {
         const t = this.scene.add

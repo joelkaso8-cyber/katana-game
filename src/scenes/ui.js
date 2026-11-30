@@ -1688,6 +1688,14 @@ export class UIScene extends Phaser.Scene {
             .setOrigin(0.5)
             .setDepth(201);
 
+        // Defeat only (showGameOver passes lastDamageBy): what landed the final hit.
+        if ('lastDamageBy' in stats) {
+            this.eliminatedText = this.add
+                .text(cx, cy - 146, `Eliminated by: ${stats.lastDamageBy || 'Unknown'}`, { ...MONO, fontSize: '14px', color: '#ff8899' })
+                .setOrigin(0.5)
+                .setDepth(201);
+        }
+
         this.add
             .text(
                 cx,
