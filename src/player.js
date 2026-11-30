@@ -445,7 +445,12 @@ export class Player {
             (onGround || this.airDashesLeft > 0) &&
             !this.timeController.isInHitstop();
 
-        if (dashPressed && canDash) this.startDash(onGround);
+        // Input buffer: a dash pressed up to INPUT_BUFFER_MS early fires as soon as it can.
+        if (dashPressed) this.dashBufferedUntil = now + CONFIG.INPUT_BUFFER_MS;
+        if (canDash && now <= (this.dashBufferedUntil || 0)) {
+            this.dashBufferedUntil = 0;
+            this.startDash(onGround);
+        }
 
         if (this.dashActiveTimer > 0) {
             this.dashActiveTimer -= delta;
@@ -498,13 +503,18 @@ export class Player {
         this.prevJ = jDown;
         this.prevLeftClick = leftClick;
 
+        // Input buffer: a slash pressed up to INPUT_BUFFER_MS early (cooldown, the last
+        // swing still running, hit-stop) fires as soon as it can. The attack lock (a menu
+        // click carried into the run) is never buffered through.
+        if (slashPressed && !this.attackLocked()) this.slashBufferedUntil = now + CONFIG.INPUT_BUFFER_MS;
         if (
-            slashPressed &&
+            now <= (this.slashBufferedUntil || 0) &&
             !this.attackLocked() &&
             this.slashCooldownTimer <= 0 &&
             this.slashState === 'idle' &&
             !this.timeController.isInHitstop()
         ) {
+            this.slashBufferedUntil = 0;
             this.startSlash();
         }
 

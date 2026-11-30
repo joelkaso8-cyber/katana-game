@@ -7,6 +7,10 @@ import { skinPlatform } from './sprites.js';
 
 const BG_SCALE = 3; // 480x320 layers -> 1440x960, same scale as before
 const LAYER_ALPHA = [0.42, 0.5, 0.62]; // art layers, back to front, over the dark camera background
+// Far layers are also tinted toward a cool grey (desaturated) so the fighters pop.
+const LAYER_TINT = [0x8890a8, 0xb4bccc];
+const RIM_H = 2;               // px: the lit top edge of every one-way ledge
+const RIM_ALPHA = 0.85;
 
 export class Arena {
     constructor(scene) {
@@ -46,6 +50,7 @@ export class Arena {
             platformTint: art ? null : map.palette.accent, fallback: map.palette.bg,
         };
         this.themeIndex = -1;
+        this.rimTint = map.palette.accent;
         this.buildArt(art);
         this.buildLayout(map.platforms);
     }
@@ -73,6 +78,7 @@ export class Arena {
                 // Dimmed like the kit backdrop (bg-far at 0.45) so heroes and shots read on top.
                 .setAlpha(l.alpha ?? LAYER_ALPHA[Math.min(i, LAYER_ALPHA.length - 1)]);
             img.tilePositionY = Math.max(0, (src.height * l.scale - H) / l.scale);
+            if (i < art.layers.length - 1 && LAYER_TINT[i] !== undefined) img.setTint(LAYER_TINT[i]);
             this.artLayers.push({ img, scrollFactor: l.scrollFactor, scale: l.scale });
         });
         const L = art.lighting;
@@ -164,6 +170,8 @@ export class Arena {
     applyTheme(index) {
         if (this.mapTheme || index === this.themeIndex) return false;
         if (this.tileKey !== 'platform') this.buildArt(null);
+        const t = CONFIG.THEMES[index] || CONFIG.THEMES[0];
+        this.rimTint = typeof t.platformTint === 'number' ? t.platformTint : 0x66e0ff;
         this.themeIndex = index;
         this.buildLayout(CONFIG.PLATFORM_LAYOUTS[index] || CONFIG.PLATFORM_LAYOUTS[0]);
         return true;
@@ -186,8 +194,13 @@ export class Arena {
             }
             rect.body.checkCollision.down = false;
             const skin = this.skin(rect);
+            // Rim light: a thin additive line along the ledge's top so it reads against
+            // any backdrop (moving ledges carry theirs in update()).
+            const rim = this.scene.add.rectangle(p.x, p.y - h / 2 + RIM_H / 2, p.w, RIM_H, this.rimTint ?? 0x66e0ff, RIM_ALPHA)
+                .setDepth((skin.depth || 0) + 0.5).setBlendMode('ADD');
             this.platforms.push({
                 rect,
+                rim,
                 skin: skin === rect ? null : skin,
                 top: p.y - h / 2,
                 left: p.x - p.w / 2,
@@ -218,6 +231,7 @@ export class Arena {
             if (m.axis === 'y') body.setVelocity(0, -speed);
             else body.setVelocity(speed, 0);
             if (p.skin) p.skin.setPosition(p.rect.x, p.rect.y);
+            if (p.rim) p.rim.setPosition(p.rect.x, p.rect.y - CONFIG.PLATFORM_HEIGHT / 2 + RIM_H / 2);
             p.top = p.rect.y - CONFIG.PLATFORM_HEIGHT / 2;
             p.left = p.rect.x - p.rect.width / 2;
             p.right = p.rect.x + p.rect.width / 2;
@@ -246,6 +260,7 @@ export class Arena {
     clearPlatforms() {
         for (const p of this.platforms) {
             if (p.skin && p.skin.active) p.skin.destroy();
+            if (p.rim && p.rim.active) p.rim.destroy();
         }
         // Destroys the rects and their static bodies; the colliders keep the group.
         this.oneWay.clear(true, true);

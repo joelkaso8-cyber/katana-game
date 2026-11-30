@@ -20,6 +20,7 @@ import { pads, padsForPlayer } from '../gamepad.js';
 import { firstKeyEvent } from '../keyonce.js';
 import { CHARACTERS, PASSIVES, resolveCharacter, characterMaxHp } from '../characters.js';
 import { CHARACTERS as CHARACTER_DATA } from '../data/characters.js';
+import { settings } from '../settings.js';
 import { HookBus } from '../systems/HookBus.js';
 import { AbilityController } from '../systems/AbilitySystem.js';
 import { getLoadout, resolveRunConfig } from '../loadout.js';
@@ -127,6 +128,14 @@ export class GameScene extends Phaser.Scene {
         this.runId = (this.runId || 0) + 1;
 
         this.cameras.main.setBackgroundColor(CONFIG.BG_COLOR);
+        // Camera shake follows the pause-menu setting: the one gate for every shake call.
+        const mainCam = this.cameras.main;
+        if (!mainCam.shakeUngated) {
+            mainCam.shakeUngated = mainCam.shake;
+            mainCam.shake = function gatedShake(...args) {
+                return settings.get('shake') ? this.shakeUngated(...args) : this;
+            };
+        }
         this.physics.world.setBounds(0, 0, CONFIG.WORLD_WIDTH, CONFIG.WORLD_HEIGHT);
         this.input.mouse.disableContextMenu();
 
@@ -471,8 +480,21 @@ export class GameScene extends Phaser.Scene {
 
     /** A parry: onParry, then onDamaged { blocked: true } (the fixed order in hooks.js). */
     reportParry(pl, { kind, bullet = null, enemy = null, amount }) {
+        this.parryPulse(pl, bullet ? bullet.sprite : enemy ? enemy.sprite : null);
         this.hooks.emit('onParry', { player: pl, kind, bullet, enemy, amount });
         this.hooks.emit('onDamaged', { player: pl, amount, blocked: true, source: kind });
+    }
+
+    /**
+     * Parry feedback on top of parryImpact's flash: a white ring that snaps out from the
+     * contact point and a short white camera flash. The ring's tween destroys it.
+     */
+    parryPulse(pl, at) {
+        const x = at ? at.x : pl.sprite.x;
+        const y = at ? at.y : pl.sprite.y;
+        const ring = this.add.circle(x, y, 10).setStrokeStyle(3, 0xffffff, 0.95).setDepth(16);
+        this.tweens.add({ targets: ring, scale: 4.5, alpha: 0, duration: 220, ease: 'Cubic.easeOut', onComplete: () => ring.destroy() });
+        this.cameras.main.flash(70, 255, 255, 255, false);
     }
 
     /** KINETIC ARMOR (Titan-09): every Nth hit taken or blocked fires a shockwave slam. */
