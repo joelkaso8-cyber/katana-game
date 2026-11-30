@@ -247,6 +247,52 @@ test('Chrono Shift slows enemies, their attacks and shots to 25% while the hero,
     expect(errors).toEqual([]);
 });
 
+test('Chrono Shift also slows bosses: a stage boss fire timer, a Warden attack pattern and their shots', async ({ page }) => {
+    const errors = trackErrors(page);
+    await startRun(page, { character: 'SWORDSMAN', weapon: 'NEON_KATANA', ability: 'CHRONO_SHIFT', biome: 'BIO_LAB' });
+    // Spawn a hovering stage boss and the map's Warden (each appears after its telegraph).
+    await page.evaluate(async () => {
+        const g = window.__NEON.scene.getScene('Game');
+        const { MAPS } = await import('/src/data/maps.js');
+        const def = MAPS.BIO_LAB.biomeWarden;
+        g.spawnBoss({});
+        g.spawnBoss({ warden: def, name: def.name, tint: def.tint, hp: 500 });
+        for (let i = 0; i < 120 && g.enemies.filter((e) => e.type === 'boss').length < 2; i++) await window.__step(1);
+        g.player.invincibleUntil = Infinity;
+    });
+    /** 30 frames: how far each boss clock ran, and how far a boss shot flew. */
+    const measure = () => page.evaluate(async () => {
+        const g = window.__NEON.scene.getScene('Game');
+        const bosses = g.enemies.filter((e) => e.type === 'boss');
+        const stage = bosses.find((b) => !b.pattern);
+        const warden = bosses.find((b) => b.pattern);
+        stage.fireTimer = 1e6;                         // no shot inside the window
+        warden.pattern.phase = 'gap';
+        warden.pattern.timer = 1e6;
+        const { Bullet } = await import('/src/bullet.js');
+        const shot = new Bullet(g, 300, 200, 300, 0, { fromBoss: true });
+        stage.onShotFired(shot);                       // the same path its own shots take
+        const t0 = { fire: stage.fireTimer, pattern: warden.pattern.timer, x: shot.sprite.x };
+        await window.__step(30);
+        const out = { fire: t0.fire - stage.fireTimer, pattern: t0.pattern - warden.pattern.timer, shot: shot.sprite.x - t0.x, inList: g.bullets.includes(shot) };
+        shot.destroy();
+        g.bullets = g.bullets.filter((b) => b !== shot);
+        return out;
+    });
+    const normal = await measure();
+    expect(normal.fire).toBeCloseTo(500, -1);          // 30 frames of 16.7 ms
+    expect(normal.pattern).toBeCloseTo(500, -1);
+    expect(normal.inList).toBe(true);
+    await tapKey(page, 'q');
+    expect(await page.evaluate(() => window.__NEON.scene.getScene('Game').chrono.timeModifier)).toBe(0.25);
+    const slowed = await measure();
+    for (const k of ['fire', 'pattern', 'shot']) {
+        expect(slowed[k] / normal[k], k).toBeGreaterThan(0.2);
+        expect(slowed[k] / normal[k], k).toBeLessThan(0.3);
+    }
+    expect(errors).toEqual([]);
+});
+
 // ---------------------------------------------------------------- Deflect + resolution order
 
 test('Deflect: parry beats i-frames, shots fly back, a melee attacker is stunned; then i-frames, then damage', async ({ page }) => {

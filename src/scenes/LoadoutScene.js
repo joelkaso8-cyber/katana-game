@@ -39,6 +39,12 @@ const FRAME = 0xff9a3c;          // the orange tech frame round the board
 const BASE = 0x0a0b14;           // base dark
 const LOCKED = 0x5a6272;
 const hex = (n) => `#${n.toString(16).padStart(6, '0')}`;
+// Touch targets: 88 game px = 46 CSS px on the smallest phone in landscape (667 px
+// wide, FIT scale 0.52), so arrows and buttons meet the 44 px minimum. Only the hit
+// area grows; what is drawn stays the same size.
+const TOUCH = 88;
+/** A w x h hit rectangle centred on an object of size objW x objH (local coordinates). */
+const touchBox = (objW, objH, w, h) => new Phaser.Geom.Rectangle((objW - w) / 2, (objH - h) / 2, w, h);
 
 // Quadrants: 2 x 2 between the title row and the buttons.
 const Q_MARGIN = 24;
@@ -234,7 +240,8 @@ export class LoadoutScene extends Phaser.Scene {
         const lock = this.add.text(nameX, q.y + 100, '', { ...MONO, fontSize: '11px', fontStyle: 'bold', color: '#ff6677', align: 'center', wordWrap: { width: 290 } }).setOrigin(0.5, 0);
         const arrow = (x, dir, label) => {
             const t = this.add.text(x, q.y + 62, label, { ...MONO, fontSize: '22px', fontStyle: 'bold', color: hex(neon) })
-                .setOrigin(0.5).setInteractive({ useHandCursor: true });
+                .setOrigin(0.5);
+            t.setInteractive({ hitArea: touchBox(t.width, t.height, TOUCH, TOUCH), hitAreaCallback: Phaser.Geom.Rectangle.Contains, useHandCursor: true });
             t.on('pointerdown', (p) => {
                 if (!this.pointerOk(p)) return;
                 this.setFocus(i);
@@ -366,7 +373,8 @@ export class LoadoutScene extends Phaser.Scene {
     }
 
     button(x, y, w, label, color, act) {
-        const bg = this.add.rectangle(x, y, w, 46, 0x0d1118, 0.95).setStrokeStyle(2, color).setInteractive({ useHandCursor: true });
+        const bg = this.add.rectangle(x, y, w, 46, 0x0d1118, 0.95).setStrokeStyle(2, color);
+        bg.setInteractive({ hitArea: touchBox(w, 46, w, TOUCH), hitAreaCallback: Phaser.Geom.Rectangle.Contains, useHandCursor: true });
         const text = this.add.text(x, y, label, { ...MONO, fontSize: '16px', fontStyle: 'bold', color: hex(color) }).setOrigin(0.5);
         bg.on('pointerdown', (p) => { if (this.pointerOk(p)) act(); });
         return { bg, text };

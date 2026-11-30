@@ -18,9 +18,8 @@ html, body {
 #game {
     width: 100%;
     height: 100%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    /* No flex centring: Phaser's autoCenter already centres the canvas with margins,
+       and both together pushed it off-centre (38 px on a phone in landscape). */
     /* Touch goes to the game, never to page scroll, zoom, text selection or callouts. */
     touch-action: none;
     -webkit-user-select: none;
