@@ -97,6 +97,52 @@ test('every hazard telegraphs before it hurts, then applies its effect (vent: ar
     }
 });
 
+test('snapshot().hazards: each spot reports id, mapId, phase, phaseRemainingMs and activeZone; idle -> telegraph -> active -> cooldown', async ({ page }) => {
+    test.setTimeout(90_000);
+    for (const id of SOV_MAP_ORDER) {
+        await start(page, id, 'feeltest');
+        const contract = await page.evaluate(() => window.__sov.snapshot().hazards);
+        expect(contract.length, `${id}: hazard spots`).toBeGreaterThan(0);
+        for (const h of contract) {
+            expect(Object.keys(h)).toEqual(expect.arrayContaining(['id', 'mapId', 'phase', 'phaseRemainingMs', 'activeZone']));
+            expect(h.mapId).toBe(id);
+            expect(['idle', 'telegraph', 'active', 'cooldown']).toContain(h.phase);
+        }
+        expect(new Set(contract.map((h) => h.id)).size).toBe(contract.length); // ids are unique
+        await armHazard(page, { onSpot: false });
+        const r = rule(id);
+        // Every frame from just before the telegraph to the end of the active phase, spot 0 only.
+        const trace = await page.evaluate(async () => {
+            const g = window.__sov.game();
+            g.simNow = g.map.hazards[0].anchor - 60; // re-armed here so the first sample is still idle
+            const out = [];
+            const t0 = performance.now();
+            while (performance.now() - t0 < 8000) {
+                const h = window.__sov.snapshot().hazards[0];
+                out.push(h);
+                if (h.phase === 'cooldown') break;
+                await new Promise((res) => requestAnimationFrame(res));
+            }
+            return out;
+        });
+        const phases = trace.map((h) => h.phase).filter((p, i, a) => p !== a[i - 1]);
+        expect(phases, `${id}: lifecycle order`).toEqual(['idle', 'telegraph', 'active', 'cooldown']);
+        for (const h of trace) {
+            if (h.phase === 'telegraph') {
+                expect(h.activeZone).toBeNull();
+                expect(h.phaseRemainingMs).toBeGreaterThan(0);
+                expect(h.phaseRemainingMs).toBeLessThanOrEqual(r.telegraphMs);
+            } else if (h.phase === 'active') {
+                expect(h.activeZone).toMatchObject({ radius: r.radius });
+                expect(h.phaseRemainingMs).toBeLessThanOrEqual(r.activeMs);
+            } else if (h.phase === 'cooldown') {
+                expect(h.activeZone).toBeNull();
+                expect(h.phaseRemainingMs).toBeLessThanOrEqual(r.cooldownMs);
+            }
+        }
+    }
+});
+
 test('non-boss enemies take 50% hazard damage with a shove (switchable); bosses take none', async ({ page }) => {
     test.setTimeout(90_000);
     for (const id of SOV_MAP_ORDER) {
@@ -270,6 +316,11 @@ test('each map wave 5 boss: phase 1 telegraphs, a burst stops at half HP, an inv
         await page.waitForFunction(() => window.__sov.snapshot().boss.telegraphed.length >= 1, null, { timeout: 8000 });
         const p1 = await page.evaluate(() => window.__sov.snapshot().boss.telegraphed);
         for (const n of p1) expect(PHASE_ATTACKS[arch][0]).toContain(n);
+        // Snapshot contract in phase 1: id, mapId, phase, hp, maxHp, invulnerable, phaseTransitionRemainingMs.
+        const s1 = await page.evaluate(() => window.__sov.snapshot().boss);
+        expect(s1).toMatchObject({ id: BOSS_OF[id], mapId: id, phase: 1, invulnerable: false, phaseTransitionRemainingMs: 0 });
+        expect(s1.maxHp).toBeGreaterThan(0);
+        expect(s1.hp).toBeGreaterThan(s1.maxHp / 2);
         // One burst far beyond half: it stops at exactly half and the transition starts, immune.
         const burst = await page.evaluate(() => {
             const g = window.__sov.game();
@@ -281,10 +332,14 @@ test('each map wave 5 boss: phase 1 telegraphs, a burst stops at half HP, an inv
             return { hp: b.hp, max: b.maxHp, s, immune: !!again.immune, alive: b.alive };
         });
         expect(burst.hp).toBeCloseTo(burst.max / 2);
-        expect(burst.s).toMatchObject({ phase: 'transition', transitioning: true });
+        expect(burst.s).toMatchObject({ phase: 'transition', transitioning: true, invulnerable: true, maxHp: burst.max });
+        expect(burst.s.hp).toBeCloseTo(burst.max / 2);
+        expect(burst.s.phaseTransitionRemainingMs).toBeGreaterThan(0);
+        expect(burst.s.phaseTransitionRemainingMs).toBeLessThanOrEqual(1200);
         expect(burst.immune).toBe(true);
         expect(burst.alive).toBe(true);
         await page.waitForFunction(() => window.__sov.snapshot().boss.phase === 2, null, { timeout: 4000 });
+        expect(await page.evaluate(() => window.__sov.snapshot().boss)).toMatchObject({ phase: 2, invulnerable: false, phaseTransitionRemainingMs: 0 });
         // Phase 2 attacks come (no soft-lock), from the phase 2 list.
         await page.waitForFunction(() => window.__sov.snapshot().boss.log.some((x) => x.phase === 2), null, { timeout: 8000 });
         const p2 = await page.evaluate(() => window.__sov.snapshot().boss.log.filter((x) => x.phase === 2).map((x) => x.name));
@@ -375,7 +430,8 @@ async function runToWave5Clear(page, mapId) {
             g.player.godMode = true;
             const w = g.waves;
             if (g.state === 'PERK_DRAFT') g.events.emit('input:pick1');
-            if (w.phase === 'fight' && !w.isBossWave) {
+            // Wave 1 plays out until the map's hazard has run a full telegraph + active cycle in it.
+            if (w.phase === 'fight' && !w.isBossWave && !(w.wave === 1 && w.cyclesThisWave < 1)) {
                 const m = w.mini;
                 if (m && !m.spawned) w.killed = Math.max(w.killed, Math.ceil(w.quota * m.at));
                 for (const e of [...g.enemies.list]) if (e.alive && !e.isBoss) g.combat.kill(e, 'test');
@@ -387,7 +443,7 @@ async function runToWave5Clear(page, mapId) {
                 if (b && b.alive && !bd.transitioning) { b.shield = 0; g.combat.damageEnemy(b, b.hp + 1, 'test'); }
             }
             const s = window.__sov.snapshot();
-            return { wave: s.wave.wave, phase: s.wave.phase, last: s.wave.lastTransition, cleared: s.mapCleared, boss: s.boss, log: s.wave.log };
+            return { wave: s.wave.wave, phase: s.wave.phase, last: s.wave.lastTransition, cleared: s.mapCleared, boss: s.boss, log: s.wave.log, hazardCycles: s.wave.hazardCycles, hazards: s.hazards };
         });
         if (st.last && !clean.some((c) => c.wave === st.last.wave)) clean.push({ wave: st.last.wave, clean: st.last.clean });
         if (st.cleared) return { ...st, clean };
@@ -410,6 +466,8 @@ for (const id of SOV_MAP_ORDER) {
         expect(r.clean.map((c) => c.wave)).toEqual([1, 2, 3, 4, 5]);
         expect(r.clean.every((c) => c.clean)).toBe(true); // every transition left nothing behind
         expect(r.boss).toMatchObject({ id: BOSS_OF[id], done: true, phase: 2 });
+        expect(r.hazardCycles[1], 'a hazard cycle completed in wave 1').toBeGreaterThanOrEqual(1);
+        expect(r.hazards.every((h) => h.mapId === id)).toBe(true);
         // Saved: the map's best wave is 5 and it reads as cleared; the menu says so.
         const saved = await page.evaluate((k) => JSON.parse(localStorage.getItem(k)).mapBest, 'neon_sovereign_v1_meta');
         expect(saved[id]).toBeGreaterThanOrEqual(5);

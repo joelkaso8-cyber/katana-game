@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-11-30 — Neon Sovereign Part 2 completion: snapshot contracts, deterministic denied-cast test
+
+- **Hazard contract:** `__sov.snapshot().hazards` lists each spot as `{ id, mapId, kind, phase, phaseRemainingMs, activeZone, temp }`. `activeZone` is `{ x, y, radius }` while active and `null` otherwise.
+- **Boss contract:** `snapshot().boss` adds `mapId`, `hp`, `maxHp`, `invulnerable` and `phaseTransitionRemainingMs`. Fix: `hp` and `maxHp` had been left out of the boss snapshot by mistake.
+- **Hazard cycles per wave:** the wave snapshot reports `hazardCycles` per wave, counting each telegraph and active cycle that finishes. The full-run tests check that wave 1 completes at least one.
+- **Denied casts:** `snapshot().abilityDenied` is `{ count, reason, flashing }`. The denied-cast test reads it in the same tick and polls the end of the flash, with no fixed sleeps.
+
 ## 2026-11-30 — Neon Sovereign Part 2: hazards, waves 1-5, mini-bosses, two-phase bosses, map clears
 
 - **Hazard timings:** each map hazard runs idle, then telegraph (drawn and heard, no damage), then active, then cooldown.

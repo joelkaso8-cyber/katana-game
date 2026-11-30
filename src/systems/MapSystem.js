@@ -10,7 +10,7 @@
 // (syncHazards / triggerHazards) or add one-shot spots (addTempHazard), cleared at every wave end.
 // Landmarks block the player and enemies (pushOutOfSolids); projectiles fly over them.
 import Phaser from 'phaser';
-import { mapSolids, mapHazards, hazardPhase, pushOutOfSolids, LANDMARK_KINDS, HAZARD_ENEMY } from '../data/sovereignMaps.js';
+import { mapSolids, mapHazards, hazardPhase, hazardPhaseRemaining, pushOutOfSolids, LANDMARK_KINDS, HAZARD_ENEMY } from '../data/sovereignMaps.js';
 import { K, landmarkTexture, propTexture, moteTexture } from './MapArt.js';
 
 const WARN_HEAR_PX = 900; // telegraph sounds only for spots near the player
@@ -32,6 +32,7 @@ export class MapSystem {
             return { ...p, img };
         });
         this.hazards = mapHazards(map).map((h) => this.prepare(h));
+        this.cyclesDone = 0; // permanent spots that finished an active phase (telegraph + active done)
         this.gfx = scene.add.graphics().setDepth(-3);
         const m = map.atmosphere.mote;
         this.moteKey = moteTexture(scene, map);
@@ -107,6 +108,7 @@ export class MapSystem {
             if (h.temp && now >= h.expireAt) continue;
             this.hazards[keep++] = h;
             const ph = hazardPhase(h, now);
+            if (!h.temp && h.state === 'active' && ph.state !== 'active') this.cyclesDone++;
             h.state = ph.state;
             h.t = ph.t;
             h.cycle = ph.cycle;
@@ -200,6 +202,25 @@ export class MapSystem {
             }
             g.lineStyle(2, warn, a).strokeCircle(x, y, R);
         }
+    }
+
+    /**
+     * Per-spot lifecycle at sim ms `now` (the snapshot().hazards contract): id, mapId, phase
+     * (idle | telegraph | active | cooldown), ms left in that phase, and the damaging circle while active.
+     */
+    hazardStates(now = this.scene.simNow) {
+        return this.hazards.map((h, i) => {
+            const ph = hazardPhase(h, now);
+            return {
+                id: h.temp ? `${h.kind}:temp:${h.anchor}` : `${h.kind}:${i}`,
+                mapId: this.id,
+                kind: h.kind,
+                phase: ph.state,
+                phaseRemainingMs: Math.round(hazardPhaseRemaining(h, now)),
+                activeZone: ph.state === 'active' ? { x: h.x, y: h.y, radius: h.radius } : null,
+                temp: !!h.temp,
+            };
+        });
     }
 
     /** Debug-hook view of the map: textures, counts, hazards and particles. */

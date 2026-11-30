@@ -268,3 +268,12 @@ export function hazardPhase(h, now) {
     if (p < h.telegraphMs + h.activeMs) return { state: 'active', t: (p - h.telegraphMs) / h.activeMs, cycle };
     return { state: 'cooldown', t: Math.min(1, (p - h.telegraphMs - h.activeMs) / h.cooldownMs), cycle };
 }
+
+/** ms left in the hazard's current phase at sim ms `now` (0 once a one-shot spot has run out). */
+export function hazardPhaseRemaining(h, now) {
+    const tt = now - h.anchor;
+    if (tt < 0) return -tt;
+    const p = h.once ? Math.min(tt, h.periodMs) : tt - Math.floor(tt / h.periodMs) * h.periodMs;
+    for (const end of [h.telegraphMs, h.telegraphMs + h.activeMs, h.periodMs]) if (p < end) return end - p;
+    return 0;
+}

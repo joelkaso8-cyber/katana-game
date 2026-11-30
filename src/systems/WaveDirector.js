@@ -105,11 +105,14 @@ export class WaveDirector {
         this.mini = null;         // { type, at, spawned, handles: Map(enemy -> uid) }
         this.lastTransition = null;
         this.log = [];            // [{ wave, miniBoss } | { wave, boss }] what each wave fielded (debug hook)
+        this.hazardCycles = {};   // wave -> map hazard cycles (telegraph + active) finished during it
+        this.cyclesAt = 0;
         scene.events.on('enemy:killed', this.onKill, this);
         scene.events.once('shutdown', () => scene.events.off('enemy:killed', this.onKill, this));
     }
 
     get isBossWave() { return isBossWave(this.wave); }
+    get cyclesThisWave() { return this.scene.map ? this.scene.map.cyclesDone - this.cyclesAt : 0; }
     target() { return Math.min(30, 13 + this.wave * 2); }
     burstSize() { return Math.min(100, 60 + this.wave * 4); }
 
@@ -157,6 +160,7 @@ export class WaveDirector {
         this.quota = this.comp.quota;
         this.mini = this.comp.miniBoss ? { type: this.comp.miniBoss, at: this.comp.midWaveProgress, escorts: this.comp.escorts, spawned: false, handles: new Map(), uid: 0 } : null;
         const s = this.scene;
+        this.cyclesAt = s.map ? s.map.cyclesDone : 0;
         s.stats.waveReached = this.wave;
         s.events.emit('wave:start', this.wave);
         if (this.isBossWave) {
@@ -169,6 +173,7 @@ export class WaveDirector {
     endWave() {
         const s = this.scene;
         const cancelled = this.mini && !this.mini.spawned ? 1 : 0;
+        this.hazardCycles[this.wave] = this.cyclesThisWave;
         for (const e of [...s.enemies.list]) s.combat.kill(e, 'waveClear');
         s.projectiles.clear();
         s.enemies.clearHazards();
@@ -296,6 +301,7 @@ export class WaveDirector {
             } : null,
             lastTransition: this.lastTransition,
             log: this.log.map((x) => ({ ...x })),
+            hazardCycles: { ...this.hazardCycles, ...(this.phase === 'fight' ? { [this.wave]: this.cyclesThisWave } : {}) },
         };
     }
 
