@@ -549,8 +549,13 @@ function junkyardLayers() {
     mid.rect(330, 60, 8, 200, 0x1a0e1c);
     mid.line(334, 64, 440, 90, 0x1a0e1c, 255, 4);
     mid.line(430, 90, 430, 150, 0x2a1a2a);
-    mid.rect(70, 120, 46, 14, 0x1a0e1c);
-    mid.rect(74, 123, 38, 8, 0xff3fa4, 200); // magenta sign
+    // Neon sign hung beside the crane, below the HUD band: layer rows above ~160 land
+    // under the HUD's bars at the start of a run, and a flat bright block there reads as
+    // a UI glitch. A framed sign with lit letters reads as a sign.
+    mid.rect(380, 168, 52, 18, 0x1a0e1c);
+    mid.rect(382, 170, 48, 14, 0x2a0f22);
+    for (let i = 0; i < 6; i++) mid.rect(385 + i * 7 + (i > 2 ? 2 : 0), 173, 4, 8, 0xff3fa4, 220); // lit letters
+    mid.line(406, 150, 406, 168, 0x2a1a2a); // hanger
     const fg = new Img(LW, LH);
     for (let i = 0; i < 6; i++) {
         const x0 = i * 90 + Math.round(r() * 20);

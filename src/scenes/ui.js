@@ -6,6 +6,7 @@ import { achievementList } from '../save.js';
 import { TouchControls } from '../touch.js';
 import { pads } from '../gamepad.js';
 import { firstKeyEvent } from '../keyonce.js';
+import { settings } from '../settings.js';
 
 // Achievement rows every end card shows (Phase M).
 const END_CARD_ACHIEVEMENTS = ['phantomBlade', 'neonLegend'];
@@ -241,6 +242,7 @@ export class UIScene extends Phaser.Scene {
             )
             .setOrigin(0.5, 1);
         hintBg.setSize(hint.width + 28, 22);
+        this.controlsHint = [hintBg, hint];
 
         // ----- Touch controls (phones / ?touch=1) -----
         // The keyboard hint makes no sense there, and the buttons need the floor strip.
@@ -298,6 +300,11 @@ export class UIScene extends Phaser.Scene {
         this.events.once('shutdown', this.cleanupSkillUI, this);
         this.buildAchievementToasts();
         this.events.once('shutdown', this.unbindAchievementEvents, this);
+        if (this.gameScene) {
+            this.bindPauseMenu();
+            this.bindShop();
+        }
+        this.applyFooterSetting();
         this.dialogueReady = true;
         this.skillUIReady = true;
     }
@@ -309,6 +316,8 @@ export class UIScene extends Phaser.Scene {
         const hpPct = this.player.hp / this.player.maxHp;
         this.hpFill.scaleX = hpPct;
         this.hpFill.setFillStyle(hpPct <= 0.3 ? 0xff4466 : 0x66e0ff);
+        // Low HP: the red bar pulses (alpha 1 <-> 0.55, ~1.4 Hz) until healed.
+        this.hpFill.setAlpha(hpPct <= 0.3 && hpPct > 0 ? 0.775 + 0.225 * Math.cos(performance.now() / 115) : 1);
 
         const dashPct = 1 - Math.max(0, this.player.dashCooldownTimer / this.player.dashCooldown());
         this.dashFill.scaleX = dashPct;
@@ -661,9 +670,258 @@ export class UIScene extends Phaser.Scene {
             }
             return;
         }
+        if (this.handleShopPads(any)) return;
+        if (this.handlePausePads(any)) return;
         if (this.endCardShown && (any('a') || any('start')) && performance.now() >= (this.endCardAt || 0) + END_CARD_ARM_MS) {
             this.gameScene.handleRestart();
         }
+    }
+
+    // ----- Between-wave shard shop (GameScene.offerShop) -----
+
+    bindShop() {
+        this.shopPanel = null;
+        const g = this.gameScene;
+        this.onShopOpen = (s) => this.openShopPanel(s);
+        this.onShopUpdate = (s) => this.refreshShopPanel(s);
+        this.onShopClose = () => this.closeShopPanel();
+        g.events.on('shop-open', this.onShopOpen);
+        g.events.on('shop-update', this.onShopUpdate);
+        g.events.on('shop-close', this.onShopClose);
+        this.input.keyboard.on('keydown', this.onShopKeyDown, this);
+        this.events.once('shutdown', () => {
+            g.events.off('shop-open', this.onShopOpen);
+            g.events.off('shop-update', this.onShopUpdate);
+            g.events.off('shop-close', this.onShopClose);
+            this.input.keyboard.off('keydown', this.onShopKeyDown, this);
+            this.closeShopPanel();
+        });
+    }
+
+    openShopPanel(state) {
+        this.closeShopPanel();
+        const W = 620;
+        const H = 380;
+        const cx = CONFIG.ARENA_WIDTH / 2;
+        const cy = CONFIG.ARENA_HEIGHT / 2;
+        const c = this.add.container(0, 0).setDepth(90);
+        const shade = this.add.rectangle(cx, cy, CONFIG.ARENA_WIDTH, CONFIG.ARENA_HEIGHT, 0x05060a, 0.62).setInteractive();
+        const box = this.add.rectangle(cx, cy, W, H, 0x0d1118, 0.96).setStrokeStyle(2, 0xffdd66);
+        const title = this.add.text(cx, cy - H / 2 + 32, 'SHARD SHOP', { ...MONO, fontSize: '26px', fontStyle: 'bold', color: '#ffdd66' }).setOrigin(0.5);
+        const sub = this.add.text(cx, cy - H / 2 + 62, 'This run only. Spent shards are not banked.', { ...MONO, fontSize: '12px', color: '#8899aa' }).setOrigin(0.5);
+        const purse = this.add.text(cx + W / 2 - 22, cy - H / 2 + 32, '', { ...MONO, fontSize: '16px', fontStyle: 'bold', color: '#66e0ff' }).setOrigin(1, 0.5);
+        const hint = this.add.text(cx, cy + H / 2 - 20, '1-4 or click to buy  ·  ENTER / ESC continue  ·  controller: ↑ ↓, A buy, B continue', {
+            ...MONO, fontSize: '11px', color: '#7a8496',
+        }).setOrigin(0.5);
+        c.add([shade, box, title, sub, purse, hint]);
+        const rows = state.offers.map((o, i) => {
+            const y = cy - H / 2 + 108 + i * 50;
+            const bg = this.add.rectangle(cx, y, W - 60, 42, 0x11151d).setStrokeStyle(1, 0x2a3242).setInteractive({ useHandCursor: true });
+            const name = this.add.text(cx - W / 2 + 46, y, '', { ...MONO, fontSize: '16px', fontStyle: 'bold', color: '#e0e6f0' }).setOrigin(0, 0.5);
+            const desc = this.add.text(cx - W / 2 + 230, y, '', { ...MONO, fontSize: '12px', color: '#aab0bf' }).setOrigin(0, 0.5);
+            const price = this.add.text(cx + W / 2 - 46, y, '', { ...MONO, fontSize: '15px', fontStyle: 'bold' }).setOrigin(1, 0.5);
+            bg.on('pointerover', () => { this.shopPanel.focus = i; this.refreshShopPanel(); });
+            bg.on('pointerdown', (p) => { if (!p.rightButtonDown()) this.buyShopRow(i); });
+            c.add([bg, name, desc, price]);
+            return { bg, name, desc, price };
+        });
+        const cont = this.add.rectangle(cx, cy + H / 2 - 54, 220, 34, 0x11151d).setStrokeStyle(2, 0x66ffaa).setInteractive({ useHandCursor: true });
+        const contText = this.add.text(cx, cy + H / 2 - 54, 'CONTINUE', { ...MONO, fontSize: '16px', fontStyle: 'bold', color: '#66ffaa' }).setOrigin(0.5);
+        cont.on('pointerdown', (p) => { if (!p.rightButtonDown()) this.gameScene.closeShop(); });
+        c.add([cont, contText]);
+        this.shopPanel = { container: c, rows, purse, focus: 0, state, msg: null };
+        this.refreshShopPanel(state);
+    }
+
+    refreshShopPanel(state) {
+        const sp = this.shopPanel;
+        if (!sp) return;
+        if (state) sp.state = state;
+        const { offers, shards } = sp.state;
+        sp.purse.setText(`◆ ${shards}`);
+        offers.forEach((o, i) => {
+            const r = sp.rows[i];
+            const afford = shards >= o.price;
+            const focused = i === sp.focus;
+            r.name.setText(`${i + 1}  ${o.name}${o.owned ? `  x${o.owned}` : ''}`);
+            r.desc.setText(o.desc);
+            r.price.setText(`◆ ${o.price}`).setColor(afford ? '#ffdd66' : '#5a6272');
+            r.bg.setStrokeStyle(focused ? 2 : 1, focused ? 0xffdd66 : 0x2a3242).setFillStyle(focused ? 0x1a2230 : 0x11151d);
+        });
+    }
+
+    buyShopRow(i) {
+        const sp = this.shopPanel;
+        if (!sp || !sp.state.offers[i]) return;
+        const res = this.gameScene.buyShopUpgrade(sp.state.offers[i].id);
+        if (res === 'bought') audio.playUiClick();
+        else audio.playHurt();
+    }
+
+    closeShopPanel() {
+        const sp = this.shopPanel;
+        if (!sp) return;
+        this.shopPanel = null;
+        sp.container.destroy();
+    }
+
+    onShopKeyDown(event) {
+        const sp = this.shopPanel;
+        if (!sp || !firstKeyEvent(event, 'shop')) return;
+        const K = Phaser.Input.Keyboard.KeyCodes;
+        const n = sp.rows.length;
+        const digit = event.keyCode >= K.ONE && event.keyCode <= K.NINE ? event.keyCode - K.ONE : null;
+        if (digit !== null && digit < n) this.buyShopRow(digit);
+        else if (event.keyCode === K.UP) { sp.focus = (sp.focus + n - 1) % n; this.refreshShopPanel(); }
+        else if (event.keyCode === K.DOWN) { sp.focus = (sp.focus + 1) % n; this.refreshShopPanel(); }
+        else if (event.keyCode === K.ENTER || event.keyCode === K.SPACE || event.keyCode === K.ESC) this.gameScene.closeShop();
+    }
+
+    /** Pads while the shop is open. True when it took the input. */
+    handleShopPads(any) {
+        const sp = this.shopPanel;
+        if (!sp) return false;
+        const n = sp.rows.length;
+        if (any('b') || any('start')) this.gameScene.closeShop();
+        else if (any('up')) { sp.focus = (sp.focus + n - 1) % n; this.refreshShopPanel(); }
+        else if (any('down')) { sp.focus = (sp.focus + 1) % n; this.refreshShopPanel(); }
+        else if (any('a')) this.buyShopRow(sp.focus);
+        this.holdPadButtons();
+        return true;
+    }
+
+    // ----- Pause menu (ESC / Start) -----
+    // Resume, restart, main menu, and the saved toggles from src/settings.js.
+
+    bindPauseMenu() {
+        this.pausePanel = null;
+        this.onPauseMenu = (on) => (on ? this.openPausePanel() : this.closePausePanel());
+        this.gameScene.events.on('pause-menu', this.onPauseMenu);
+        this.input.keyboard.on('keydown', this.onPauseKeyDown, this);
+        this.input.keyboard.on('keydown-H', this.onFooterKey, this);
+        this.offSettings = settings.onChange((key) => {
+            if (key === 'controlsFooter') this.applyFooterSetting();
+            if (this.pausePanel) this.refreshPausePanel();
+        });
+        this.events.once('shutdown', () => {
+            if (this.gameScene) this.gameScene.events.off('pause-menu', this.onPauseMenu);
+            this.input.keyboard.off('keydown', this.onPauseKeyDown, this);
+            this.input.keyboard.off('keydown-H', this.onFooterKey, this);
+            if (this.offSettings) this.offSettings();
+            this.closePausePanel();
+        });
+    }
+
+    pauseItems() {
+        const g = this.gameScene;
+        const on = (k) => (settings.get(k) ? 'ON' : 'OFF');
+        return [
+            { label: 'RESUME', act: () => g.togglePause(false) },
+            { label: 'RESTART RUN', act: () => g.handleRestart() },
+            { label: 'MAIN MENU', act: () => g.quitToMenu() },
+            { label: `MUSIC  ${on('music')}`, act: () => settings.toggle('music'), setting: 'music' },
+            { label: `SFX  ${on('sfx')}`, act: () => settings.toggle('sfx'), setting: 'sfx' },
+            { label: `SCREEN SHAKE  ${on('shake')}`, act: () => settings.toggle('shake'), setting: 'shake' },
+            { label: `CONTROLS FOOTER  ${on('controlsFooter')}`, act: () => settings.toggle('controlsFooter'), setting: 'controlsFooter' },
+        ];
+    }
+
+    openPausePanel() {
+        if (this.pausePanel) return;
+        const W = 460;
+        const H = 420;
+        const cx = CONFIG.ARENA_WIDTH / 2;
+        const cy = CONFIG.ARENA_HEIGHT / 2;
+        const c = this.add.container(0, 0).setDepth(90);
+        const shade = this.add.rectangle(cx, cy, CONFIG.ARENA_WIDTH, CONFIG.ARENA_HEIGHT, 0x05060a, 0.62).setInteractive();
+        const box = this.add.rectangle(cx, cy, W, H, 0x0d1118, 0.96).setStrokeStyle(2, 0x66e0ff);
+        const title = this.add.text(cx, cy - H / 2 + 34, 'PAUSED', { ...MONO, fontSize: '28px', fontStyle: 'bold', color: '#66e0ff' }).setOrigin(0.5);
+        const hint = this.add.text(cx, cy + H / 2 - 22, 'ESC / Start resume  ·  ↑ ↓ + ENTER or 1-7  ·  H footer  ·  M mute', {
+            ...MONO, fontSize: '11px', color: '#7a8496',
+        }).setOrigin(0.5);
+        c.add([shade, box, title, hint]);
+        const rows = this.pauseItems().map((item, i) => {
+            const y = cy - H / 2 + 86 + i * 40;
+            const bg = this.add.rectangle(cx, y, W - 60, 32, 0x11151d).setStrokeStyle(1, 0x2a3242).setInteractive({ useHandCursor: true });
+            const text = this.add.text(cx, y, '', { ...MONO, fontSize: '16px', fontStyle: 'bold', color: '#e0e6f0' }).setOrigin(0.5);
+            bg.on('pointerover', () => { this.pausePanel.focus = i; this.refreshPausePanel(); });
+            bg.on('pointerdown', (p) => { if (!p.rightButtonDown()) this.activatePauseItem(i); });
+            c.add([bg, text]);
+            return { bg, text };
+        });
+        this.pausePanel = { container: c, rows, focus: 0 };
+        this.refreshPausePanel();
+    }
+
+    refreshPausePanel() {
+        const pp = this.pausePanel;
+        if (!pp) return;
+        this.pauseItems().forEach((item, i) => {
+            const r = pp.rows[i];
+            const focused = i === pp.focus;
+            r.text.setText(`${i + 1}  ${item.label}`).setColor(item.setting && !settings.get(item.setting) ? '#7a8496' : '#e0e6f0');
+            r.bg.setStrokeStyle(focused ? 2 : 1, focused ? 0x66e0ff : 0x2a3242).setFillStyle(focused ? 0x1a2230 : 0x11151d);
+        });
+    }
+
+    closePausePanel() {
+        const pp = this.pausePanel;
+        if (!pp) return;
+        this.pausePanel = null;
+        pp.container.destroy();
+    }
+
+    activatePauseItem(i) {
+        const item = this.pauseItems()[i];
+        if (!item) return;
+        audio.playUiClick();
+        item.act();
+        if (this.pausePanel) this.refreshPausePanel();
+    }
+
+    onPauseKeyDown(event) {
+        const pp = this.pausePanel;
+        if (!pp || !firstKeyEvent(event, 'pause-menu')) return;
+        const K = Phaser.Input.Keyboard.KeyCodes;
+        const n = pp.rows.length;
+        const digit = event.keyCode >= K.ONE && event.keyCode <= K.SEVEN ? event.keyCode - K.ONE : null;
+        if (digit !== null && digit < n) this.activatePauseItem(digit);
+        else if (event.keyCode === K.UP) { pp.focus = (pp.focus + n - 1) % n; this.refreshPausePanel(); }
+        else if (event.keyCode === K.DOWN) { pp.focus = (pp.focus + 1) % n; this.refreshPausePanel(); }
+        else if (event.keyCode === K.ENTER || event.keyCode === K.SPACE) this.activatePauseItem(pp.focus);
+    }
+
+    /** H in a run: show / hide the key hints along the bottom (saved). */
+    onFooterKey(event) {
+        if (!firstKeyEvent(event, 'footer') || !this.gameScene || this.gameScene.touchMode) return;
+        settings.toggle('controlsFooter');
+    }
+
+    applyFooterSetting() {
+        if (!this.controlsHint || (this.gameScene && this.gameScene.touchMode)) return;
+        const on = settings.get('controlsFooter');
+        for (const o of this.controlsHint) o.setVisible(on);
+    }
+
+    /** Pads while the pause menu is open (and Start to open it). True when it took the input. */
+    handlePausePads(any) {
+        const g = this.gameScene;
+        const pp = this.pausePanel;
+        if (pp) {
+            const n = pp.rows.length;
+            if (any('start') || any('b')) g.togglePause(false);
+            else if (any('up')) { pp.focus = (pp.focus + n - 1) % n; this.refreshPausePanel(); }
+            else if (any('down')) { pp.focus = (pp.focus + 1) % n; this.refreshPausePanel(); }
+            else if (any('a')) this.activatePauseItem(pp.focus);
+            this.holdPadButtons();
+            return true;
+        }
+        if (any('start') && !this.endCardShown && g.canPause && g.canPause()) {
+            g.togglePause(true);
+            this.holdPadButtons();
+            return true;
+        }
+        return false;
     }
 
     /** The button that closed a screen must not also jump, slash or dash when the run resumes. */

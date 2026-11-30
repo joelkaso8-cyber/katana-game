@@ -20,6 +20,8 @@ import { pads, padsForPlayer } from '../gamepad.js';
 import { firstKeyEvent } from '../keyonce.js';
 import { CHARACTERS, PASSIVES, resolveCharacter, characterMaxHp } from '../characters.js';
 import { CHARACTERS as CHARACTER_DATA } from '../data/characters.js';
+import { settings } from '../settings.js';
+import { SHOP_UPGRADES } from '../data/shop.js';
 import { HookBus } from '../systems/HookBus.js';
 import { AbilityController } from '../systems/AbilitySystem.js';
 import { getLoadout, resolveRunConfig } from '../loadout.js';
@@ -34,7 +36,7 @@ import { Hazards } from '../hazards.js';
 import { Arena } from '../arena.js';
 import { Props } from '../props.js';
 import {
-    loadUpgrades, effectiveStats, addShards, getShards, isAutomatedBrowser, getEquippedWeapon,
+    loadUpgrades, effectiveStats, addShards, getShards, isAutomatedBrowser, shouldAutoSkip, getEquippedWeapon,
 } from '../upgrades.js';
 import {
     preloadSprites, createAnimations, CharacterSkin, SPRITE_SCALE,
@@ -127,6 +129,14 @@ export class GameScene extends Phaser.Scene {
         this.runId = (this.runId || 0) + 1;
 
         this.cameras.main.setBackgroundColor(CONFIG.BG_COLOR);
+        // Camera shake follows the pause-menu setting: the one gate for every shake call.
+        const mainCam = this.cameras.main;
+        if (!mainCam.shakeUngated) {
+            mainCam.shakeUngated = mainCam.shake;
+            mainCam.shake = function gatedShake(...args) {
+                return settings.get('shake') ? this.shakeUngated(...args) : this;
+            };
+        }
         this.physics.world.setBounds(0, 0, CONFIG.WORLD_WIDTH, CONFIG.WORLD_HEIGHT);
         this.input.mouse.disableContextMenu();
 
@@ -176,6 +186,10 @@ export class GameScene extends Phaser.Scene {
         this.shardsEarned = 0;
         this.shardsAwarded = false;
         this.runShards = 0;          // shards picked up / dropped this run, banked at the end
+        this.shopActive = false;     // between-wave shard shop open
+        this.shopResolve = null;
+        this.shopBought = {};        // upgrade id -> times bought this run
+        this.shopDamageMult = 1;     // shard shop EDGE
         this.shardFraction = 0;      // remainder from multiplied kill drops
 
         // Combo rank, run-only perks, chest buff, Arcane Slash waves.
@@ -325,6 +339,11 @@ export class GameScene extends Phaser.Scene {
 
         this.input.keyboard.on('keydown-R', this.handleRestart, this);
         this.input.keyboard.on('keydown-M', this.toggleMute, this);
+        // Pause menu (ESC, or Start on a controller through the UI scene).
+        this.pauseMenuActive = false;
+        this.input.keyboard.on('keydown-ESC', this.onPauseKey, this);
+        audio.duckMusic(false);
+        audio.startMusic();
         this.events.on('skill-chosen', this.chooseSkill, this);
         this.events.on('perk-chosen', this.choosePerk, this);
         this.events.on('player-slash', this.onPlayerSlash, this);
@@ -362,6 +381,9 @@ export class GameScene extends Phaser.Scene {
             this.decoys = [];
             this.input.keyboard.off('keydown-R', this.handleRestart, this);
             this.input.keyboard.off('keydown-M', this.toggleMute, this);
+            this.input.keyboard.off('keydown-ESC', this.onPauseKey, this);
+            this.pauseMenuActive = false;
+            audio.stopMusic(false); // the next run's create() asks for it again
             this.bounty = null;
             this.events.off('skill-chosen', this.chooseSkill, this);
             this.events.off('perk-chosen', this.choosePerk, this);
@@ -376,6 +398,8 @@ export class GameScene extends Phaser.Scene {
             this.perkSelectActive = false;
             this.perkOffers = null;
             this.perkResolve = null; // a restart never resolves the old run's card promise
+            this.shopActive = false;
+            this.shopResolve = null; // nor the old run's shop promise
             this.skillSelectActive = false;
             this.skillOffers = null;
             this.pendingLevelUps = 0;
@@ -471,8 +495,21 @@ export class GameScene extends Phaser.Scene {
 
     /** A parry: onParry, then onDamaged { blocked: true } (the fixed order in hooks.js). */
     reportParry(pl, { kind, bullet = null, enemy = null, amount }) {
+        this.parryPulse(pl, bullet ? bullet.sprite : enemy ? enemy.sprite : null);
         this.hooks.emit('onParry', { player: pl, kind, bullet, enemy, amount });
         this.hooks.emit('onDamaged', { player: pl, amount, blocked: true, source: kind });
+    }
+
+    /**
+     * Parry feedback on top of parryImpact's flash: a white ring that snaps out from the
+     * contact point and a short white camera flash. The ring's tween destroys it.
+     */
+    parryPulse(pl, at) {
+        const x = at ? at.x : pl.sprite.x;
+        const y = at ? at.y : pl.sprite.y;
+        const ring = this.add.circle(x, y, 10).setStrokeStyle(3, 0xffffff, 0.95).setDepth(16);
+        this.tweens.add({ targets: ring, scale: 4.5, alpha: 0, duration: 220, ease: 'Cubic.easeOut', onComplete: () => ring.destroy() });
+        this.cameras.main.flash(70, 255, 255, 255, false);
     }
 
     /** KINETIC ARMOR (Titan-09): every Nth hit taken or blocked fires a shockwave slam. */
@@ -936,7 +973,51 @@ export class GameScene extends Phaser.Scene {
 
     // Dialogue, the skill screen and the perk cards freeze the run the same way.
     isRunPaused() {
-        return this.dialogueActive || this.skillSelectActive || this.perkSelectActive;
+        return this.dialogueActive || this.skillSelectActive || this.perkSelectActive || this.pauseMenuActive || !!this.shopActive;
+    }
+
+    // ----- Pause menu -----
+
+    /** A run can pause when nothing else holds it (dialogue, a draft, the shop, the end). */
+    canPause() {
+        return !this.gameOver && !this.victory && !this.dialogueActive && !this.skillSelectActive
+            && !this.perkSelectActive && !this.shopActive;
+    }
+
+    onPauseKey(event) {
+        if (!firstKeyEvent(event, 'pause')) return;
+        this.togglePause();
+    }
+
+    /**
+     * Opens / closes the pause menu: the world stops like it does for a perk draft
+     * (physics paused, scene clock paused) and the music ducks. Returns true if it changed.
+     */
+    togglePause(on = !this.pauseMenuActive) {
+        if (on === this.pauseMenuActive) return false;
+        if (on && !this.canPause()) return false;
+        this.pauseMenuActive = on;
+        if (on) {
+            if (!this.physics.world.isPaused) this.physics.world.pause();
+            this.time.paused = true;
+        } else {
+            this.time.paused = false;
+            // The key or button that closed the menu must not also jump, slash or dash.
+            for (const p of this.players) p.prevJ = p.prevLeftClick = p.prevSpace = p.prevW = p.prevShift = p.prevRightClick = true;
+            if (!this.gameOver && !this.victory && this.physics.world.isPaused) this.physics.world.resume();
+        }
+        audio.duckMusic(on);
+        this.events.emit('pause-menu', on);
+        return true;
+    }
+
+    /** Pause menu MAIN MENU: banks a quit run like R does, then opens the menu. */
+    quitToMenu() {
+        if (!this.gameOver && !this.victory && this.kills > 0) this.finalizeRun('abandoned');
+        this.pauseMenuActive = false;
+        this.dialogueRunner.destroy();
+        this.scene.stop('UI');
+        this.scene.start('MenuScene');
     }
 
     update(time, delta) {
@@ -1480,7 +1561,8 @@ export class GameScene extends Phaser.Scene {
         return this.stats.damage
             * (this.perks.heavyBlade ? CONFIG.HEAVY_BLADE_DAMAGE_MULT : 1)
             * (this.overdriveActive() ? CONFIG.OVERDRIVE_DAMAGE_MULT : 1)
-            * (this.flowStateActive() ? 1 + PASSIVES.FLOW_STATE.damageBonus : 1);
+            * (this.flowStateActive() ? 1 + PASSIVES.FLOW_STATE.damageBonus : 1)
+            * (this.shopDamageMult || 1);
     }
 
     /** Damage of a cut (slash or Arcane Slash crescent): base damage x the weapon's multiplier. */
@@ -1671,6 +1753,70 @@ export class GameScene extends Phaser.Scene {
         });
     }
 
+
+    // ----- Between-wave shard shop -----
+    // After the perk draft, if the run holds enough shards for something: run-only
+    // upgrades bought with this run's shards (what is spent is not banked at the end).
+    // Prices rise 50% per purchase. Skipped under automation (shouldAutoSkip), the same
+    // way the perk draft is, so wave-progression tests never stall here.
+
+    shopPrice(id) {
+        const u = SHOP_UPGRADES.find((x) => x.id === id);
+        return Math.round(u.cost * Math.pow(1.5, this.shopBought[id] || 0));
+    }
+
+    shopOffers() {
+        return SHOP_UPGRADES.map((u) => ({ id: u.id, name: u.name, desc: u.desc, price: this.shopPrice(u.id), owned: this.shopBought[u.id] || 0 }));
+    }
+
+    /** Resolves when the player leaves the shop (at once when skipped or nothing is affordable). */
+    offerShop() {
+        if (shouldAutoSkip()) return Promise.resolve();
+        const ui = this.scene.get('UI');
+        const cheapest = Math.min(...SHOP_UPGRADES.map((u) => this.shopPrice(u.id)));
+        if (!ui || !this.scene.isActive('UI') || this.runShards < cheapest) return Promise.resolve();
+        return new Promise((resolve) => {
+            this.shopActive = true;
+            this.shopResolve = resolve;
+            if (!this.physics.world.isPaused) this.physics.world.pause();
+            this.time.paused = true;
+            this.events.emit('shop-open', { offers: this.shopOffers(), shards: this.runShards });
+        });
+    }
+
+    /** Buys one upgrade: 'bought', 'poor' or 'unknown'. */
+    buyShopUpgrade(id) {
+        const u = SHOP_UPGRADES.find((x) => x.id === id);
+        if (!u || !this.shopActive) return 'unknown';
+        const price = this.shopPrice(id);
+        if (this.runShards < price) return 'poor';
+        this.runShards -= price;
+        this.shopBought[id] = (this.shopBought[id] || 0) + 1;
+        if (id === 'vitality') {
+            for (const pl of this.players) { pl.maxHp += 10; pl.hp = Math.min(pl.maxHp, pl.hp + 10); }
+        } else if (id === 'quickstep') {
+            for (const pl of this.players) pl.dashCooldownMult *= 0.9;
+        } else if (id === 'edge') {
+            this.shopDamageMult += 0.15;
+        } else if (id === 'focus') {
+            this.timeController.rechargeMult *= 1.2;
+        }
+        this.events.emit('shop-update', { offers: this.shopOffers(), shards: this.runShards });
+        return 'bought';
+    }
+
+    closeShop() {
+        if (!this.shopActive) return;
+        this.shopActive = false;
+        this.time.paused = false;
+        for (const p of this.players) p.prevJ = p.prevLeftClick = p.prevSpace = p.prevW = p.prevShift = p.prevRightClick = true;
+        if (!this.gameOver && !this.victory && this.physics.world.isPaused) this.physics.world.resume();
+        this.events.emit('shop-close');
+        const resolve = this.shopResolve;
+        this.shopResolve = null;
+        if (resolve) resolve();
+    }
+
     choosePerk(id) {
         if (!this.perkSelectActive || !this.perkOffers) return;
         if (!this.perkOffers.some((o) => o.id === id)) return;
@@ -1691,11 +1837,13 @@ export class GameScene extends Phaser.Scene {
 
     applyPerk(id) {
         if (!(id in this.perks)) return;
+        const already = this.perks[id];
         this.perks[id] = true;
-        if (id === 'overclockedServos') {
+        if (id === 'overclockedServos' && !already) {
             for (const pl of this.players) {
                 pl.moveSpeedMult = CONFIG.SERVOS_SPEED_MULT;
-                pl.dashCooldownMult = CONFIG.SERVOS_DASH_COOLDOWN_MULT;
+                // Multiplies: shard shop QUICKSTEP bought earlier in the run stays.
+                pl.dashCooldownMult *= CONFIG.SERVOS_DASH_COOLDOWN_MULT;
             }
         }
         this.events.emit('perk-applied', id);
@@ -1997,6 +2145,7 @@ export class GameScene extends Phaser.Scene {
             if (!live()) return;
             const nextWaveIndex = this.currentWave + 1;
             this.offerPerks()
+                .then(() => (live() ? this.offerShop() : null))
                 .then(() => (live() ? this.playWaveComms(nextWaveIndex) : null))
                 .then(() => {
                     if (!live()) return;
@@ -2025,6 +2174,7 @@ export class GameScene extends Phaser.Scene {
             if (!live()) return;
             let chain = Promise.resolve();
             for (let i = 0; i < drafts; i++) chain = chain.then(() => (live() ? this.offerPerks() : null));
+            chain = chain.then(() => (live() ? this.offerShop() : null));
             chain.then(() => {
                 if (!live()) return;
                 this.currentWave += 1;

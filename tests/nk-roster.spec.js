@@ -774,6 +774,40 @@ test('Junkyard: a toxic puddle poisons (ticks without knockback, lingers after l
     expect(problems).toEqual([]);
 });
 
+test('Junkyard: no neon-magenta block sits behind the HUD bars at the start of a run (the old sign looked like a UI glitch)', async ({ page }) => {
+    const problems = watch(page);
+    await seedAllHeroes(page);
+    await startBiome(page, { hero: 'WRAITH', map: 'JUNKYARD_SLUMS' });
+    const hits = await page.evaluate(() => {
+        const g = window.__NEON.scene.getScene('Game');
+        // HUD band: the bars, the ability ring and its label (screen px).
+        const band = { x0: 0, x1: 700, y0: 0, y1: 240 };
+        let count = 0;
+        for (const l of g.arena.artLayers) {
+            const src = l.img.displayTexture.getSourceImage();
+            const c = document.createElement('canvas');
+            c.width = src.width;
+            c.height = src.height;
+            const ctx = c.getContext('2d');
+            ctx.drawImage(src, 0, 0);
+            const px = ctx.getImageData(0, 0, src.width, src.height).data;
+            for (let sy = band.y0; sy < band.y1; sy += 3) {
+                for (let sx = band.x0; sx < band.x1; sx += 3) {
+                    const x = Math.floor(((sx / l.scale + l.img.tilePositionX) % src.width + src.width) % src.width);
+                    const y = Math.floor(sy / l.scale + l.img.tilePositionY);
+                    if (y < 0 || y >= src.height) continue;
+                    const i = (y * src.width + x) * 4;
+                    const [r, gg, b, a] = [px[i], px[i + 1], px[i + 2], px[i + 3]];
+                    if (a > 0 && r > 200 && gg < 110 && b > 120) count++; // the sign's magenta
+                }
+            }
+        }
+        return count;
+    });
+    expect(hits).toBe(0);
+    expect(problems).toEqual([]);
+});
+
 // ---------------------------------------------------------------- co-op
 
 test('co-op: two different new heroes, each on its own sheet and ability, both controllable', async ({ page }) => {

@@ -50,6 +50,7 @@ export const CONFIG = {
     JUMP_CUT_VELOCITY: -280,
     COYOTE_TIME: 100,
     JUMP_BUFFER: 110,
+    INPUT_BUFFER_MS: 120,        // a slash or dash pressed this early (cooldown, swing, hit-stop) still fires
 
     // Double jump and aerial slash (Phase R). MAX_JUMPS counts the ground jump; walking
     // off a ledge (coyote time over) or a wall-jump leaves MAX_JUMPS - 1 air jumps.
