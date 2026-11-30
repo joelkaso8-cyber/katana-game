@@ -234,3 +234,124 @@ test('a named mini-boss drops a recovery pickup that heals and fills slow-mo ene
     expect(after.hp).toBeCloseTo(40 + after.max * 0.3);
     expect(after.energy).toBeGreaterThan(0.3);
 });
+
+// ----- Wave 5 bosses: two phases -----
+
+const BOSS_OF = { neon_rooftops: 'chrono_enforcer', obsidian_courtyard: 'volt_behemoth', shrine_ruins: 'crimson_samurai' };
+
+async function bossFight(page, mapId) {
+    await start(page, mapId, 'bosstest');
+    await page.waitForFunction(() => { const g = window.__sov.game(); return g.bosses.boss && g.bosses.boss.alive && g.state === 'PLAY'; }, null, { timeout: 10000 });
+    await page.evaluate(() => { window.__sov.game().player.godMode = true; });
+}
+
+/** Makes the boss start `name` next frame (phase as given), skipping the rotation. */
+async function forceAttack(page, name, phase = 1) {
+    await page.evaluate(([n, ph]) => {
+        const b = window.__sov.game().bosses;
+        b.bossPhase = ph;
+        b.stunUntil = 0;
+        b.attack = null;
+        b.phase = 'idle';
+        b.step = b.attackList.indexOf(n);
+        b.phaseUntil = 0;
+    }, [name, phase]);
+    await page.waitForFunction((n) => (window.__sov.game().bosses.attack || {}).name === n, name, { timeout: 3000 });
+}
+
+test('each map wave 5 boss: phase 1 telegraphs, a burst stops at half HP, an invulnerable roar, phase 2 attacks, then a clean kill', async ({ page }) => {
+    test.setTimeout(120_000);
+    const { PHASE_ATTACKS } = await import('../src/systems/BossDirector.js');
+    const { SOV_BOSS_IDS } = await import('../src/data/sovereignMaps.js');
+    for (const id of SOV_MAP_ORDER) {
+        await bossFight(page, id);
+        const arch = SOV_BOSS_IDS.indexOf(BOSS_OF[id]);
+        expect((await page.evaluate(() => window.__sov.snapshot().boss)).id).toBe(BOSS_OF[id]);
+        await page.waitForFunction(() => window.__sov.snapshot().boss.telegraphed.length >= 1, null, { timeout: 8000 });
+        const p1 = await page.evaluate(() => window.__sov.snapshot().boss.telegraphed);
+        for (const n of p1) expect(PHASE_ATTACKS[arch][0]).toContain(n);
+        // One burst far beyond half: it stops at exactly half and the transition starts, immune.
+        const burst = await page.evaluate(() => {
+            const g = window.__sov.game();
+            const b = g.bosses.boss;
+            b.shield = 0;
+            g.combat.damageEnemy(b, b.hp * 3, 'test');
+            const s = window.__sov.snapshot().boss;
+            const again = g.combat.damageEnemy(b, 1e6, 'test');
+            return { hp: b.hp, max: b.maxHp, s, immune: !!again.immune, alive: b.alive };
+        });
+        expect(burst.hp).toBeCloseTo(burst.max / 2);
+        expect(burst.s).toMatchObject({ phase: 'transition', transitioning: true });
+        expect(burst.immune).toBe(true);
+        expect(burst.alive).toBe(true);
+        await page.waitForFunction(() => window.__sov.snapshot().boss.phase === 2, null, { timeout: 4000 });
+        // Phase 2 attacks come (no soft-lock), from the phase 2 list.
+        await page.waitForFunction(() => window.__sov.snapshot().boss.log.some((x) => x.phase === 2), null, { timeout: 8000 });
+        const p2 = await page.evaluate(() => window.__sov.snapshot().boss.log.filter((x) => x.phase === 2).map((x) => x.name));
+        for (const n of p2) expect(PHASE_ATTACKS[arch][1]).toContain(n);
+        // And it dies, ending the wave.
+        await page.evaluate(() => { const g = window.__sov.game(); const b = g.bosses.boss; b.shield = 0; g.combat.damageEnemy(b, b.hp + 1, 'test'); });
+        await page.waitForFunction(() => window.__sov.snapshot().boss.done, null, { timeout: 4000 });
+    }
+});
+
+test('Chrono Enforcer: the Temporal Bubble slows projectiles; phase 2 bubbles burst the vents; Echo Clones replay blink paths', async ({ page }) => {
+    await bossFight(page, 'neon_rooftops');
+    await forceAttack(page, 'chrono_blink');
+    await page.waitForFunction(() => window.__sov.game().bosses.paths.length > 0, null, { timeout: 3000 });
+    await forceAttack(page, 'temporal_bubble', 2);
+    await page.waitForFunction(() => window.__sov.snapshot().boss.slowZones > 0, null, { timeout: 3000 });
+    const r = await page.evaluate(() => {
+        const b = window.__sov.game().bosses;
+        const z = b.slowZones[0];
+        return { inside: b.projectileTimeScale(z.x, z.y), outside: b.projectileTimeScale(z.x + z.r + 50, z.y), vents: window.__sov.snapshot().map.hazards.filter((h) => !h.temp && ['telegraph', 'active'].includes(h.state)).length };
+    });
+    expect(r.inside).toBeCloseTo(0.35);
+    expect(r.outside).toBe(1);
+    expect(r.vents).toBeGreaterThan(0);
+    await forceAttack(page, 'echo_clones', 2);
+    expect(await page.evaluate(() => window.__sov.game().bosses.attack.paths.length)).toBeGreaterThan(0);
+});
+
+test('Volt Behemoth: the Arc Conduit snaps behind a landmark; the Magnetized Charge stuns it 1.5 s on a landmark', async ({ page }) => {
+    await bossFight(page, 'obsidian_courtyard');
+    await forceAttack(page, 'arc_conduit');
+    await page.waitForFunction(() => window.__sov.game().bosses.phase === 'exec', null, { timeout: 3000 });
+    // Hide behind a landmark: put one between the boss and the player.
+    await page.evaluate(() => {
+        const g = window.__sov.game();
+        const b = g.bosses.boss;
+        const an = g.bosses.attack.anchor;
+        const o = g.map.solids.filter((x) => x !== an).sort((u, v) => Math.hypot(u.x - b.x, u.y - b.y) - Math.hypot(v.x - b.x, v.y - b.y))[0];
+        const d = Math.hypot(o.x - b.x, o.y - b.y);
+        g.player.sprite.setPosition(o.x + ((o.x - b.x) / d) * (o.r + 40), o.y + ((o.y - b.y) / d) * (o.r + 40));
+    });
+    await page.waitForFunction(() => window.__sov.snapshot().boss.stunned, null, { timeout: 3000 });
+    // Magnetized charge straight at a landmark.
+    await page.evaluate(() => {
+        const g = window.__sov.game();
+        const b = g.bosses.boss;
+        const o = g.map.solids.find((x) => x.kind === 'obsidian_pillar');
+        b.x = o.x - 300; b.y = o.y;
+        g.player.sprite.setPosition(o.x + 200, o.y);
+    });
+    await forceAttack(page, 'magnetized_charge', 2);
+    await page.waitForFunction(() => window.__sov.snapshot().boss.stunned, null, { timeout: 4000 });
+    const until = await page.evaluate(() => window.__sov.game().bosses.stunUntil - window.__sov.game().simNow);
+    expect(until).toBeGreaterThan(1000);
+    expect(until).toBeLessThanOrEqual(1500);
+});
+
+test('Crimson Samurai: a parried Iaijutsu Draw staggers it; Triple Phantom Cut ends in a recovery window; Crimson Domain rings the fight with roots', async ({ page }) => {
+    await bossFight(page, 'shrine_ruins');
+    await page.evaluate(() => { const g = window.__sov.game(); g.player.godMode = false; g.player.hp = 1000; g.player.stats.maxHp = 1000; });
+    await forceAttack(page, 'iaijutsu_draw');
+    await page.evaluate(() => { const p = window.__sov.game().player; p.parryUntil = p.pNow + 5000; }); // holding a parry through the draw
+    await page.waitForFunction(() => window.__sov.snapshot().boss.stunned, null, { timeout: 3000 });
+    expect(await page.evaluate(() => window.__sov.game().player.hp)).toBe(1000);
+    await page.evaluate(() => { const p = window.__sov.game().player; p.parryUntil = 0; p.godMode = true; });
+    await forceAttack(page, 'triple_phantom_cut', 2);
+    await page.waitForFunction(() => window.__sov.snapshot().boss.stunned, null, { timeout: 6000 });
+    await forceAttack(page, 'crimson_domain', 2);
+    await page.waitForFunction(() => window.__sov.snapshot().map.hazards.filter((h) => h.temp).length === 12, null, { timeout: 3000 });
+});

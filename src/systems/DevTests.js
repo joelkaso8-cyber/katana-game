@@ -175,6 +175,10 @@ export function installDevTests(game) {
         g.events.once('boss:killed', (e) => { killedEvent = e; });
         const coresBefore = g.stats.cores;
         const boss = g.bosses.boss;
+        // Two phases (Part 2): a burst stops at half HP; finish the boss once phase 2 is live.
+        boss.shield = 0;
+        g.combat.damageEnemy(boss, boss.hp + 1, 'test');
+        const phase2 = !!(await until(() => g.bosses.bossPhase === 2 && !g.bosses.transitioning, 4000));
         boss.shield = 0;
         g.combat.damageEnemy(boss, boss.hp + 1, 'test');
         const hitstop = g.juice.hitstops.some((h) => h.reason === 'bossKill' && h.ms === 80);
@@ -183,6 +187,7 @@ export function installDevTests(game) {
             warningBanner: !!sawIntro && banner,
             bossHpBar: bar,
             threeTelegraphs: attacks.length >= 3,
+            phase2BeforeKill: phase2,
             bossKilledEvent: !!killedEvent,
             cores25: g.stats.cores - coresBefore >= 25,
             hitstop80: hitstop,

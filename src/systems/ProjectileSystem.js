@@ -42,10 +42,13 @@ export class ProjectileSystem {
     /** dt: sim seconds. Collision with the player / enemies is resolved by CombatSystem. */
     update(dt) {
         let w = 0;
+        const bosses = this.scene.bosses;
+        const zones = bosses && bosses.slowZones && bosses.slowZones.length ? bosses : null; // temporal bubbles
         for (const p of this.list) {
             p.life -= dt * 1000;
-            p.x += p.vx * dt;
-            p.y += p.vy * dt;
+            const k = zones ? zones.projectileTimeScale(p.x, p.y) : 1;
+            p.x += p.vx * dt * k;
+            p.y += p.vy * dt * k;
             p.rotation = Math.atan2(p.vy, p.vx);
             if (p.life <= 0 || p.x < -20 || p.y < -20 || p.x > SOV.WORLD_W + 20 || p.y > SOV.WORLD_H + 20) {
                 p.setBlendMode(0);

@@ -68,6 +68,7 @@ export class CombatSystem {
                 this.scene.events.emit('enemy:shieldBroken', e);
             }
         }
+        if (e.isBoss && this.scene.bosses && this.scene.bosses.capDamage) dmg = this.scene.bosses.capDamage(e, dmg); // phase 2 can't be skipped
         e.hp -= dmg;
         e.flashUntil = this.scene.simNow + 60;
         const len = Math.hypot(dirX, dirY);
