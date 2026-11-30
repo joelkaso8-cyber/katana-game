@@ -15,10 +15,12 @@ import { WARDEN_RULES } from './data/biomeWaves.js';
 import { audio } from './audio.js';
 
 const TELEGRAPH_COLOR = 0xffaa22;
-// Telegraph cue per move (audio.playTelegraph); shotSpread, orbitShots and windSlash use the default blip.
+// Telegraph cue per move (audio.playTelegraph): aimed fans sound like the sniper, the radial
+// orbit burst like the EMP pulse, the wind crescent like the gust whoosh.
 const MOVE_CUES = {
-    aimedShot: 'sniper', laserSweep: 'laser', plasmaGeyser: 'geyser', dash: 'brute', billboardDrop: 'brute',
-    teleportBehind: 'teleport', gustPush: 'stalker', singularityPull: 'emp',
+    aimedShot: 'sniper', shotSpread: 'sniper', laserSweep: 'laser', plasmaGeyser: 'geyser', dash: 'brute',
+    billboardDrop: 'brute', teleportBehind: 'teleport', gustPush: 'stalker', windSlash: 'stalker',
+    orbitShots: 'emp', singularityPull: 'emp',
 };
 const FLASH = 0xffffff;
 

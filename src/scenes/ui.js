@@ -1676,13 +1676,16 @@ export class UIScene extends Phaser.Scene {
         this.hideBossBar();
         const cx = CONFIG.ARENA_WIDTH / 2;
         const cy = CONFIG.ARENA_HEIGHT / 2;
+        // Defeat only (showGameOver passes lastDamageBy): lift the title and subtitle to fit "Eliminated by".
+        const eliminated = 'lastDamageBy' in stats;
+        const lift = eliminated ? 12 : 0;
 
         this.add
             .rectangle(cx, cy, CONFIG.ARENA_WIDTH, CONFIG.ARENA_HEIGHT, 0x000000, 0.72)
             .setDepth(200);
 
         this.add
-            .text(cx, cy - 214, title, {
+            .text(cx, cy - 214 - lift, title, {
                 ...MONO,
                 fontSize: '58px',
                 color: titleColor,
@@ -1692,7 +1695,7 @@ export class UIScene extends Phaser.Scene {
             .setDepth(201);
 
         this.add
-            .text(cx, cy - 166, subtitle, {
+            .text(cx, cy - 166 - lift, subtitle, {
                 ...MONO,
                 fontSize: '18px',
                 color: '#aab0bf',
@@ -1701,10 +1704,10 @@ export class UIScene extends Phaser.Scene {
             .setOrigin(0.5)
             .setDepth(201);
 
-        // Defeat only (showGameOver passes lastDamageBy): what landed the final hit.
-        if ('lastDamageBy' in stats) {
+        // What landed the final hit.
+        if (eliminated) {
             this.eliminatedText = this.add
-                .text(cx, cy - 146, `Eliminated by: ${stats.lastDamageBy || 'Unknown'}`, { ...MONO, fontSize: '14px', color: '#ff8899' })
+                .text(cx, cy - 151, `Eliminated by: ${stats.lastDamageBy || 'Unknown'}`, { ...MONO, fontSize: '14px', color: '#ff8899' })
                 .setOrigin(0.5)
                 .setDepth(201);
         }

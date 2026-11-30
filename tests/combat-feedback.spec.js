@@ -15,6 +15,15 @@ const SAVE = (extra = {}) => JSON.stringify({
     ...extra,
 });
 
+// Every test must run without a console error or an uncaught exception.
+let errors = [];
+test.beforeEach(({ page }) => {
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+});
+test.afterEach(() => expect(errors).toEqual([]));
+
 async function startRun(page, extra = {}) {
     const values = { neon_katana_intro_seen: '1', neon_katana_schema_version: '2', neon_katana_save_v2: SAVE(extra) };
     await page.addInitScript((v) => {
@@ -147,6 +156,39 @@ test('2. telegraph cues: once per archetype wind-up, vents, biome hazard warning
     expect(r.ctx).toBe('running'); // the cues really ran through Web Audio
 });
 
+test('2b. a Warden encounter cues every move with its mapped telegraph', async ({ page }) => {
+    await startRun(page);
+    const r = await page.evaluate(async () => {
+        const { audio } = await import('/src/audio.js');
+        const { MAPS } = await import('/src/data/maps.js');
+        const g = window.__NEON.scene.getScene('Game');
+        // One step of every move any biome's Warden uses; short active phases keep the test quick.
+        const steps = new Map();
+        for (const m of Object.values(MAPS)) {
+            for (const s of m.biomeWarden?.attackPattern || []) {
+                if (!steps.has(s.move)) steps.set(s.move, { ...s, durationMs: s.durationMs ? 200 : undefined });
+            }
+        }
+        const def = Object.values(MAPS).find((m) => m.biomeWarden?.base === 'guardian').biomeWarden;
+        g.spawnBoss({ warden: { ...def, attackPattern: [...steps.values()] }, name: def.name, tint: def.tint, hp: 1e6 });
+        let w;
+        for (let i = 0; i < 120 && !(w = g.enemies.find((e) => e.isWarden)); i++) await window.__step(1);
+        const cues = {};
+        const real = audio.playTelegraph;
+        audio.playTelegraph = (kind) => { cues[w.pattern.step.move] = kind; };
+        for (let i = 0; i < 3000 && w.pattern.log.length < steps.size; i++) await window.__step(1);
+        audio.playTelegraph = real;
+        return { cues, performed: w.pattern.log.length, moves: steps.size };
+    });
+    expect(r.moves).toBe(11);
+    expect(r.performed).toBe(11);
+    expect(r.cues).toEqual({
+        aimedShot: 'sniper', shotSpread: 'sniper', laserSweep: 'laser', plasmaGeyser: 'geyser', dash: 'brute',
+        billboardDrop: 'brute', teleportBehind: 'teleport', gustPush: 'stalker', windSlash: 'stalker',
+        orbitShots: 'emp', singularityPull: 'emp',
+    });
+});
+
 test('3a. damage numbers: white, gold for crits, never 0, BLOCKED on a shield', async ({ page }) => {
     await startRun(page);
     const r = await page.evaluate(() => {
@@ -164,6 +206,41 @@ test('3a. damage numbers: white, gold for crits, never 0, BLOCKED on a shield', 
         return shown;
     });
     expect(r).toEqual([['1', '#ffffff'], ['3', '#ffdd66'], ['1', '#ffffff'], ['BLOCKED', '#8899aa']]);
+});
+
+test('3c. an AEGIS shield shows BLOCKED for a front cut and for a deflected shot', async ({ page }) => {
+    await startRun(page);
+    const r = await page.evaluate(async () => {
+        const { Bullet } = await import('/src/bullet.js');
+        const g = window.__NEON.scene.getScene('Game');
+        const p = g.player;
+        const shown = [];
+        const real = g.vfx.floatText.bind(g.vfx);
+        g.vfx.floatText = (x, y, text, color, size) => { shown.push(text); return real(x, y, text, color, size); };
+        const a = g.spawnEnemy('aegis', { x: p.sprite.x + 60, y: p.sprite.y }, 0, { eliteMod: null });
+        a.facing = -1; // shield toward the hero
+        a.shieldHp = 999;
+        const hp0 = a.hp;
+        // A ground cut straight into the shield.
+        p.slashState = 'active';
+        p.slashHits = new Set();
+        p.getSlashRect = () => ({ x: a.sprite.x - a.width / 2 - 10, y: a.sprite.y - a.height / 2, w: 20, h: a.height });
+        g.checkSlashHitsFor(p);
+        delete p.getSlashRect;
+        p.slashState = 'idle';
+        const cut = shown.splice(0);
+        // A deflected shot flying into the same shield.
+        const shot = new Bullet(g, a.sprite.x - a.width / 2 + 2, a.sprite.y, 300, 0, {});
+        shot.deflected = true;
+        const consumed = g.checkBulletHits(shot);
+        shot.destroy();
+        return { cut, shot: shown.splice(0), consumed, hpKept: a.hp === hp0, shieldHit: a.shieldHp < 999 };
+    });
+    expect(r.cut).toEqual(['BLOCKED']);
+    expect(r.shot).toEqual(['BLOCKED']);
+    expect(r.consumed).toBe(true);
+    expect(r.hpKept).toBe(true);
+    expect(r.shieldHit).toBe(true);
 });
 
 test('3b. the last hit is named on the PREDICTION FAILED card', async ({ page }) => {
@@ -188,10 +265,19 @@ test('3b. the last hit is named on the PREDICTION FAILED card', async ({ page })
         names.push(p.lastDamageBy);
         g.triggerGameOver();
         await window.__step(1);
-        return { names, card: window.__NEON.scene.getScene('UI').eliminatedText.text };
+        const ui = window.__NEON.scene.getScene('UI');
+        // Breathing room: the gap to the card lines just above and below "Eliminated by".
+        const el = ui.eliminatedText.getBounds();
+        const others = ui.children.list.filter((o) => o.type === 'Text' && o.depth === 201 && o !== ui.eliminatedText).map((o) => o.getBounds());
+        const gapAbove = Math.min(...others.filter((b) => b.centerY < el.centerY).map((b) => el.top - b.bottom));
+        const gapBelow = Math.min(...others.filter((b) => b.centerY > el.centerY).map((b) => b.top - el.bottom));
+        return { names, card: ui.eliminatedText.text, gapAbove, gapBelow };
     });
     expect(r.names).toEqual(['Rusher', 'Splitter', 'Plasma Vent', 'WARDEN PRIME', 'Bullet', 'Toxic Puddle']);
     expect(r.card).toBe('Eliminated by: Toxic Puddle');
+    expect(r.gapAbove).toBeGreaterThanOrEqual(4);
+    expect(r.gapBelow).toBeGreaterThanOrEqual(2);
+    await page.screenshot({ path: test.info().outputPath('game-over-card.png') });
 });
 
 test('4. Endless Rotation: a Warden kill offers REPAIR / SHARD CACHE / EXTRA BOON before the portal', async ({ page }) => {
