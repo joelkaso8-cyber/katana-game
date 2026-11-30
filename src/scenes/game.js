@@ -110,6 +110,13 @@ const ENEMY_TYPES = {
 /** A damage number over an enemy (centre, raised by half its height). */
 const damageNumberAt = (vfx, e, dmg, opts) => vfx.damageNumber(e.sprite.x, e.sprite.y - e.height / 2, dmg, opts);
 
+// Endless Rotation: the pick offered after each Warden, before the next biome's portal.
+const TACTICAL_OFFERS = [
+    { id: 'heal', name: 'REPAIR SYSTEMS', description: 'Restore 40% of Max HP.', color: 0x66ff88 },
+    { id: 'shards', name: 'SHARD CACHE', description: '+40 Run Shards immediately.', color: 0x66e0ff },
+    { id: 'draft', name: 'EXTRA BOON', description: '+1 Extra Perk Draft before the next biome.', color: 0xffe600 },
+];
+
 function rectsOverlap(a, b) {
     return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
@@ -244,6 +251,7 @@ export class GameScene extends Phaser.Scene {
         this.perkSelectActive = false;
         this.perkOffers = null;
         this.perkResolve = null;
+        this.tacticalSelectActive = false; // Endless Rotation's between-biome pick (offerTactical)
         this.overdriveUntil = 0;
         this.arcaneWaves = [];
         this.bounty = null;          // this wave's side goal (wave 2+), see startBounty()
@@ -463,6 +471,8 @@ export class GameScene extends Phaser.Scene {
             this.perkSelectActive = false;
             this.perkOffers = null;
             this.perkResolve = null; // a restart never resolves the old run's card promise
+            this.events.off('tactical-chosen');
+            this.tacticalSelectActive = false;
             this.shopActive = false;
             this.shopResolve = null; // nor the old run's shop promise
             this.skillSelectActive = false;
@@ -1105,7 +1115,8 @@ export class GameScene extends Phaser.Scene {
 
     // Dialogue, the skill screen and the perk cards freeze the run the same way.
     isRunPaused() {
-        return this.dialogueActive || this.skillSelectActive || this.perkSelectActive || this.pauseMenuActive || !!this.shopActive;
+        return this.dialogueActive || this.skillSelectActive || this.perkSelectActive || this.tacticalSelectActive
+            || this.pauseMenuActive || !!this.shopActive;
     }
 
     // ----- Pause menu -----
@@ -1937,6 +1948,31 @@ export class GameScene extends Phaser.Scene {
     }
 
 
+    /**
+     * Endless Rotation's between-biome pick (TACTICAL_OFFERS), held like the perk draft:
+     * physics and the scene clock pause until 'tactical-chosen'. Skipped (returns false,
+     * onChosen never runs) under automation or without the UI, like offerPerks.
+     */
+    offerTactical(onChosen) {
+        if (isAutomatedBrowser()) return false;
+        const ui = this.scene.get('UI');
+        if (!(ui && ui.skillUIReady && this.scene.isActive('UI'))) return false;
+        this.tacticalSelectActive = true;
+        if (!this.physics.world.isPaused) this.physics.world.pause();
+        this.time.paused = true;
+        this.events.once('tactical-chosen', (id) => {
+            this.tacticalSelectActive = false;
+            this.time.paused = false;
+            // The pick key/click/button must not also jump, dash or slash on the first frame back.
+            for (const p of this.players) p.prevJ = p.prevLeftClick = p.prevSpace = p.prevW = p.prevShift = p.prevRightClick = true;
+            if (!this.gameOver && !this.victory && this.physics.world.isPaused) this.physics.world.resume();
+            onChosen(id);
+        });
+        audio.playLevelUp();
+        this.events.emit('tactical-select', { offers: TACTICAL_OFFERS });
+        return true;
+    }
+
     // ----- Between-wave shard shop -----
     // After the perk draft, if the run holds enough shards for something: run-only
     // upgrades bought with this run's shards (what is spent is not banked at the end).
@@ -2396,7 +2432,7 @@ export class GameScene extends Phaser.Scene {
         }
         const runId = this.runId;
         const live = () => runId === this.runId && !this.gameOver && !this.victory;
-        const drafts = 1 + (wave.warden ? WARDEN_RULES.bonusPerkDrafts : 0);
+        let drafts = 1 + (wave.warden ? WARDEN_RULES.bonusPerkDrafts : 0); // EXTRA BOON adds one
         const proceed = () => {
             if (!live()) return;
             let chain = Promise.resolve();
@@ -2411,7 +2447,16 @@ export class GameScene extends Phaser.Scene {
         // Endless Rotation: every Warden leaves a portal to the next biome of the rotation.
         if (wave.warden && this.runConfig.mode === 'endless') {
             const next = waveAt(this.runConfig, this.currentWave + 1);
-            this.openPortal('next', `TO ${MAPS[next.mapId].name}`, proceed);
+            const openNext = () => this.openPortal('next', `TO ${MAPS[next.mapId].name}`, proceed);
+            const offered = this.offerTactical((id) => {
+                if (!live()) return;
+                if (id === 'heal') {
+                    for (const pl of this.livePlayers()) pl.hp = Math.min(pl.maxHp, pl.hp + Math.round(pl.maxHp * 0.4));
+                } else if (id === 'shards') this.addRunShards(40);
+                else if (id === 'draft') drafts += 1;
+                openNext();
+            });
+            if (!offered) openNext();
             return;
         }
         this.time.delayedCall(CONFIG.WAVE_INTERMISSION_MS, proceed);

@@ -1080,6 +1080,7 @@ export class UIScene extends Phaser.Scene {
         if (!events) return;
         events.on('skill-select', this.showSkillSelect, this);
         events.on('perk-select', this.showPerkSelect, this);
+        events.on('tactical-select', this.showTacticalSelect, this);
     }
 
     showSkillSelect({ level, offers }) {
@@ -1100,6 +1101,17 @@ export class UIScene extends Phaser.Scene {
             subtitle: 'Choose a boon for this run.',
             offers,
             chosenEvent: 'perk-chosen',
+        });
+    }
+
+    // Endless Rotation: a Warden fell; one edge before the next biome.
+    showTacticalSelect({ offers }) {
+        this.showCardSelect({
+            title: 'WARDEN DOWN',
+            titleColor: '#ffe600',
+            subtitle: 'Choose your edge before the next biome.',
+            offers,
+            chosenEvent: 'tactical-chosen',
         });
     }
 
@@ -1230,6 +1242,7 @@ export class UIScene extends Phaser.Scene {
         if (events) {
             events.off('skill-select', this.showSkillSelect, this);
             events.off('perk-select', this.showPerkSelect, this);
+            events.off('tactical-select', this.showTacticalSelect, this);
             events.off('stage-start', this.showStageBanner, this);
         }
         this.events.off(Phaser.Scenes.Events.ADDED_TO_SCENE, this.pinToScreen, this);
