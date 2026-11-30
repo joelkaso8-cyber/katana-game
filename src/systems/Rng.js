@@ -41,3 +41,17 @@ export function rngPick(rng, weights) {
     }
     return last;
 }
+
+// Neon Katana (the main game) draws every gameplay roll from one module-level stream.
+// GameScene.create reseeds it with the run seed, so a Daily Run replays the same rolls.
+let gameRng = createRng(randomSeed());
+export function seedGameRng(seed) { gameRng = createRng(seed >>> 0); }
+export const rand = () => gameRng();
+/** In-place Fisher-Yates shuffle on the main-game stream. */
+export function shuffle(arr) {
+    for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(rand() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+}

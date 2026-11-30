@@ -8,7 +8,10 @@ import {
 } from '../upgrades.js';
 import {
     getHeatState, setSelectedHeat, achievementList, getArchive, getCareer, getMastery,
+    getAssist, setAssist, getHeroMastery, getDaily,
 } from '../save.js';
+import { getLoadout } from '../loadout.js';
+import { dayId, MASTERY_NAMES, assistActive } from '../retention.js';
 import { heatModifiers } from '../heat.js';
 import { touchControlsEnabled, touchDeviceDetected, requestLandscapeFullscreen } from '../touch.js';
 import { pads } from '../gamepad.js';
@@ -336,6 +339,20 @@ export class MenuScene extends Phaser.Scene {
         this.sovBtn.on('pointerout', () => this.sovBtn.setFillStyle(0x11151d));
         this.sovBtn.on('pointerdown', (p) => { if (!p.rightButtonDown() && !this.pointerLocked() && !this.activeModal) this.startSovereign(); });
 
+        // DAILY RUN (key D), below y 70 so the top-left corner stays empty (phase-m clicks there): today's seed (YYYYMMDD) with the saved loadout, ranked per hero.
+        this.dailyBtn = this.add
+            .rectangle(130, 96, 230, 40, 0x11151d)
+            .setStrokeStyle(2, 0xffe600)
+            .setInteractive({ useHandCursor: true });
+        this.add
+            .text(130, 96, 'DAILY RUN  D', { ...MONO, fontSize: '15px', fontStyle: 'bold', color: '#ffe600' })
+            .setOrigin(0.5);
+        this.dailyBtn.on('pointerover', () => this.dailyBtn.setFillStyle(0x1a2230));
+        this.dailyBtn.on('pointerout', () => this.dailyBtn.setFillStyle(0x11151d));
+        this.dailyBtn.on('pointerdown', (p) => { if (!p.rightButtonDown() && !this.pointerLocked() && !this.activeModal) this.startDaily(); });
+        this.dailyInfo = this.add.text(130, 126, '', { ...MONO, fontSize: '12px', color: '#aab0bf' }).setOrigin(0.5);
+        this.buildAssist();
+
         this.message = this.add
             .text(CX, armoryY + 42, '', { ...MONO, fontSize: '14px', color: '#ff6677' })
             .setOrigin(0.5);
@@ -343,7 +360,7 @@ export class MenuScene extends Phaser.Scene {
         this.add
             .text(CX, CONFIG.ARENA_HEIGHT - 28, touch
                 ? 'Tap a button  ·  in a run: ◀ ▶ move, JUMP, SLASH, DASH, SLOW (hold)  ·  tap START MISSION'
-                : '1 / 2 / 3 BUY  ·  H heat  ·  A armory  ·  T records  ·  I guide  ·  C co-op  ·  K hero  ·  M sound  ·  SPACE start', {
+                : '1 / 2 / 3 BUY  ·  H heat  ·  A armory  ·  T records  ·  I guide  ·  C co-op  ·  K hero  ·  M sound  ·  D daily  ·  SPACE start', {
                 ...MONO, fontSize: '13px', color: '#7a8496',
             })
             .setOrigin(0.5);
@@ -481,7 +498,11 @@ export class MenuScene extends Phaser.Scene {
             this.heatLabel.setText(`HEAT  ${heat.selected} / ${heat.unlocked}`);
         }
         if (this.heroLabel) {
-            this.heroLabel.setText(`HERO · ${CHARACTERS[getCharacterState().selected].name}`);
+            const hero = getCharacterState().selected;
+            const rank = getHeroMastery()[hero];
+            this.heroLabel.setText(`HERO · ${CHARACTERS[hero].name}${rank ? ` ${MASTERY_NAMES[rank]}` : ''}`);
+            const best = (getDaily().boards[hero] || []).find((e) => e.day === dayId());
+            if (this.dailyInfo) this.dailyInfo.setText(best ? `TODAY'S BEST  WAVE ${best.wave}` : `SEED ${dayId()}`);
         }
         if (this.recordsLabel) {
             // Intentional "N / 6", not "/ 8": the optional Phase M pair (PHANTOM BLADE,
@@ -587,6 +608,53 @@ export class MenuScene extends Phaser.Scene {
             this.message.setColor('#8899aa').setText(muted ? 'Sound off (M).' : 'Sound on (M).');
         } else if (event.keyCode === K.SPACE || event.keyCode === K.ENTER) this.startMission();
         else if (event.keyCode === K.N) this.startSovereign();
+        else if (event.keyCode === K.D) this.startDaily();
+    }
+
+    /** Today's Daily Run: the saved loadout on seed YYYYMMDD (GameScene reads data.daily). */
+    startDaily() {
+        if (this.starting) return;
+        this.starting = true;
+        this.registry.remove('coop');
+        const l = getLoadout();
+        this.scene.start('Game', {
+            runConfig: { characterId: l.character, weaponId: l.weapon, abilityId: l.ability, biomeId: l.biome },
+            daily: true,
+        });
+    }
+
+    /**
+     * ASSIST (Celeste-style, never shamed): three rows under DAILY RUN, each click
+     * steps to the next value. Any change from the default flags runs as unranked.
+     */
+    buildAssist() {
+        const rows = [
+            ['parryWindowDeltaMs', 'PARRY WINDOW', [0, 20, 40, 60, 80, -40, -20], (v) => `${v > 0 ? '+' : ''}${v} ms`],
+            ['damageTakenMult', 'DAMAGE TAKEN', [1, 0.75, 0.5], (v) => `${Math.round(v * 100)}%`],
+            ['autoAimStrength', 'AUTO-AIM', [0, 0.25, 0.5, 0.75, 1], (v) => `${Math.round(v * 100)}%`],
+        ];
+        this.assistTitle = this.add.text(20, 150, '', { ...MONO, fontSize: '13px', fontStyle: 'bold', color: '#00f0ff' });
+        this.assistRows = rows.map(([key, label, values, fmt], i) => {
+            const y = 186 + i * 32;
+            const bg = this.add.rectangle(130, y, 230, 28, 0x11151d).setStrokeStyle(1, 0x2a3242).setInteractive({ useHandCursor: true });
+            const text = this.add.text(28, y, '', { ...MONO, fontSize: '13px', color: '#c8d0de' }).setOrigin(0, 0.5);
+            bg.on('pointerover', () => bg.setFillStyle(0x1a2230));
+            bg.on('pointerout', () => bg.setFillStyle(0x11151d));
+            bg.on('pointerdown', (p) => {
+                if (p.rightButtonDown() || this.pointerLocked() || this.activeModal) return;
+                const cur = values.indexOf(getAssist()[key]);
+                setAssist({ [key]: values[(cur + 1) % values.length] });
+                this.refreshAssist();
+            });
+            return { key, fmt, label, text };
+        });
+        this.refreshAssist();
+    }
+
+    refreshAssist() {
+        const a = getAssist();
+        this.assistTitle.setText(`ASSIST  ${assistActive(a) ? 'ON · unranked' : 'OFF'}`);
+        for (const r of this.assistRows) r.text.setText(`${r.label}  ${r.fmt(a[r.key])}`);
     }
 
     startSovereign() {

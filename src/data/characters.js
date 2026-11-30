@@ -19,6 +19,7 @@
 //   parryWindowMs     how long their DEFLECT ability holds (others use its default)
 //   stats.damageTaken multiplier on damage they take (1 = unchanged)
 //   trailColor        dash speed lines, sparks and Chrono Shift echoes
+// parryWindowBonusMs (optional, NYX): extra ms on every slash's parry window.
 // and unlock { starter: true }: always playable, never written to the saved unlock
 // list (a fresh save still owns only KAZE, see save.js isStarterCharacter).
 export const HERO_SHEET_ROWS = [
@@ -93,6 +94,7 @@ export const CHARACTERS = {
         subtitle: 'TECHNOMANCER',
         blurb: 'Steers in mid-air. Parries feed the machine.',
         stats: { hp: 1, speed: 1, dashCooldown: 0.75, jumpPower: 1, gravity: 0.9, airControl: 1.5, reach: 1, airDashBonus: 0 },
+        parryWindowBonusMs: 40, // every slash parries 40 ms longer (stacks with Assist)
         silhouette: { colors: [0x66ffcc, 0x123a30], accentHex: '#9fffe0', tint: 0x9fffe0, shapeHint: 'cloaked caster, glowing gauntlet' },
         startingWeaponId: 'RAIL_SPEAR',
         startingAbilityId: 'GRAVITY_WELL',

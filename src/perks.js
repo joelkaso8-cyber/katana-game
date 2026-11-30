@@ -1,3 +1,4 @@
+import { rand } from './systems/Rng.js';
 // Run-only perks offered on cards after each cleared wave. They live on the
 // GameScene (scene.perks) and reset with every new run; each effect reads its
 // number from CONFIG where the stat is used (game.js, player.js).
@@ -48,7 +49,7 @@ export function createPerkState() {
 export function rollPerkOffers(owned, count) {
     const pool = PERKS.filter((p) => !owned[p.id]);
     for (let i = pool.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
+        const j = Math.floor(rand() * (i + 1));
         [pool[i], pool[j]] = [pool[j], pool[i]];
     }
     return pool.slice(0, count);
