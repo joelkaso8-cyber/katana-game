@@ -1,0 +1,670 @@
+// Neon Katana: generates the sprite sheets and arena layers for the four extra
+// characters (Phantom, Volt, Raze, Wraith) and arenas (Skyrail Rooftop, Reactor
+// Core, Data Spire, Junkyard Slums). No dependencies: pixels go into RGBA buffers,
+// written as PNG with node:zlib. Re-running gives the same bytes.
+//
+//   node scripts/gen-nk-assets.mjs            write every file, then verify them
+//   node scripts/gen-nk-assets.mjs --verify   only verify what is on disk
+//
+// Characters match the existing kit (public/sheets/player-*.png): 32x32 frames,
+// figure ~30 px tall, feet on the bottom row, facing right, body centre 1.5 px left
+// of the frame centre, 1 px dark outline. One sheet per hero, one row per animation
+// (CHAR_ROWS below; the game reads the same table from src/data/characters.js).
+//
+// Arenas: sky / mid / fg layers at 480x320 (the size of the kit's bg-far.png) plus a
+// 16x16 platform tile. Skyrail's three layers are ansimuz's "Synth Cities: City
+// Skyline" (CC0), copied from tmp/ when present (see public/assets/arenas/CREDITS.md).
+import { deflateSync, inflateSync } from 'node:zlib';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, copyFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const CHAR_DIR = join(ROOT, 'public/assets/characters');
+const ARENA_DIR = join(ROOT, 'public/assets/arenas');
+
+export const FRAME = 32;
+// Row order of every character sheet: [animation, frame count]. 8 columns wide.
+export const CHAR_ROWS = [['idle', 4], ['run', 8], ['jump', 3], ['fall', 2], ['slash', 4], ['dash', 4], ['hit', 2], ['death', 6]];
+const COLS = 8;
+
+// ---------------------------------------------------------------- PNG + pixels
+
+const CRC = new Uint32Array(256).map((_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+});
+const crc32 = (buf) => {
+    let c = 0xffffffff;
+    for (const b of buf) c = CRC[(c ^ b) & 255] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+};
+function chunk(type, data) {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(td));
+    return Buffer.concat([len, td, crc]);
+}
+function encodePng(img) {
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(img.w, 0);
+    ihdr.writeUInt32BE(img.h, 4);
+    ihdr[8] = 8; ihdr[9] = 6; // 8-bit RGBA
+    const raw = Buffer.alloc(img.h * (1 + img.w * 4));
+    for (let y = 0; y < img.h; y++) {
+        raw[y * (1 + img.w * 4)] = 0;
+        Buffer.from(img.d.buffer, y * img.w * 4, img.w * 4).copy(raw, y * (1 + img.w * 4) + 1);
+    }
+    return Buffer.concat([
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+        chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0)),
+    ]);
+}
+
+/** Parses a PNG: checks the signature and every CRC, inflates the image data. Throws on any fault. */
+export function readPng(buf) {
+    if (buf.readUInt32BE(0) !== 0x89504e47) throw new Error('not a PNG');
+    let o = 8;
+    let w = 0; let h = 0; let depth = 0; let type = 0;
+    const idat = [];
+    for (;;) {
+        const len = buf.readUInt32BE(o);
+        const t = buf.toString('ascii', o + 4, o + 8);
+        const data = buf.subarray(o + 8, o + 8 + len);
+        if (crc32(buf.subarray(o + 4, o + 8 + len)) !== buf.readUInt32BE(o + 8 + len)) throw new Error(`bad CRC in ${t}`);
+        if (t === 'IHDR') { w = data.readUInt32BE(0); h = data.readUInt32BE(4); depth = data[8]; type = data[9]; }
+        if (t === 'IDAT') idat.push(data);
+        o += 12 + len;
+        if (t === 'IEND') break;
+    }
+    const channels = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[type];
+    const rowBytes = Math.ceil((w * channels * depth) / 8);
+    const raw = inflateSync(Buffer.concat(idat));
+    if (raw.length !== h * (rowBytes + 1)) throw new Error(`image data is ${raw.length} bytes, expected ${h * (rowBytes + 1)}`);
+    return { w, h, type, depth };
+}
+
+class Img {
+    constructor(w, h) { this.w = w; this.h = h; this.d = new Uint8ClampedArray(w * h * 4); }
+    px(x, y, c, a = 255) {
+        x = Math.round(x); y = Math.round(y);
+        if (x < 0 || y < 0 || x >= this.w || y >= this.h || a <= 0) return;
+        const i = (y * this.w + x) * 4;
+        const r = (c >> 16) & 255; const g = (c >> 8) & 255; const b = c & 255;
+        if (a >= 255 || this.d[i + 3] === 0) {
+            this.d[i] = r; this.d[i + 1] = g; this.d[i + 2] = b; this.d[i + 3] = Math.max(this.d[i + 3], a);
+            return;
+        }
+        const k = a / 255;
+        this.d[i] = this.d[i] * (1 - k) + r * k;
+        this.d[i + 1] = this.d[i + 1] * (1 - k) + g * k;
+        this.d[i + 2] = this.d[i + 2] * (1 - k) + b * k;
+        this.d[i + 3] = Math.min(255, this.d[i + 3] + a * (1 - this.d[i + 3] / 255));
+    }
+    alpha(x, y) { return x < 0 || y < 0 || x >= this.w || y >= this.h ? 0 : this.d[(y * this.w + x) * 4 + 3]; }
+    rect(x, y, w, h, c, a = 255) { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) this.px(x + i, y + j, c, a); }
+    line(x0, y0, x1, y1, c, a = 255, thick = 1) {
+        x0 = Math.round(x0); y0 = Math.round(y0); x1 = Math.round(x1); y1 = Math.round(y1);
+        const dx = Math.abs(x1 - x0); const dy = -Math.abs(y1 - y0);
+        const sx = x0 < x1 ? 1 : -1; const sy = y0 < y1 ? 1 : -1;
+        let err = dx + dy;
+        for (;;) {
+            if (thick > 1) this.rect(x0 - ((thick - 1) >> 1), y0 - ((thick - 1) >> 1), thick, thick, c, a);
+            else this.px(x0, y0, c, a);
+            if (x0 === x1 && y0 === y1) break;
+            const e2 = 2 * err;
+            if (e2 >= dy) { err += dy; x0 += sx; }
+            if (e2 <= dx) { err += dx; y0 += sy; }
+        }
+    }
+    disc(cx, cy, r, c, a = 255) {
+        for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) if (x * x + y * y <= r * r + r * 0.6) this.px(cx + x, cy + y, c, a);
+    }
+    ring(cx, cy, r, c, a = 255) {
+        for (let t = 0; t < 360; t += 2) this.px(cx + Math.cos((t * Math.PI) / 180) * r, cy + Math.sin((t * Math.PI) / 180) * r, c, a);
+    }
+    /** Copies `src` into this image at (ox, oy). */
+    blit(src, ox, oy) {
+        for (let y = 0; y < src.h; y++) for (let x = 0; x < src.w; x++) {
+            const i = (y * src.w + x) * 4;
+            const a = src.d[i + 3];
+            if (a) this.px(ox + x, oy + y, (src.d[i] << 16) | (src.d[i + 1] << 8) | src.d[i + 2], a);
+        }
+    }
+    /** 1 px outline (4-neighbour) around every opaque pixel. */
+    outline(c) {
+        const mark = [];
+        for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) {
+            if (this.alpha(x, y)) continue;
+            if (this.alpha(x - 1, y) > 128 || this.alpha(x + 1, y) > 128 || this.alpha(x, y - 1) > 128 || this.alpha(x, y + 1) > 128) mark.push([x, y]);
+        }
+        for (const [x, y] of mark) this.px(x, y, c);
+    }
+}
+
+// Deterministic noise (no Math.random: the files are byte-stable).
+function rng(seed) {
+    let a = seed >>> 0;
+    return () => {
+        a = (a + 0x6d2b79f5) >>> 0;
+        let t = a;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+const mix = (c1, c2, k) => {
+    const ch = (s) => Math.round(((c1 >> s) & 255) * (1 - k) + ((c2 >> s) & 255) * k);
+    return (ch(16) << 16) | (ch(8) << 8) | ch(0);
+};
+
+// ---------------------------------------------------------------- characters
+
+const OUTLINE = 0x07070d;
+
+// Silhouette and palette per hero. build: torso half-width, height, shoulder pads.
+export const HEROES = {
+    phantom: {
+        accent: 0xb26bff, glow: 0xe8d2ff, dark: 0x221838, mid: 0x3a2c66, light: 0x6a58a8, skin: 0xb8a8e8,
+        torso: 3, shoulder: 0, head: 'hood', legs: 'slim', weapon: 'twinDaggers', extra: 'scarf',
+    },
+    volt: {
+        accent: 0x3ef0ff, accent2: 0xffd166, glow: 0xd8fdff, dark: 0x16242f, mid: 0x2c4a60, light: 0x5a86a4, skin: 0xc4d8e4,
+        torso: 4, shoulder: 2, head: 'crest', legs: 'armored', weapon: 'polearm', extra: 'aura',
+    },
+    raze: {
+        accent: 0xff5a3c, accent2: 0xffb347, glow: 0xffc4a8, dark: 0x2c1812, mid: 0x553226, light: 0x8a5a3e, skin: 0xd8a080,
+        torso: 4, shoulder: 1, head: 'mohawk', legs: 'heavy', weapon: 'gauntlets', extra: 'belt',
+    },
+    wraith: {
+        accent: 0x6affd4, glow: 0xd2fff2, dark: 0x112624, mid: 0x214440, light: 0x3f7a70, skin: 0xa8d8cc,
+        torso: 3, shoulder: 0, head: 'cowl', legs: 'cloak', weapon: 'orb', extra: 'tatters',
+    },
+};
+
+/** Pose per animation frame: hip height, lean, leg phase, arm/weapon angles, effects. */
+function pose(anim, f, n) {
+    const t = f / n;
+    const p = { bob: 0, lean: 0, crouch: 0, stride: 0, phase: 0, armF: 0.35, armB: -0.25, weapon: -0.6, smear: 0, streak: 0, flash: false, dissolve: 0, fallen: 0, air: false, tuck: 0 };
+    switch (anim) {
+    case 'idle':
+        p.bob = f === 1 || f === 2 ? 1 : 0;
+        p.armF = 0.3 + (f % 2) * 0.05;
+        p.weapon = -0.7;
+        break;
+    case 'run':
+        p.phase = t * Math.PI * 2;
+        p.stride = 1;
+        p.bob = Math.abs(Math.sin(p.phase)) > 0.7 ? -1 : 0;
+        p.lean = 1;
+        p.armF = 0.35 + Math.sin(p.phase) * 0.6;
+        p.armB = -0.25 - Math.sin(p.phase) * 0.6;
+        p.weapon = -0.4;
+        break;
+    case 'jump':
+        p.air = true;
+        p.crouch = f === 0 ? 2 : 0;
+        p.tuck = f === 0 ? 0 : f === 1 ? 2 : 1;
+        p.bob = f === 0 ? 1 : -1;
+        p.armF = -0.6 - f * 0.2;
+        p.armB = -0.9;
+        p.weapon = -1.2;
+        break;
+    case 'fall':
+        p.air = true;
+        p.tuck = 0;
+        p.stride = 0.5;
+        p.phase = f * Math.PI;
+        p.armF = -1.1 + f * 0.15;
+        p.armB = -1.3;
+        p.weapon = -1.0;
+        break;
+    case 'slash':
+        p.lean = f >= 1 ? 2 : -1;
+        p.crouch = f === 1 || f === 2 ? 1 : 0;
+        p.armF = [-1.4, 0.4, 1.1, 0.6][f];
+        p.armB = [-0.6, 0.2, 0.4, 0.0][f];
+        p.weapon = [-2.2, -0.2, 0.9, 0.5][f];
+        p.smear = f === 1 ? 1 : f === 2 ? 0.6 : 0;
+        break;
+    case 'dash':
+        p.lean = 3;
+        p.crouch = 1;
+        p.stride = 0.8;
+        p.phase = Math.PI * 0.5;
+        p.armF = 0.9;
+        p.armB = -1.2;
+        p.weapon = 0.2;
+        p.streak = 1 - f * 0.15;
+        break;
+    case 'hit':
+        p.lean = -2;
+        p.flash = f === 0;
+        p.armF = -0.6;
+        p.armB = -1.0;
+        p.weapon = -1.4;
+        break;
+    case 'death':
+        p.fallen = Math.min(1, f / 3);
+        p.dissolve = Math.max(0, (f - 2) / 3);
+        p.lean = -2;
+        p.armF = -0.9;
+        p.weapon = -1.8;
+        break;
+    default: break;
+    }
+    return p;
+}
+
+function drawHero(def, anim, f, n) {
+    const p = pose(anim, f, n);
+    const body = new Img(FRAME, FRAME);
+    const fx = new Img(FRAME, FRAME);
+    const cx = 14 + p.lean * 0.5;  // body centre: 1.5 px left of the frame centre
+    const ground = 31;
+    const legLen = def.legs === 'heavy' ? 9 : 10;
+    const hipY = ground - legLen - 1 + p.crouch + p.bob - (p.air ? 1 : 0);
+    const torsoH = def.legs === 'heavy' ? 9 : 10;
+    const shoulderY = hipY - torsoH;
+    const headY = shoulderY - 7;
+    const w = def.torso;
+
+    // Legs (two), hidden under the cloak for the wraith.
+    const legW = def.legs === 'heavy' || def.legs === 'armored' ? 3 : 2;
+    const legs = [0, Math.PI].map((off) => {
+        const s = Math.sin(p.phase + off) * p.stride;
+        const footX = cx + s * 4 + (off ? -1 : 1);
+        const footY = ground - (p.air ? 2 + p.tuck : Math.max(0, -Math.cos(p.phase + off) * p.stride * 2));
+        const kneeX = (cx + footX) / 2 + 1.5 + p.tuck;
+        const kneeY = (hipY + footY) / 2 - p.tuck;
+        return { footX, footY, kneeX, kneeY, back: off !== 0 };
+    });
+    if (def.legs !== 'cloak') {
+        for (const L of legs) {
+            const c = L.back ? def.dark : def.mid;
+            body.line(cx + (L.back ? -1 : 0), hipY, L.kneeX, L.kneeY, c, 255, legW + 1);
+            body.line(L.kneeX, L.kneeY, L.footX, L.footY, c, 255, legW + 1);
+            body.rect(Math.round(L.footX) - 1, Math.round(L.footY) - 1, 3 + (legW > 1 ? 1 : 0), 2, def.dark);
+            if (def.legs === 'armored') body.px(L.kneeX, L.kneeY, def.light);
+        }
+    }
+
+    // Back arm.
+    const shX = cx;
+    const handAt = (ang, len = 6) => ({ x: shX + Math.cos(ang) * len, y: shoulderY + 1 + Math.sin(ang) * len });
+    const hb = handAt(p.armB + Math.PI * 0.5 - 0.2);
+    body.line(shX - 1, shoulderY + 1, hb.x - 1, hb.y, def.dark, 255, 3);
+
+    // Torso.
+    if (def.legs === 'cloak') {
+        // Long cloak to the ground, jagged hem that sways.
+        for (let y = shoulderY; y <= ground - 1 - p.bob; y++) {
+            const k = (y - shoulderY) / (ground - shoulderY);
+            const half = Math.round(w + k * 4 + (anim === 'run' || anim === 'dash' ? k * 2 : 0));
+            const sway = Math.round(Math.sin(p.phase + k * 3) * k * 1.5) - (anim === 'dash' ? Math.round(k * 3) : 0);
+            for (let x = -half; x <= half; x++) {
+                const hemCut = y > ground - 4 && ((x + f) % 3 === 0);
+                if (!hemCut) body.px(cx + x + sway, y, x < -half + 2 ? def.dark : x > half - 2 ? def.light : def.mid);
+            }
+        }
+    } else {
+        body.rect(cx - w, shoulderY, w * 2 + 1, torsoH + 1, def.mid);
+        body.rect(cx - w, shoulderY, 1, torsoH + 1, def.dark);
+        body.rect(cx + w, shoulderY + 1, 1, torsoH - 1, def.light);
+        if (def.shoulder) {
+            body.rect(cx - w - def.shoulder, shoulderY - 1, def.shoulder + 1, 3, def.light);
+            body.rect(cx + w, shoulderY - 1, def.shoulder + 1, 3, def.light);
+        }
+        if (def.extra === 'belt') for (let i = -w; i <= w; i += 2) body.px(cx + i, hipY - 1, def.accent2);
+    }
+    // Accent stripe down the chest.
+    fx.line(cx + 1, shoulderY + 2, cx + 1, shoulderY + Math.min(5, torsoH - 2), def.accent, 200);
+
+    // Head.
+    const hx = cx - 2;
+    body.rect(hx, headY, 6, 6, def.mid);
+    body.rect(hx + 1, headY, 4, 1, def.light);  // rounded top, lit from the front-left
+    body.rect(hx + 3, headY + 2, 3, 2, def.skin);
+    if (def.head === 'hood') {
+        body.rect(hx - 1, headY - 1, 6, 2, def.dark);
+        body.px(hx - 2, headY, def.dark);
+        body.px(hx - 1, headY + 3, def.dark);
+    } else if (def.head === 'crest') {
+        body.rect(hx, headY - 1, 5, 1, def.light);
+        body.rect(hx + 1, headY - 3, 2, 2, def.accent2);
+    } else if (def.head === 'mohawk') {
+        for (let i = 0; i < 4; i++) body.px(hx + i, headY - 1 - (i % 2), def.accent);
+    } else if (def.head === 'cowl') {
+        body.rect(hx - 1, headY - 1, 7, 3, def.dark);
+        body.rect(hx - 1, headY + 2, 1, 4, def.dark);
+    }
+    // Visor / eyes glow (outside the outline pass, so it reads as light).
+    fx.rect(hx + 3, headY + 2, 2, 1, def.head === 'cowl' ? def.accent : def.glow);
+    if (def.head === 'cowl') fx.px(hx + 2, headY + 2, def.accent);
+
+    // Scarf (phantom): trails behind, longer when moving.
+    if (def.extra === 'scarf') {
+        const len = anim === 'run' || anim === 'dash' ? 7 : 4;
+        for (let i = 0; i < len; i++) body.px(cx - 2 - i, shoulderY - 1 + Math.round(Math.sin(i * 0.9 + f) * 1) + (i >> 2), i % 2 ? def.accent : mix(def.accent, def.dark, 0.4));
+    }
+
+    // Front arm + weapon.
+    const hf = handAt(p.armF + Math.PI * 0.5 - 0.6);
+    body.line(shX + 1, shoulderY + 1, hf.x, hf.y, def.mid, 255, 3);
+    body.line(shX + 1, shoulderY + 1, hf.x, hf.y, def.light, 255, 1);
+    const wa = p.weapon;
+    const dir = { x: Math.cos(wa), y: Math.sin(wa) };
+    if (def.weapon === 'twinDaggers') {
+        fx.line(hf.x, hf.y, hf.x + dir.x * 5, hf.y + dir.y * 5, def.accent);
+        fx.px(hf.x + dir.x * 5, hf.y + dir.y * 5, def.glow);
+        const back = { x: Math.cos(wa + 0.9), y: Math.sin(wa + 0.9) };
+        fx.line(hb.x - 1, hb.y, hb.x - 1 + back.x * 4, hb.y + back.y * 4, mix(def.accent, def.dark, 0.25));
+    } else if (def.weapon === 'polearm') {
+        const tail = { x: hf.x - dir.x * 7, y: hf.y - dir.y * 7 };
+        const tip = { x: hf.x + dir.x * 11, y: hf.y + dir.y * 11 };
+        body.line(tail.x, tail.y, tip.x, tip.y, def.accent2, 255, 1);
+        fx.line(tip.x, tip.y, tip.x + dir.x * 4, tip.y + dir.y * 4, def.accent);
+        fx.px(tip.x + dir.x * 4, tip.y + dir.y * 4, def.glow);
+    } else if (def.weapon === 'gauntlets') {
+        body.rect(hf.x - 1, hf.y - 1, 4, 4, def.dark);
+        fx.rect(hf.x, hf.y, 2, 2, def.accent);
+        body.rect(hb.x - 2, hb.y - 1, 3, 3, def.dark);
+        fx.px(hb.x - 1, hb.y, def.accent2);
+    } else if (def.weapon === 'orb') {
+        fx.disc(hf.x + 1, hf.y, 1, def.accent);
+        fx.px(hf.x + 1, hf.y, def.glow);
+        fx.ring(hf.x + 1, hf.y, 3, def.accent, 90);
+    }
+
+    // Effects.
+    if (p.smear) {
+        // Slash arc in front of the hero.
+        const r = def.weapon === 'polearm' ? 13 : def.weapon === 'gauntlets' ? 8 : 10;
+        for (let a = -1.6; a <= 1.0; a += 0.07) {
+            const k = (a + 1.6) / 2.6;
+            fx.px(cx + 2 + Math.cos(a) * r, shoulderY + 4 + Math.sin(a) * r, k > 0.5 ? def.glow : def.accent, Math.round(255 * p.smear * (0.4 + k * 0.6)));
+            fx.px(cx + 2 + Math.cos(a) * (r - 1), shoulderY + 4 + Math.sin(a) * (r - 1), def.accent, Math.round(160 * p.smear));
+        }
+        if (def.weapon === 'gauntlets') fx.disc(cx + 9, shoulderY + 4, 2, def.accent2, 200);
+        if (def.weapon === 'orb') fx.line(cx + 4, shoulderY + 3, cx + 15, shoulderY + 3, def.accent, 220);
+    }
+    if (p.streak) {
+        for (let i = 0; i < 4; i++) {
+            const y = shoulderY + 2 + i * 4;
+            fx.line(cx - 6 - i, y, cx - 14 + i * 2 - f, y, def.accent, Math.round(200 * p.streak));
+        }
+    }
+    if (def.extra === 'aura' && (anim === 'idle' || anim === 'slash' || anim === 'dash')) {
+        const r = rng(f * 31 + anim.length);
+        for (let i = 0; i < 5; i++) fx.px(cx - 6 + r() * 13, shoulderY - 2 + r() * 18, i % 2 ? def.accent : def.accent2, 170);
+    }
+    if (def.extra === 'tatters') {
+        const r = rng(f * 7 + anim.length * 3);
+        for (let i = 0; i < 3; i++) fx.px(cx - 5 + r() * 10, ground - 2 - r() * 4, def.accent, 120);
+    }
+
+    body.outline(OUTLINE);
+    const out = new Img(FRAME, FRAME);
+    // Death: tip over (rotate the composite around the feet), then dissolve into accent motes.
+    const parts = [body, fx];
+    for (const layer of parts) {
+        for (let y = 0; y < FRAME; y++) for (let x = 0; x < FRAME; x++) {
+            const i = (y * FRAME + x) * 4;
+            const a = layer.d[i + 3];
+            if (!a) continue;
+            let tx = x; let ty = y;
+            if (p.fallen) {
+                const ang = -p.fallen * Math.PI * 0.45;
+                const rx = x - cx; const ry = y - ground;
+                tx = cx + rx * Math.cos(ang) - ry * Math.sin(ang);
+                ty = ground + rx * Math.sin(ang) + ry * Math.cos(ang);
+                ty = Math.min(ground, ty);
+            }
+            const col = (layer.d[i] << 16) | (layer.d[i + 1] << 8) | layer.d[i + 2];
+            if (p.dissolve && ((x * 7 + y * 13) % 10) / 10 < p.dissolve) {
+                if ((x + y) % 4 === 0) out.px(tx, ty - p.dissolve * 6, def.accent, Math.round(200 * (1 - p.dissolve)));
+                continue;
+            }
+            out.px(tx, ty, p.flash ? 0xffffff : col, a);
+        }
+    }
+    return out;
+}
+
+function heroSheet(def) {
+    const sheet = new Img(COLS * FRAME, CHAR_ROWS.length * FRAME);
+    CHAR_ROWS.forEach(([anim, n], row) => {
+        for (let f = 0; f < n; f++) sheet.blit(drawHero(def, anim, f, n), f * FRAME, row * FRAME);
+    });
+    return sheet;
+}
+
+// ---------------------------------------------------------------- arenas
+
+const LW = 480;
+const LH = 320;
+
+function gradient(img, top, bottom) {
+    for (let y = 0; y < img.h; y++) {
+        const c = mix(top, bottom, y / (img.h - 1));
+        for (let x = 0; x < img.w; x++) img.px(x, y, c);
+    }
+}
+/** Silhouette skyline: blocks with lit windows, tiled seamlessly over the width. */
+function blocks(img, seed, { color, minH, maxH, minW, maxW, base = LH, lit = null, litChance = 0.2, litAlpha = 200 }) {
+    const r = rng(seed);
+    let x = 0;
+    while (x < img.w) {
+        const bw = Math.round(minW + r() * (maxW - minW));
+        const bh = Math.round(minH + r() * (maxH - minH));
+        img.rect(x, base - bh, Math.min(bw, img.w - x), bh, color);
+        if (lit) {
+            for (let wy = base - bh + 4; wy < base - 4; wy += 5) {
+                for (let wx = x + 2; wx < x + bw - 2 && wx < img.w; wx += 4) if (r() < litChance) img.rect(wx, wy, 2, 2, lit, litAlpha);
+            }
+        }
+        x += bw + Math.round(r() * 6);
+    }
+}
+
+function reactorLayers() {
+    const sky = new Img(LW, LH);
+    gradient(sky, 0x0c0503, 0x3a1206);
+    const r = rng(11);
+    for (let i = 0; i < 6; i++) { // smokestacks
+        const x = 20 + i * 80 + Math.round(r() * 20);
+        const h = 90 + Math.round(r() * 80);
+        sky.rect(x, LH - h, 10, h, 0x1e0d08);
+        for (let s = 0; s < 14; s++) sky.disc(x + 5 + Math.round(Math.sin(s) * 4) + s * 2, LH - h - 6 - s * 6, 3 + (s >> 2), 0x2a120a, 120);
+    }
+    for (let y = 150; y < LH; y += 7) sky.rect(0, y, LW, 1, 0xff7a2e, 18); // heat shimmer
+    const mid = new Img(LW, LH);
+    blocks(mid, 12, { color: 0x24140e, minH: 90, maxH: 190, minW: 30, maxW: 70, lit: 0xff8a3a, litChance: 0.12 });
+    // Forge core ring and pipes.
+    mid.disc(240, 150, 46, 0x1a0c08);
+    mid.ring(240, 150, 40, 0xff7a2e, 220);
+    mid.ring(240, 150, 30, 0xffc27a, 160);
+    mid.disc(240, 150, 14, 0xffb050, 200);
+    for (let i = 0; i < 5; i++) mid.rect(0, 210 + i * 18, LW, 4, 0x2e1a12);
+    const fg = new Img(LW, LH);
+    for (let x = 0; x < LW; x += 120) { // girders
+        fg.rect(x + 10, 180, 14, 140, 0x140a07);
+        for (let y = 190; y < LH; y += 22) fg.line(x + 10, y, x + 24, y + 22, 0x24130d, 255, 2);
+        for (let c = 0; c < 9; c++) fg.rect(x + 60, c * 9, 3, 6, 0x1c0f0a); // chain
+    }
+    fg.rect(0, 300, LW, 20, 0x120806);
+    for (let x = 4; x < LW; x += 24) fg.rect(x, 302, 10, 2, 0xff5a1e, 200);
+    return { sky, mid, fg };
+}
+
+function dataspireLayers() {
+    const sky = new Img(LW, LH);
+    gradient(sky, 0x010805, 0x062a1a);
+    const r = rng(21);
+    for (let col = 0; col < LW; col += 6) { // falling code columns
+        const len = 6 + Math.round(r() * 20);
+        const y0 = Math.round(r() * LH);
+        for (let i = 0; i < len; i++) if (r() < 0.7) sky.rect(col, (y0 + i * 5) % LH, 2, 3, 0x1aff8c, Math.round(30 + (i / len) * 90));
+    }
+    blocks(sky, 22, { color: 0x03130c, minH: 60, maxH: 150, minW: 20, maxW: 40 });
+    const mid = new Img(LW, LH);
+    for (let x = 8; x < LW; x += 64) { // server towers
+        mid.rect(x, 40, 44, LH - 40, 0x07201a);
+        mid.rect(x, 40, 2, LH - 40, 0x0f3a2c);
+        for (let y = 50; y < LH - 6; y += 8) {
+            mid.rect(x + 5, y, 34, 5, 0x0b2a20);
+            for (let led = 0; led < 4; led++) if (r() < 0.55) mid.px(x + 8 + led * 8, y + 2, led % 3 ? 0x39ff88 : 0xb8ffd8);
+        }
+    }
+    const fg = new Img(LW, LH);
+    for (let i = 0; i < 7; i++) { // hanging cables
+        const x0 = i * 70 + 10;
+        for (let x = 0; x < 70; x++) fg.rect(x0 + x, Math.round(18 + Math.sin((x / 70) * Math.PI) * (20 + i * 3)), 1, 2, 0x02100a);
+    }
+    for (let x = 0; x < LW; x += 160) fg.rect(x + 140, 0, 8, LH, 0x041a10);
+    fg.rect(0, 304, LW, 16, 0x020c08);
+    for (let x = 0; x < LW; x += 8) fg.px(x, 305, 0x39ff88);
+    return { sky, mid, fg };
+}
+
+function junkyardLayers() {
+    const sky = new Img(LW, LH);
+    gradient(sky, 0x14061a, 0x3a1a2c);
+    for (let y = 170; y < 230; y++) sky.rect(0, y, LW, 1, 0xffb347, Math.round(26 * Math.sin(((y - 170) / 60) * Math.PI))); // amber smog band
+    const r = rng(31);
+    const mid = new Img(LW, LH);
+    // Scrap heaps: overlapping mounds with jagged edges.
+    for (let i = 0; i < 9; i++) {
+        const cx = i * 60 + Math.round(r() * 30);
+        const h = 70 + Math.round(r() * 70);
+        for (let x = -60; x <= 60; x++) {
+            const top = LH - h * (1 - (x / 60) ** 2) + Math.round(r() * 4);
+            mid.rect(((cx + x) % LW + LW) % LW, Math.round(top), 1, LH - Math.round(top), 0x241426);
+        }
+    }
+    // Crane.
+    mid.rect(330, 60, 8, 200, 0x1a0e1c);
+    mid.line(334, 64, 440, 90, 0x1a0e1c, 255, 4);
+    mid.line(430, 90, 430, 150, 0x2a1a2a);
+    mid.rect(70, 120, 46, 14, 0x1a0e1c);
+    mid.rect(74, 123, 38, 8, 0xff3fa4, 200); // magenta sign
+    const fg = new Img(LW, LH);
+    for (let i = 0; i < 6; i++) {
+        const x0 = i * 90 + Math.round(r() * 20);
+        for (let x = 0; x < 70; x++) {
+            const top = 292 - Math.round(Math.sin((x / 70) * Math.PI) * (22 + r() * 6));
+            fg.rect(x0 + x, top, 1, LH - top, 0x150a16);
+        }
+        fg.disc(x0 + 35, 270, 2, i % 2 ? 0xffb347 : 0xff3fa4); // hazmat lights
+        fg.disc(x0 + 35, 270, 5, i % 2 ? 0xffb347 : 0xff3fa4, 60);
+    }
+    return { sky, mid, fg };
+}
+
+function tile(kind) {
+    const t = new Img(16, 16);
+    if (kind === 'skyrail') {
+        t.rect(0, 0, 16, 16, 0x1d2236);
+        t.rect(0, 0, 16, 2, 0x3a4468);
+        t.rect(0, 2, 16, 1, 0xff4fa3);
+        for (let x = 1; x < 16; x += 5) t.rect(x, 6, 3, 1, 0x2c3350);
+        t.rect(0, 15, 16, 1, 0x0b0d16);
+        t.px(2, 9, 0x66e0ff); t.px(10, 12, 0x66e0ff, 160);
+    } else if (kind === 'reactor') {
+        t.rect(0, 0, 16, 16, 0x2a1a14);
+        t.rect(0, 0, 16, 2, 0x4a2e22);
+        for (let x = 0; x < 16; x += 4) t.rect(x, 3, 1, 12, 0x1a0f0b);
+        t.rect(0, 8, 16, 1, 0xff7a2e, 220);
+        t.px(2, 4, 0x6e4a38); t.px(13, 4, 0x6e4a38);
+        t.rect(0, 15, 16, 1, 0x120806);
+    } else if (kind === 'dataspire') {
+        t.rect(0, 0, 16, 16, 0x07201a);
+        t.rect(0, 0, 16, 2, 0x0f3a2c);
+        t.line(1, 6, 7, 6, 0x39ff88, 200); t.line(7, 6, 7, 11, 0x39ff88, 200); t.line(7, 11, 15, 11, 0x39ff88, 200);
+        t.px(1, 6, 0xb8ffd8);
+        t.rect(0, 15, 16, 1, 0x02100a);
+    } else {
+        t.rect(0, 0, 16, 16, 0x3a2422);
+        for (let x = 0; x < 16; x += 3) t.rect(x, 2, 1, 13, 0x2a1818); // corrugation
+        t.rect(0, 0, 16, 2, 0x5a3a2e);
+        for (let x = 0; x < 16; x += 4) t.rect(x, 12, 2, 2, (x / 4) % 2 ? 0xffb347 : 0x1a0e0e); // hazard stripe
+        t.px(5, 6, 0x6e4a3a); t.px(11, 8, 0x241414);
+        t.rect(0, 15, 16, 1, 0x150a0a);
+    }
+    return t;
+}
+
+/** Destructible scrap cover (Junkyard): a 32x32 junk pile, outlined like the heroes. */
+function scrapCover() {
+    const img = new Img(32, 32);
+    const r = rng(41);
+    for (let i = 0; i < 9; i++) {
+        const w = 6 + Math.round(r() * 9);
+        const h = 4 + Math.round(r() * 6);
+        img.rect(Math.round(r() * (32 - w)), 31 - h - Math.round(r() * 14), w, h, [0x4a2e2a, 0x3a2a3a, 0x5a4030, 0x2e2230][i % 4]);
+    }
+    img.rect(2, 26, 28, 6, 0x3a2422);
+    for (let x = 3; x < 29; x += 6) img.rect(x, 28, 3, 2, 0xffb347);
+    img.outline(OUTLINE);
+    return img;
+}
+
+// ---------------------------------------------------------------- write + verify
+
+const ANSIMUZ = join(ROOT, 'tmp/street/cyberpunk-street-files/Assets/city skyline/Layers');
+
+function files() {
+    const out = [];
+    for (const [id, def] of Object.entries(HEROES)) out.push([join(CHAR_DIR, `${id}.png`), () => heroSheet(def)]);
+    const gen = { reactor: reactorLayers, dataspire: dataspireLayers, junkyard: junkyardLayers };
+    for (const [id, make] of Object.entries(gen)) {
+        let layers = null;
+        for (const part of ['sky', 'mid', 'fg']) out.push([join(ARENA_DIR, `${id}_${part}.png`), () => { layers = layers || make(); return layers[part]; }]);
+    }
+    for (const id of ['skyrail', 'reactor', 'dataspire', 'junkyard']) out.push([join(ARENA_DIR, `${id}_tiles.png`), () => tile(id)]);
+    out.push([join(ARENA_DIR, 'junkyard_scrap.png'), scrapCover]);
+    return out;
+}
+
+/** Every file the game loads from public/assets (the verify list). */
+export const ALL_FILES = [
+    ...Object.keys(HEROES).map((id) => `characters/${id}.png`),
+    ...['skyrail', 'reactor', 'dataspire', 'junkyard'].flatMap((id) => ['sky', 'mid', 'fg', 'tiles'].map((p) => `arenas/${id}_${p}.png`)),
+    'arenas/junkyard_scrap.png',
+];
+
+function verify() {
+    let bad = 0;
+    for (const rel of ALL_FILES) {
+        const path = join(ROOT, 'public/assets', rel);
+        try {
+            const { w, h } = readPng(readFileSync(path));
+            const isSheet = rel.startsWith('characters/');
+            if (isSheet && (w % FRAME || h % FRAME || w / FRAME !== COLS || h / FRAME !== CHAR_ROWS.length)) throw new Error(`sheet is ${w}x${h}`);
+            console.log(`ok  ${rel}  ${w}x${h}`);
+        } catch (e) {
+            bad++;
+            console.log(`BAD ${rel}  ${e.message}`);
+        }
+    }
+    if (bad) { console.error(`${bad} file(s) failed`); process.exit(1); }
+}
+
+if (!process.argv.includes('--verify')) {
+    mkdirSync(CHAR_DIR, { recursive: true });
+    mkdirSync(ARENA_DIR, { recursive: true });
+    for (const [path, make] of files()) writeFileSync(path, encodePng(make()));
+    // Skyrail: ansimuz City Skyline (CC0) when the downloaded pack is in tmp/; the
+    // committed copies stay otherwise.
+    const map = { sky: 'back.png', mid: 'buildings.png', fg: 'front.png' };
+    for (const [part, src] of Object.entries(map)) {
+        const from = join(ANSIMUZ, src);
+        const to = join(ARENA_DIR, `skyrail_${part}.png`);
+        if (existsSync(from)) copyFileSync(from, to);
+        else if (!existsSync(to)) throw new Error(`missing ${to}: download the CC0 pack into tmp/ first (see CREDITS.md)`);
+    }
+}
+verify();

@@ -15,3 +15,6 @@ blob-report/
 # Netlify CLI site link (local only)
 .netlify/
 .playwright-mcp/
+
+# Raw asset downloads (Phase 2), deleted after copying
+tmp/
