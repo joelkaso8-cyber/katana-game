@@ -14,6 +14,8 @@
 //   Phase S: selectedCharacter, unlockedCharacters [ids], bestWave (highest wave completed)
 //   Loadout (Phase 2): selectedAbility (an ABILITIES id), selectedBiome (a BIOME_OPTIONS id).
 //            The character stays in selectedCharacter, the weapon in EQUIPPED_WEAPON.
+//   Retention: assist { parryWindowDeltaMs, damageTakenMult, autoAimStrength },
+//            heroMastery { HERO_ID: rank 0-5 }, daily { lastDay, daysPlayed, boards { HERO_ID: [top 5] } }
 // migrateSave() runs on boot. It never touches a v1 key and is idempotent: once
 // the version is 2 and the record parses, it does nothing. Every read and write
 // goes through Storage, so blocked or corrupted storage never throws.
@@ -22,6 +24,7 @@ import { clampHeat, HEAT_MAX } from './heat.js';
 import { CHARACTERS, CHARACTER_ORDER, DEFAULT_CHARACTER } from './characters.js';
 import { ABILITIES, DEFAULT_ABILITY_ID } from './data/abilities.js';
 import { BIOME_OPTIONS, DEFAULT_BIOME_OPTION_ID } from './data/maps.js';
+import { sanitizeAssist, ASSIST_DEFAULTS, heroMasteryRank, addDailyEntry, DAILY_BOARD_SIZE } from './retention.js';
 
 export const SAVE_SCHEMA_VERSION = 2;
 
@@ -151,6 +154,22 @@ function normalize(raw) {
             const m = raw.mastery[id];
             if (isObj(m)) save.mastery[id] = { kills: count(m.kills), clears: count(m.clears), bestHeat: heatOrNone(m.bestHeat) };
         }
+    }
+    if ('assist' in raw) save.assist = sanitizeAssist(raw.assist);
+    if (isObj(raw.heroMastery)) {
+        save.heroMastery = {};
+        for (const id of CHARACTER_ORDER) if (id in raw.heroMastery) save.heroMastery[id] = Math.min(5, count(raw.heroMastery[id]));
+    }
+    if (isObj(raw.daily)) {
+        const d = raw.daily;
+        const boards = {};
+        const entry = (e) => isObj(e) && { day: count(e.day), wave: count(e.wave), kills: count(e.kills), timeMs: count(e.timeMs) };
+        if (isObj(d.boards)) {
+            for (const id of CHARACTER_ORDER) {
+                if (Array.isArray(d.boards[id])) boards[id] = d.boards[id].map(entry).filter(Boolean).slice(0, DAILY_BOARD_SIZE);
+            }
+        }
+        save.daily = { lastDay: count(d.lastDay), daysPlayed: count(d.daysPlayed), boards };
     }
     return save;
 }
@@ -535,6 +554,65 @@ export function setAbilityBiomePicks({ ability, biome }) {
     save.selectedAbility = ability;
     save.selectedBiome = biome;
     return writeSave(save);
+}
+
+// ----- Retention: Assist, hero Mastery, Daily Run -----
+
+/** The saved Assist settings (defaults on a fresh save). */
+export function getAssist(save = loadSave()) {
+    return save.assist ? { ...save.assist } : { ...ASSIST_DEFAULTS };
+}
+
+/** Saves Assist settings (cleaned first). Returns the stored settings. */
+export function setAssist(raw) {
+    const save = loadSave();
+    save.assist = sanitizeAssist({ ...getAssist(save), ...raw });
+    writeSave(save);
+    return { ...save.assist };
+}
+
+/** { HERO_ID: rank } for every hero (0 until earned). */
+export function getHeroMastery(save = loadSave()) {
+    return Object.fromEntries(CHARACTER_ORDER.map((id) => [id, save.heroMastery?.[id] ?? 0]));
+}
+
+/** { lastDay, daysPlayed, boards } (empty on a fresh save). */
+export function getDaily(save = loadSave()) {
+    return save.daily ? { ...save.daily, boards: { ...save.daily.boards } } : { lastDay: 0, daysPlayed: 0, boards: {} };
+}
+
+/** Counts a new calendar day the first time any run starts on it. Informational only. */
+export function markDayPlayed(day) {
+    const save = loadSave();
+    const d = getDaily(save);
+    if (d.lastDay === day) return d.daysPlayed;
+    save.daily = { ...d, lastDay: day, daysPlayed: d.daysPlayed + 1 };
+    writeSave(save);
+    return save.daily.daysPlayed;
+}
+
+/**
+ * Banks a finished run's retention results in one write: the hero's Mastery rank
+ * (best ever; skipped when assist was on) and, for a Daily Run, its board entry
+ * (assist runs never enter). Returns { masteryRank, rankUp, board }.
+ */
+export function recordRetention({ hero, wavesCompleted = 0, noHit = false, assistUsed = false, daily = false, day = 0, kills = 0, timeMs = 0 }) {
+    const save = loadSave();
+    const id = CHARACTERS[hero] ? hero : DEFAULT_CHARACTER;
+    const before = getHeroMastery(save)[id];
+    let rank = before;
+    if (!assistUsed) {
+        rank = Math.max(before, heroMasteryRank(count(wavesCompleted), noHit));
+        save.heroMastery = { ...(save.heroMastery || {}), [id]: rank };
+    }
+    let board = null;
+    if (daily) {
+        const d = getDaily(save);
+        board = addDailyEntry(d.boards[id] || [], { day, wave: count(wavesCompleted), kills: count(kills), timeMs: count(timeMs), assistUsed });
+        save.daily = { ...d, boards: { ...d.boards, [id]: board } };
+    }
+    writeSave(save);
+    return { masteryRank: rank, rankUp: rank > before ? rank : null, board };
 }
 
 // Storage hooks the Phase I code already calls with optional chaining:

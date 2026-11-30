@@ -2,6 +2,7 @@
 // and the elevated one-way platforms, which are rebuilt when the stage theme
 // changes. Every texture is checked first, with plain rectangles as fallback,
 // so headless runs never draw a missing-texture sprite.
+import { rand } from './systems/Rng.js';
 import { CONFIG } from './config.js';
 import { skinPlatform } from './sprites.js';
 import { ArenaAtmosphere } from './vfx/ArenaAtmosphere.js';
@@ -316,9 +317,9 @@ export class Arena {
         const all = this.surfaces();
         const raised = all.filter((s) => !s.ground);
         for (let attempt = 0; attempt < 24; attempt++) {
-            const useGround = groundOnly || raised.length === 0 || Math.random() < 0.5;
-            const surf = useGround ? all[0] : raised[Math.floor(Math.random() * raised.length)];
-            const x = surf.left + Math.random() * (surf.right - surf.left);
+            const useGround = groundOnly || raised.length === 0 || rand() < 0.5;
+            const surf = useGround ? all[0] : raised[Math.floor(rand() * raised.length)];
+            const x = surf.left + rand() * (surf.right - surf.left);
             if (avoidX !== null && Math.abs(x - avoidX) < avoidDist) continue;
             if (taken.some((t) => t.top === surf.top && Math.abs(t.x - x) < spacing)) continue;
             const point = { x, top: surf.top };
@@ -326,7 +327,7 @@ export class Arena {
             return point;
         }
         // Crowded: fall back to any floor spot.
-        const x = 60 + Math.random() * (CONFIG.WORLD_WIDTH - 120);
+        const x = 60 + rand() * (CONFIG.WORLD_WIDTH - 120);
         return { x, top: CONFIG.GROUND_TOP };
     }
 

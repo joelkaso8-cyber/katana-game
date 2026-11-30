@@ -3,6 +3,7 @@ import { CONFIG, Storage, eliteChanceFor } from '../config.js';
 import { Player } from '../player.js';
 import {
     RusherEnemy, GunnerEnemy, BossEnemy, PhantomEnemy, VanceBoss, DroneEnemy, TurretEnemy, applyElite,
+    applyEliteModifier, tickEliteShield, scaleForWave, resizeEnemy,
 } from '../enemy.js';
 import { TimeController } from '../timeController.js';
 import { VFXManager } from '../vfx.js';
@@ -12,7 +13,7 @@ import { rollSkillOffers } from '../skills.js';
 import { createPerkState, rollPerkOffers } from '../perks.js';
 import {
     ACHIEVEMENTS, recordParry, recordShards, unlockChain, getHeatState, recordHeatClear, finishRun, getCharacterState,
-    getFlags, setVanceHitless,
+    getFlags, setVanceHitless, getAssist, markDayPlayed, recordRetention,
 } from '../save.js';
 import { heatModifiers } from '../heat.js';
 import { touchControlsEnabled } from '../touch.js';
@@ -24,6 +25,10 @@ import { settings } from '../settings.js';
 import { SHOP_UPGRADES } from '../data/shop.js';
 import { HookBus } from '../systems/HookBus.js';
 import { AbilityController } from '../systems/AbilitySystem.js';
+import { rand, shuffle, seedGameRng, randomSeed, createRng } from '../systems/Rng.js';
+import {
+    assistActive, parryWindowBonus, dayId, rollCacheTier, CACHE_REVEAL_MS, buildRecapLines, buildRetentionLine,
+} from '../retention.js';
 import { ChronoField } from '../systems/ChronoField.js';
 import { CombatResolver } from '../systems/CombatResolver.js';
 import { addBloom, glowEnabled, setGlowEnabled } from '../vfx/glow.js';
@@ -40,6 +45,7 @@ import { Arena } from '../arena.js';
 import { Props } from '../props.js';
 import {
     loadUpgrades, effectiveStats, addShards, getShards, isAutomatedBrowser, shouldAutoSkip, getEquippedWeapon,
+    UPGRADES, isWeaponUnlocked,
 } from '../upgrades.js';
 import {
     preloadSprites, createAnimations, CharacterSkin, SPRITE_SCALE,
@@ -79,13 +85,33 @@ const ENEMY_TYPES = {
         tint: CONFIG.TURRET_TINT, scale: CONFIG.TURRET_SPRITE_SCALE,
         create: (scene, x, y, onShot) => new TurretEnemy(scene, x, y, onShot),
     },
+    // Splitter mini-boss (CONFIG.SPLITTER): a big rusher; spawnEnemy's opts.clone makes its clones.
+    splitter: {
+        color: CONFIG.SPLITTER.tint, markerW: 52, markerH: 76, tint: CONFIG.SPLITTER.tint, scale: undefined,
+        create: (scene, x, y) => new RusherEnemy(scene, x, y),
+        setup(enemy, { clone }) {
+            const S = CONFIG.SPLITTER;
+            enemy.kind = 'splitter';
+            enemy.canSplit = !clone;
+            enemy.miniBoss = !clone;
+            enemy.shardValue = clone ? S.clone.shards : S.shards;
+            const size = clone ? S.scale * S.clone.scale : S.scale;
+            enemy.hp = clone ? Math.max(1, Math.round(S.hp * S.clone.hpFrac)) : S.hp;
+            if (clone) {
+                enemy.damageMult = S.clone.damageMult;
+                enemy.invincibleUntil = performance.now() + S.clone.immuneMs;
+            }
+            resizeEnemy(enemy, size);
+            return size;
+        },
+    },
 };
 
 function rectsOverlap(a, b) {
     return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
 
-const randInt = (min, max) => min + Math.floor(Math.random() * (max - min + 1));
+const randInt = (min, max) => min + Math.floor(rand() * (max - min + 1));
 
 function enemyRect(e) {
     return { x: e.sprite.x - e.width / 2, y: e.sprite.y - e.height / 2, w: e.width, h: e.height };
@@ -106,6 +132,8 @@ export class GameScene extends Phaser.Scene {
         // R-restarts reuse it), else the saved loadout. Locked picks fall back to defaults.
         const fromStart = data && data.runConfig;
         if (fromStart) this.registry.set('runConfig', fromStart);
+        // A Daily Run (menu DAILY RUN) stays daily through R-restarts; a normal start clears it.
+        if (fromStart) this.registry.set('dailyRun', data.daily === true);
         const picked = fromStart || this.registry.get('runConfig');
         this.runConfig = resolveRunConfig(picked ? {
             character: picked.characterId, weapon: picked.weaponId, ability: picked.abilityId, biome: picked.biomeId,
@@ -182,6 +210,18 @@ export class GameScene extends Phaser.Scene {
         this.heatMods = heatModifiers(this.heat);
         this.heatUnlocked = null;    // set on a full clear that unlocks the next Heat
         this.runFinalized = false;   // finalizeRun banks the run once (archive, Mastery)
+        // Retention: Assist (flags the run), the run seed (a Daily Run uses the day, so the
+        // same day replays the same rolls), Data-Cache state and the recap's counters.
+        this.assist = getAssist();
+        this.assistUsed = assistActive(this.assist);
+        this.dailyDay = this.registry.get('dailyRun') ? dayId() : null;
+        this.runSeed = this.dailyDay ?? randomSeed();
+        seedGameRng(this.runSeed);
+        this.cacheCount = 0;
+        this.cacheReveal = null;
+        this.runStats = { parries: 0, hitsTaken: 0, damageDealt: 0, minHpFrac: 1 };
+        this.retention = null;
+        this.bestWaveBefore = getCharacterState().bestWave;
         this.runSummary = null;
         // Loadout weapon (weapons.js via CONFIG.WEAPONS). A fresh save has KATANA.
         this.weapon = CONFIG.WEAPONS[this.runConfig.weaponId];
@@ -271,6 +311,9 @@ export class GameScene extends Phaser.Scene {
             const cd = CHARACTER_DATA[ch.id];
             pl.damageTakenMult *= cd.stats.damageTaken ?? 1;
             pl.parryWindowMs = cd.parryWindowMs ?? null;
+            pl.damageTakenMult *= this.assist.damageTakenMult;
+            pl.parryBonusMs = parryWindowBonus(cd.parryWindowBonusMs, this.assist);
+            pl.autoAim = this.assist.autoAimStrength;
             pl.trailColor = cd.trailColor ?? cd.silhouette.colors[0];
             if (this.biomeMap) pl.setBiomeGravity(this.biomeMap.atmosphere.gravityScale);
             // Active ability: its own slot in the player's AbilitySystem. A co-op Player 2
@@ -356,6 +399,8 @@ export class GameScene extends Phaser.Scene {
         this.pauseMenuActive = false;
         this.input.keyboard.on('keydown-ESC', this.onPauseKey, this);
         this.input.keyboard.on('keydown-G', this.toggleGlow, this);
+        this.input.keyboard.on('keydown', this.skipCacheReveal, this);
+        this.input.on('pointerdown', this.skipCacheReveal, this);
         audio.duckMusic(false);
         audio.startMusic();
         this.events.on('skill-chosen', this.chooseSkill, this);
@@ -397,6 +442,8 @@ export class GameScene extends Phaser.Scene {
             this.input.keyboard.off('keydown-M', this.toggleMute, this);
             this.input.keyboard.off('keydown-ESC', this.onPauseKey, this);
             this.input.keyboard.off('keydown-G', this.toggleGlow, this);
+            this.input.keyboard.off('keydown', this.skipCacheReveal, this);
+            this.input.off('pointerdown', this.skipCacheReveal, this);
             this.pauseMenuActive = false;
             audio.stopMusic(false); // the next run's create() asks for it again
             this.bounty = null;
@@ -505,7 +552,7 @@ export class GameScene extends Phaser.Scene {
         if (e.kind === 'vance') return CONFIG.VANCE_LUNGE_DAMAGE;
         if (e.kind === 'phantom') return CONFIG.PHANTOM_DASH_DAMAGE;
         if (e.type === 'drone') return CONFIG.DRONE_DAMAGE;
-        return CONFIG.RUSHER_DAMAGE;
+        return CONFIG.RUSHER_DAMAGE * (e.damageMult ?? 1);
     }
 
     /** A parry: onParry, then onDamaged { blocked: true } (the fixed order in hooks.js). */
@@ -633,6 +680,7 @@ export class GameScene extends Phaser.Scene {
 
     /** OVERCLOCK (Nyx): any parry cuts the ability cooldown and refunds slow-mo energy. */
     onHookParry({ player: pl, kind, bullet }) {
+        this.runStats.parries++;
         // SPECTRAL ECHO (Wraith): the parried shot hits for double.
         if (pl && pl.passive === 'SPECTRAL_ECHO' && kind === 'bullet' && bullet) bullet.damageMult = PASSIVES.SPECTRAL_ECHO.deflectDamageMult;
         if (!pl || pl.passive !== 'OVERCLOCK') return;
@@ -642,7 +690,8 @@ export class GameScene extends Phaser.Scene {
     }
 
     /** TWIN KUNAI: every Nth landed slash hit throws a piercing kunai forward. */
-    onHookHit({ player: pl, enemy, source }) {
+    onHookHit({ player: pl, enemy, source, damage }) {
+        this.runStats.damageDealt += damage || 0;
         if (pl && source === 'slash') this.cyberWeaponTrait(pl, enemy);
         if (!pl || source !== 'slash' || this.weapon.special.trait !== 'thrownKunai') return;
         const K = this.weapon.special.params;
@@ -842,7 +891,7 @@ export class GameScene extends Phaser.Scene {
         let types = [];
         for (const tier of CONFIG.ARCHETYPE_TIERS) if (waveIndex >= tier.from) types = tier.types;
         const n = Math.round(queue.length * CONFIG.ARCHETYPE_SHARE);
-        const slots = Phaser.Utils.Array.Shuffle(queue.map((_, i) => i)).slice(0, n);
+        const slots = shuffle(queue.map((_, i) => i)).slice(0, n);
         slots.forEach((slot, k) => { queue[slot] = types[k % types.length]; });
         return queue;
     }
@@ -1123,6 +1172,7 @@ export class GameScene extends Phaser.Scene {
         this.wasSlowmoActive = this.timeController.slowmoActive;
 
         this.updateCombo(delta);
+        if (this.cacheReveal && this.runTime >= this.cacheReveal.endsAt) this.settleCacheReveal();
         for (const pl of this.livePlayers()) {
             pl.update(time, delta);
             if (pl.abilityCtl) pl.abilityCtl.update(delta);
@@ -1132,6 +1182,7 @@ export class GameScene extends Phaser.Scene {
         this.chrono.update(delta);
         const enemyDelta = this.chrono.enemyDelta(delta);
         for (const e of this.enemies) {
+            tickEliteShield(e, delta);
             if (e.stunnedUntil > this.runTime) { // EMP Shockwave stun: frozen in place
                 if (!e.hovers && e.sprite.body) e.sprite.body.setVelocityX(0);
                 continue;
@@ -1409,6 +1460,8 @@ export class GameScene extends Phaser.Scene {
         this.bountyEvent('kill');
         if (combo) this.bumpCombo();
         this.dropKillShards(enemy);
+        if (enemy.canSplit) this.splitEnemy(enemy);
+        if (enemy.miniBoss || enemy.type === 'brute') this.miniBossHeal(enemy);
 
         for (const pl of this.livePlayers()) {
             if (!pl.skills.vampiricEdge || pl.hp <= 0) continue;
@@ -1445,7 +1498,7 @@ export class GameScene extends Phaser.Scene {
     startBounty(waveIndex) {
         this.bounty = null;
         if (waveIndex < CONFIG.BOUNTY_FROM_WAVE_INDEX) return;
-        const def = Phaser.Utils.Array.GetRandom(CONFIG.BOUNTIES);
+        const def = CONFIG.BOUNTIES[Math.floor(rand() * CONFIG.BOUNTIES.length)];
         this.bounty = { ...def, wave: waveIndex, progress: 0, done: false, failed: false };
         this.events.emit('bounty-start', this.bounty);
     }
@@ -1560,6 +1613,9 @@ export class GameScene extends Phaser.Scene {
      * frame Dr. Vance dies still counts against his fight.
      */
     onPlayerDamaged() {
+        const st = this.runStats;
+        st.hitsTaken++;
+        if (this.player.hp > 0) st.minHpFrac = Math.min(st.minHpFrac, this.player.hp / this.player.maxHp);
         if (!this.boss || this.boss.kind !== 'vance' || this.boss.dead) return;
         this.vanceDamageTaken = true;
         if (this.vanceHitlessTracked) setVanceHitless(false);
@@ -1567,7 +1623,7 @@ export class GameScene extends Phaser.Scene {
 
     // Kill drops scale with Elite, combo rank and Shard Magnet. Fractions carry over.
     dropKillShards(enemy) {
-        const base = enemy.type === 'boss' ? CONFIG.SHARDS_BOSS_KILL : CONFIG.SHARDS_PER_KILL;
+        const base = enemy.shardValue ?? (enemy.type === 'boss' ? CONFIG.SHARDS_BOSS_KILL : CONFIG.SHARDS_PER_KILL);
         const rank = this.comboRank();
         const amount = base
             * (enemy.elite ? CONFIG.ELITE_SHARD_MULT : 1)
@@ -1593,18 +1649,42 @@ export class GameScene extends Phaser.Scene {
     openChest(x, y) {
         const shards = randInt(CONFIG.CHEST_SHARDS_MIN, CONFIG.CHEST_SHARDS_MAX);
         this.addRunShards(shards);
+        // Data-Cache tier, rolled per cache from the run seed: its bonus shards land after
+        // a CACHE_REVEAL_MS beat (Space / Enter / click skips it, see skipCacheReveal).
+        this.settleCacheReveal();
+        const tier = rollCacheTier(createRng((this.runSeed ^ Math.imul(++this.cacheCount, 0x9e3779b9)) >>> 0));
+        this.lastCacheTier = tier.id;
+        this.cacheReveal = { endsAt: this.runTime + CACHE_REVEAL_MS, tier, bonus: shards * (tier.shardMult - 1), x, y };
         this.vfx.shardBurst(x, y, 0xffd966, 18);
         this.vfx.floatText(x, y - 16, `+${shards} SHARDS`, '#ffd966', 16);
         audio.playChest();
 
         const p = this.nearestPlayer(x, y); // co-op: the hero who opened it
-        if (p.hp < p.maxHp && Math.random() < 0.5) {
+        if (p.hp < p.maxHp && rand() < 0.5) {
             p.hp = Math.min(p.maxHp, p.hp + CONFIG.CHEST_HEAL);
             this.vfx.floatText(p.sprite.x, p.sprite.y - 48, `+${CONFIG.CHEST_HEAL} HP`, '#66ff88', 18);
         } else {
             this.overdriveUntil = this.runTime + CONFIG.OVERDRIVE_MS;
             this.vfx.floatText(p.sprite.x, p.sprite.y - 48, 'OVERDRIVE! +50% DMG', '#ffaa22', 18);
         }
+    }
+
+    /** Pays and shows a pending Data-Cache reveal (at its beat, on a skip, or when the run ends). */
+    settleCacheReveal() {
+        const r = this.cacheReveal;
+        if (!r) return;
+        this.cacheReveal = null;
+        if (r.bonus > 0) this.addRunShards(r.bonus);
+        const hex = `#${r.tier.flashColor.toString(16).padStart(6, '0')}`;
+        this.vfx.shardBurst(r.x, r.y, r.tier.flashColor, 10 + 6 * r.tier.shardMult);
+        this.vfx.floatText(r.x, r.y - 40, `${r.tier.name} CACHE${r.bonus ? `  +${r.bonus}` : ''}`, hex, 18);
+        if (audio[r.tier.sound]) audio[r.tier.sound]();
+    }
+
+    skipCacheReveal(event) {
+        if (!this.cacheReveal) return;
+        if (event && event.code && event.code !== 'Space' && event.code !== 'Enter') return;
+        this.cacheReveal.endsAt = this.runTime;
     }
 
     // Called by Props when a barrel goes off: heavy AoE damage and knockback.
@@ -1941,6 +2021,7 @@ export class GameScene extends Phaser.Scene {
     // ----- Spawning -----
 
     spawnBoss(opts = {}, waveIndex = this.currentWave) {
+        this.waveDamageMult = 1; // bosses and Wardens keep their own damage
         // Appears on screen, on the roomier side of the player.
         const px = this.focusX();
         const x = Phaser.Math.Clamp(
@@ -2049,7 +2130,8 @@ export class GameScene extends Phaser.Scene {
         }
         const queue = [];
         for (const [type, n] of Object.entries(wave.enemies)) for (let i = 0; i < n; i++) queue.push(type);
-        Phaser.Utils.Array.Shuffle(queue);
+        shuffle(queue);
+        this.addSplitter(queue, waveIndex);
         this.spawnQueue(queue, waveIndex);
     }
 
@@ -2083,8 +2165,9 @@ export class GameScene extends Phaser.Scene {
         for (let i = 0; i < (wave.gunners ?? 0); i++) queue.push('gunner');
         for (let i = 0; i < (wave.drones ?? 0); i++) queue.push('drone');
         for (let i = 0; i < (wave.turrets ?? 0); i++) queue.push('turret');
-        Phaser.Utils.Array.Shuffle(queue);
+        shuffle(queue);
         this.mixArchetypes(queue, waveIndex);
+        this.addSplitter(queue, waveIndex);
         this.spawnQueue(queue, waveIndex);
     }
 
@@ -2111,34 +2194,75 @@ export class GameScene extends Phaser.Scene {
             this.time.delayedCall(CONFIG.WAVE_SPAWN_TELEGRAPH_MS, () => {
                 marker.destroy();
                 if (this.gameOver || this.victory) return;
-
-                const onShot = (b) => this.bullets.push(b);
-                const enemy = def.create(this, pos.x, pos.y, onShot);
-                const elite = Math.random() < this.eliteChance(waveIndex); // 0 before wave 4, rising from wave 16
-                if (elite) applyElite(enemy);
-                this.applyHeat(enemy);
-
-                // Drones fly through platforms; everything else stands on them.
-                if (!enemy.hovers) {
-                    this.physics.add.collider(enemy.sprite, this.solidPlatforms);
-                    this.physics.add.collider(enemy.sprite, this.oneWayPlatforms);
-                    this.physics.add.collider(enemy.sprite, this.arena.moving);
-                    this.physics.add.collider(enemy.sprite, this.hazards.barrierGroup);
-                }
-                // One trooper sprite for every type; tints and scale tell them apart.
-                const scale = def.scale ?? SPRITE_SCALE;
-                enemy.skin = new CharacterSkin(this, enemy, 'enemy', {
-                    baseTint: elite ? CONFIG.ELITE_TINT : def.tint,
-                    scale: elite ? scale * CONFIG.ELITE_SCALE : scale,
-                });
-                this.skins.push(enemy.skin);
-                if (elite) this.addEliteAura(enemy);
-                this.enemies.push(enemy);
-
+                this.spawnEnemy(type, pos, waveIndex);
                 pending--;
                 if (pending === 0) this.waveState = 'active';
             });
         });
+        // Regular waves hit harder as the run goes on (Player.takeDamage applies it).
+        this.waveDamageMult = 1 + waveIndex * CONFIG.WAVE_SCALING.damage;
+    }
+
+    /**
+     * One regular enemy, live now: the Elite roll (0 before wave 4, rising from wave 16)
+     * and its modifier, Heat, wave scaling, colliders and skin. opts.eliteMod: undefined
+     * rolls, null means no Elite, a modifier id forces one (Splitter clones inherit).
+     */
+    spawnEnemy(type, pos, waveIndex, { clone = false, eliteMod } = {}) {
+        const def = ENEMY_TYPES[type];
+        const enemy = def.create(this, pos.x, pos.y, (b) => this.bullets.push(b));
+        const sizeMult = def.setup ? def.setup(enemy, { clone }) : 1;
+        const mods = CONFIG.ELITE_MODIFIERS;
+        const mod = eliteMod !== undefined ? eliteMod
+            : rand() < this.eliteChance(waveIndex) ? mods[Math.floor(rand() * mods.length)] : null;
+        if (mod) applyEliteModifier(applyElite(enemy), mod);
+        scaleForWave(enemy, waveIndex); // before Heat, so its rounding never eats Heat's fractions
+        this.applyHeat(enemy);
+
+        // Drones fly through platforms; everything else stands on them.
+        if (!enemy.hovers) {
+            this.physics.add.collider(enemy.sprite, this.solidPlatforms);
+            this.physics.add.collider(enemy.sprite, this.oneWayPlatforms);
+            this.physics.add.collider(enemy.sprite, this.arena.moving);
+            this.physics.add.collider(enemy.sprite, this.hazards.barrierGroup);
+        }
+        // One trooper sprite for every type; tints and scale tell them apart.
+        const scale = (def.scale ?? SPRITE_SCALE) * sizeMult;
+        enemy.skin = new CharacterSkin(this, enemy, 'enemy', {
+            baseTint: mod ? CONFIG.ELITE_TINT : def.tint,
+            scale: mod ? scale * CONFIG.ELITE_SCALE : scale,
+        });
+        this.skins.push(enemy.skin);
+        if (mod) this.addEliteAura(enemy);
+        this.enemies.push(enemy);
+        return enemy;
+    }
+
+    /**
+     * A Splitter takes one rusher's slot on waves 4, 7, 10, ... (CONFIG.SPLITTER; boss
+     * waves never reach here), so wave sizes stay as designed.
+     */
+    addSplitter(queue, waveIndex) {
+        const S = CONFIG.SPLITTER;
+        const slot = queue.indexOf('rusher');
+        if (slot >= 0 && waveIndex >= S.fromWaveIndex && (waveIndex - S.fromWaveIndex) % S.every === 0) queue[slot] = 'splitter';
+        return queue;
+    }
+
+    /** A Splitter falls: two clones (canSplit false) join the wave at once, so it waits for them. */
+    splitEnemy(parent) {
+        for (const side of [-1, 1]) {
+            const x = Phaser.Math.Clamp(parent.sprite.x + side * 36, CONFIG.SPAWN_MIN_X, CONFIG.WORLD_WIDTH - CONFIG.SPAWN_MIN_X);
+            this.spawnEnemy('splitter', { x, y: parent.sprite.y }, this.currentWave, { clone: true, eliteMod: parent.eliteMod ?? null });
+        }
+    }
+
+    /** Mini-bosses (Splitter, Brute) heal their killer only when that hero is below MINIBOSS_HEAL_BELOW. */
+    miniBossHeal(enemy) {
+        const p = this.nearestPlayer(enemy.sprite.x, enemy.sprite.y);
+        if (!p || p.hp <= 0 || p.hp / p.maxHp >= CONFIG.MINIBOSS_HEAL_BELOW) return;
+        p.hp = Math.min(p.maxHp, p.hp + CONFIG.CHEST_HEAL);
+        this.vfx.floatText(p.sprite.x, p.sprite.y - 48, `+${CONFIG.CHEST_HEAL} HP`, '#66ff88', 18);
     }
 
     /**
@@ -2197,9 +2321,9 @@ export class GameScene extends Phaser.Scene {
         if (type === 'swarm') type = 'drone';  // hovers like a drone
         if (type === 'brute') type = 'turret'; // too heavy for ledges: the floor
         if (type === 'drone' || type === 'turret') {
-            let x = min + Math.random() * (max - min);
+            let x = min + rand() * (max - min);
             for (let t = 0; t < 20 && Math.abs(x - px) < CONFIG.SPAWN_MIN_PLAYER_DIST; t++) {
-                x = min + Math.random() * (max - min);
+                x = min + rand() * (max - min);
             }
             return type === 'drone'
                 ? { x, y: CONFIG.DRONE_HOVER_Y }
@@ -2346,6 +2470,7 @@ export class GameScene extends Phaser.Scene {
         if (this.gameOver) return;
         this.gameOver = true;
         this.clearBounty();
+        this.settleCacheReveal();
         this.awardShards(false);
         this.finalizeRun('defeat');
         audio.stopSlowmoHum();
@@ -2383,7 +2508,34 @@ export class GameScene extends Phaser.Scene {
             weapon: this.weapon.name,
             rankUp: this.runSummary ? this.runSummary.rankUp : null,
             characters: this.runSummary ? this.runSummary.characters : [],
+            ...this.bankRetention(false),
         });
+    }
+
+    /**
+     * Banks hero Mastery and the Daily board once (save.js recordRetention; assist runs
+     * are skipped there) and returns the end card's { recap, retentionLine }.
+     */
+    bankRetention(won) {
+        if (this.retention) return this.retention;
+        markDayPlayed(dayId());
+        const wavesCompleted = won ? this.currentWave + 1 : this.currentWave;
+        const st = this.runStats;
+        const banked = recordRetention({
+            hero: this.character.id, wavesCompleted, noHit: st.hitsTaken === 0, assistUsed: this.assistUsed,
+            daily: this.dailyDay !== null, day: this.dailyDay ?? 0, kills: this.kills, timeMs: Math.round(this.runTime),
+        });
+        const recap = buildRecapLines({
+            wave: wavesCompleted, kills: this.kills, maxCombo: this.maxCombo, parries: st.parries, hitsTaken: st.hitsTaken,
+            damageDealt: st.damageDealt, minHpFrac: st.minHpFrac, bestWave: this.bestWaveBefore, assistUsed: this.assistUsed,
+        });
+        const retentionLine = buildRetentionLine({
+            shards: this.shards,
+            weapons: CONFIG.WEAPON_ORDER.map((id) => ({ name: CONFIG.WEAPONS[id].name, cost: CONFIG.WEAPONS[id].cost, owned: isWeaponUnlocked(id) })),
+            upgrades: UPGRADES.map((u) => ({ name: u.name, cost: u.cost, level: loadUpgrades()[u.id], max: CONFIG.UPGRADE_MAX_LEVEL })),
+        });
+        this.retention = { recap, retentionLine, heroRankUp: banked.rankUp, dailyBoard: banked.board };
+        return this.retention;
     }
 
     triggerVictory() {
@@ -2391,7 +2543,9 @@ export class GameScene extends Phaser.Scene {
         // Set first: runTime stops and the world stays frozen through the outro.
         this.endBounty(); // an UNTOUCHED final wave still pays before shards are banked
         this.victory = true;
+        this.settleCacheReveal();
         this.awardShards(true);
+        this.bankRetention(true);
         this.finalizeRun('victory');
         audio.stopSlowmoHum();
         this.vfx.setSlowmoActive(false);
@@ -2444,6 +2598,7 @@ export class GameScene extends Phaser.Scene {
                     weapon: this.weapon.name,
                     rankUp: this.runSummary ? this.runSummary.rankUp : null,
                     characters: this.runSummary ? this.runSummary.characters : [],
+                    ...this.retention,
                 });
             });
     }

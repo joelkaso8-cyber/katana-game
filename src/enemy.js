@@ -1,3 +1,4 @@
+import { rand } from './systems/Rng.js';
 import Phaser from 'phaser';
 import { CONFIG } from './config.js';
 import { Bullet } from './bullet.js';
@@ -17,10 +18,11 @@ export class RusherEnemy {
         this.hp = CONFIG.RUSHER_HP;
         this.dead = false;
         this.speedMult = 1; // elites move faster
+        this.damageMult = 1; // Splitter clones hit for half
 
         this.state = 'patrol';
         this.stateTimer = 0;
-        this.patrolDir = Math.random() < 0.5 ? -1 : 1;
+        this.patrolDir = rand() < 0.5 ? -1 : 1;
         this.facing = this.patrolDir;
         this.flashUntil = 0;
         this.invincibleUntil = 0;
@@ -119,7 +121,7 @@ export class RusherEnemy {
                     h: CONFIG.PLAYER_HEIGHT,
                 };
                 if (rectsOverlap(er, pr)) {
-                    player.takeDamage(CONFIG.RUSHER_DAMAGE, this.sprite.x, 'melee');
+                    player.takeDamage(CONFIG.RUSHER_DAMAGE * this.damageMult, this.sprite.x, 'melee');
                 }
                 if (this.stateTimer <= 0) {
                     this.state = 'recover';
@@ -341,7 +343,7 @@ export class BossEnemy {
         this.hovers = true;
 
         this.state = 'patrol'; // 'patrol' | 'charge'
-        this.dir = Math.random() < 0.5 ? -1 : 1;
+        this.dir = rand() < 0.5 ? -1 : 1;
         this.facing = -this.dir;
         this.fireTimer = this.fireInterval;
         this.bobTime = 0;
@@ -921,7 +923,7 @@ function playerRect(player) {
 
 function randomDiveCooldown() {
     const min = CONFIG.DRONE_DIVE_COOLDOWN_MIN;
-    return min + Math.random() * (CONFIG.DRONE_DIVE_COOLDOWN_MAX - min);
+    return min + rand() * (CONFIG.DRONE_DIVE_COOLDOWN_MAX - min);
 }
 
 /**
@@ -947,7 +949,7 @@ export class DroneEnemy {
         this.state = 'hover';
         this.stateTimer = 0;
         this.diveTimer = randomDiveCooldown();
-        this.swayTime = Math.random() * Math.PI * 2; // drones in one wave sway out of step
+        this.swayTime = rand() * Math.PI * 2; // drones in one wave sway out of step
         this.facing = 1;
         this.diveDist = 0;
         this.diveStart = null;
@@ -1207,13 +1209,64 @@ export function applyElite(enemy) {
     enemy.elite = true;
     enemy.hp *= CONFIG.ELITE_HP_MULT;
     enemy.speedMult *= CONFIG.ELITE_SPEED_MULT;
+    return resizeEnemy(enemy, CONFIG.ELITE_SCALE);
+}
 
+/** Scales an enemy's hitbox by `f`, feet kept where they were. */
+export function resizeEnemy(enemy, f) {
     const oldH = enemy.height;
-    enemy.width = Math.round(enemy.width * CONFIG.ELITE_SCALE);
-    enemy.height = Math.round(enemy.height * CONFIG.ELITE_SCALE);
+    enemy.width = Math.round(enemy.width * f);
+    enemy.height = Math.round(enemy.height * f);
     const s = enemy.sprite;
-    s.y -= (enemy.height - oldH) / 2; // keep the feet where they were
+    s.y -= (enemy.height - oldH) / 2;
     s.setSize(enemy.width, enemy.height);
     s.body.setSize(enemy.width, enemy.height, true);
     return enemy;
+}
+
+/**
+ * An Elite's modifier (CONFIG.ELITE_MODIFIERS), on top of applyElite. A shielded
+ * Elite's shieldHp soaks damage first; EMP sets it to 0 (AbilitySystem), and
+ * tickEliteShield refills it after ELITE_SHIELD_REGEN_MS without a hit. An Aegis
+ * already carries a shield, so it turns armored instead.
+ */
+export function applyEliteModifier(enemy, mod) {
+    if (mod === 'shielded' && typeof enemy.shieldHp === 'number') mod = 'armored';
+    enemy.eliteMod = mod;
+    if (mod === 'swift') enemy.speedMult *= 1.3;
+    if (mod === 'armored') {
+        enemy.hp = Math.round(enemy.hp * 1.5);
+        if (typeof enemy.maxHp === 'number') enemy.maxHp = Math.round(enemy.maxHp * 1.5);
+        enemy.speedMult *= 0.8;
+    }
+    if (mod === 'shielded') {
+        enemy.shieldMax = Math.max(1, Math.round(enemy.hp * CONFIG.ELITE_SHIELD_FRAC));
+        enemy.shieldHp = enemy.shieldMax;
+        enemy.shieldIdleMs = 0;
+        const takeHit = enemy.takeHit.bind(enemy);
+        enemy.takeHit = (fromX, dir, damage = 1) => {
+            if (enemy.dead) return null;
+            enemy.shieldIdleMs = 0;
+            const soaked = Math.min(enemy.shieldHp, damage);
+            enemy.shieldHp -= soaked;
+            return takeHit(fromX, dir, damage - soaked);
+        };
+    }
+    return enemy;
+}
+
+/** Refills a shielded Elite's shield once it has gone ELITE_SHIELD_REGEN_MS without a hit. */
+export function tickEliteShield(enemy, deltaMs) {
+    if (!enemy.shieldMax || enemy.shieldHp >= enemy.shieldMax) return;
+    enemy.shieldIdleMs += deltaMs;
+    if (enemy.shieldIdleMs >= CONFIG.ELITE_SHIELD_REGEN_MS) enemy.shieldHp = enemy.shieldMax;
+}
+
+/** Wave scaling (CONFIG.WAVE_SCALING) for a regular enemy, n = waveIndex; returns the damage multiplier. */
+export function scaleForWave(enemy, n) {
+    const W = CONFIG.WAVE_SCALING;
+    enemy.hp = Math.round(enemy.hp * (1 + n * W.hp));
+    if (typeof enemy.maxHp === 'number') enemy.maxHp = Math.round(enemy.maxHp * (1 + n * W.hp));
+    if (typeof enemy.speedMult === 'number') enemy.speedMult *= 1 + n * W.speed;
+    return 1 + n * W.damage;
 }

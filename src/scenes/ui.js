@@ -88,6 +88,7 @@ function formatTime(ms) {
 }
 
 const TOAST_GAP_MS = 1600;
+const END_CARD_KEY_ARM_MS = 250; // Space / Enter / click on the end card wait this long
 const END_CARD_ARM_MS = 500; // touch CONTINUE ignores taps this long after the end card shows
 
 const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V'];
@@ -1668,7 +1669,7 @@ export class UIScene extends Phaser.Scene {
             .setDepth(200);
 
         this.add
-            .text(cx, cy - 110, title, {
+            .text(cx, cy - 214, title, {
                 ...MONO,
                 fontSize: '58px',
                 color: titleColor,
@@ -1678,7 +1679,7 @@ export class UIScene extends Phaser.Scene {
             .setDepth(201);
 
         this.add
-            .text(cx, cy - 58, subtitle, {
+            .text(cx, cy - 166, subtitle, {
                 ...MONO,
                 fontSize: '18px',
                 color: '#aab0bf',
@@ -1690,7 +1691,7 @@ export class UIScene extends Phaser.Scene {
         this.add
             .text(
                 cx,
-                cy - 5,
+                cy - 128,
                 `Time: ${formatTime(stats.time)}   ·   Kills: ${stats.kills}   ·   Combo: x${stats.runMaxCombo}`,
                 { ...MONO, fontSize: '18px', color: '#c8d0de' }
             )
@@ -1701,7 +1702,7 @@ export class UIScene extends Phaser.Scene {
             ? `Best Time: ${formatTime(stats.bestTime)}   ★ NEW BEST!`
             : `Best Time: ${formatTime(stats.bestTime)}`;
         this.add
-            .text(cx, cy + 35, bestTimeLine, {
+            .text(cx, cy - 102, bestTimeLine, {
                 ...MONO,
                 fontSize: '16px',
                 color: stats.isNewBestTime ? '#ffdd66' : '#aab0bf',
@@ -1715,7 +1716,7 @@ export class UIScene extends Phaser.Scene {
             ? `Best Combo: ${bestComboStr}   ★ NEW BEST!`
             : `Best Combo: ${bestComboStr}`;
         this.add
-            .text(cx, cy + 67, bestComboLine, {
+            .text(cx, cy - 80, bestComboLine, {
                 ...MONO,
                 fontSize: '16px',
                 color: stats.isNewMaxCombo ? '#ffdd66' : '#aab0bf',
@@ -1728,7 +1729,7 @@ export class UIScene extends Phaser.Scene {
         const heatLine = heatSummary(stats);
         if (heatLine) {
             this.heatEndText = this.add
-                .text(cx, cy + 130, heatLine, {
+                .text(cx, cy - 30, heatLine, {
                     ...MONO,
                     fontSize: '15px',
                     color: stats.heatUnlocked || stats.rankUp || (stats.characters && stats.characters.length) ? '#ffdd66' : cssColor(CONFIG.HEAT_COLOR),
@@ -1740,12 +1741,24 @@ export class UIScene extends Phaser.Scene {
 
         if (typeof stats.shardsEarned === 'number') {
             this.add
-                .text(cx, cy + 104, `+${stats.shardsEarned} CHRONOS SHARDS   ·   total ${stats.shardsTotal}`, {
+                .text(cx, cy - 54, `+${stats.shardsEarned} CHRONOS SHARDS   ·   total ${stats.shardsTotal}`, {
                     ...MONO,
                     fontSize: '16px',
                     color: '#66e0ff',
                     fontStyle: 'bold',
                 })
+                .setOrigin(0.5)
+                .setDepth(201);
+        }
+
+        // Retention: the run recap (with its CLOSEST CALL) and the NEXT UNLOCK line.
+        this.recapTexts = (stats.recap || []).map((line, i) => this.add
+            .text(cx, cy + 2 + i * 22, line, { ...MONO, fontSize: '15px', color: i === 2 ? '#ff007f' : '#c8d0de' })
+            .setOrigin(0.5)
+            .setDepth(201));
+        if (stats.retentionLine) {
+            this.retentionText = this.add
+                .text(cx, cy + 104, stats.retentionLine, { ...MONO, fontSize: '17px', color: '#ffe600', fontStyle: 'bold' })
                 .setOrigin(0.5)
                 .setDepth(201);
         }
@@ -1756,7 +1769,7 @@ export class UIScene extends Phaser.Scene {
             const a = list.find((x) => x.def.id === id);
             const count = id === 'neonLegend' && !a.unlocked ? `  (${a.progress} / ${a.goal})` : '';
             return this.add
-                .text(cx, cy + 160 + i * 22, `${a.unlocked ? '✓' : '·'} ${a.def.title}  ·  ${a.def.desc}${count}`, {
+                .text(cx, cy + 140 + i * 22, `${a.unlocked ? '✓' : '·'} ${a.def.title}  ·  ${a.def.desc}${count}`, {
                     ...MONO,
                     fontSize: '13px',
                     color: a.unlocked ? cssColor(0x22e0ff) : '#7a8496',
@@ -1777,6 +1790,26 @@ export class UIScene extends Phaser.Scene {
         this.endCardShown = true;
         this.endCardAt = performance.now();
         if (this.touchControls) this.buildContinueButton(cx, cy + 222);
+        else this.bindEndCardRestart();
+    }
+
+    /**
+     * Space, Enter or a click restarts like R. Armed after END_CARD_KEY_ARM_MS so a
+     * press from the fight that just ended can't skip the card unseen.
+     */
+    bindEndCardRestart() {
+        const armedAt = performance.now() + END_CARD_KEY_ARM_MS;
+        const go = (event) => {
+            if (performance.now() < armedAt || !this.gameScene) return;
+            if (event && event.code && event.code !== 'Space' && event.code !== 'Enter') return;
+            this.gameScene.handleRestart(event);
+        };
+        this.input.keyboard.on('keydown', go);
+        this.input.on('pointerdown', go);
+        this.events.once('shutdown', () => {
+            this.input.keyboard.off('keydown', go);
+            this.input.off('pointerdown', go);
+        });
     }
 
     /**

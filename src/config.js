@@ -393,6 +393,24 @@ export const CONFIG = {
     ELITE_XP_MULT: 2,
     ELITE_TINT: 0xffd966,
     ELITE_AURA: 0xb46aff,
+    // Each Elite also rolls one modifier: swift (+30% speed), armored (+50% HP, -20%
+    // speed) or shielded (a 30%-of-HP shield, stripped by EMP, refilled after 5 s unhurt).
+    ELITE_MODIFIERS: ['swift', 'armored', 'shielded'],
+    ELITE_SHIELD_FRAC: 0.3,
+    ELITE_SHIELD_REGEN_MS: 5000,
+
+    // Per-wave scaling of regular enemies (n = waveIndex, so wave 1 is the base; bosses
+    // and Wardens keep their own numbers): HP x (1 + 0.15n) rounded, damage x (1 + 0.10n)
+    // rounded, speed x (1 + 0.02n).
+    WAVE_SCALING: { hp: 0.15, damage: 0.10, speed: 0.02 },
+
+    // Splitter mini-boss (campaign waves 4, 7, 10, ...; biome waves that list it): a
+    // heavy rusher that splits into two clones on death. Clones never split again.
+    SPLITTER: {
+        fromWaveIndex: 3, every: 3, hp: 6, scale: 1.6, tint: 0xff4fa8, shards: 20,
+        clone: { hpFrac: 0.4, scale: 0.75, damageMult: 0.5, immuneMs: 200, shards: 2 },
+    },
+    MINIBOSS_HEAL_BELOW: 0.3, // a mini-boss drops CHEST_HEAL only when its killer is under 30% HP
 
     // Run-only perks (perks.js)
     ARCANE_WAVE_SPEED: 720,

@@ -7,6 +7,12 @@ import { pads, emptyPadState } from './gamepad.js';
 import { AbilitySystem } from './systems/AbilitySystem.js';
 import { COMBO_CHAIN_RESET_MS } from './data/weapons.js';
 
+// Active-ability input, read by abilityHeld(): Q (the original key) or F on a keyboard,
+// Y on a controller, the ABILITY button on touch. Slow-mo (E), slash, dash and jump are unchanged.
+export const BINDINGS = Object.freeze({
+    ability: Object.freeze({ keyboard: Object.freeze(['Q', 'F']), gamepad: 'y', touch: 'ability' }),
+});
+
 export class Player {
     /**
      * slot: 1 or 2 (co-op). useKeyboard: keyboard + mouse drive this player (Player 2
@@ -123,7 +129,7 @@ export class Player {
         this.touchMode = false;
 
         this.keys = scene.input.keyboard.addKeys(
-            'A,D,LEFT,RIGHT,SPACE,W,S,DOWN,SHIFT,E,J,Q'
+            'A,D,LEFT,RIGHT,SPACE,W,S,DOWN,SHIFT,E,J,' + BINDINGS.ability.keyboard.join(',')
         );
 
         // Controller buttons already held when the run starts (the press that started
@@ -151,8 +157,9 @@ export class Player {
 
     /** Ability input this frame: Q, controller Y, or the touch ABILITY button. */
     abilityHeld() {
-        return (this.useKeyboard && this.keys.Q.isDown) || !!this.touch.ability
-            || this.padIndices().some((i) => pads.held(i, 'y'));
+        const b = BINDINGS.ability;
+        return (this.useKeyboard && b.keyboard.some((k) => this.keys[k].isDown)) || !!this.touch[b.touch]
+            || this.padIndices().some((i) => pads.held(i, b.gamepad));
     }
 
     /** Character gravity x biome gravity x slow-mo boost² (velocity scales by boost). */
@@ -311,7 +318,9 @@ export class Player {
         if (combat) {
             if (combat.gate(this, { amount, fromX, source }) !== 'hit') return false;
         } else if (this.isInvincible() || this.hp <= 0) return false;
-        const dealt = amount * this.damageTakenMult;
+        // Wave scaling (GameScene.waveDamageMult) hardens enemy hits; hazards stay as they are.
+        const scaled = source === 'hazard' ? amount : Math.round(amount * (this.scene.waveDamageMult || 1));
+        const dealt = scaled * this.damageTakenMult;
         this.hp = Math.max(0, this.hp - dealt);
         this.invincibleUntil = performance.now() + CONFIG.PLAYER_HIT_INVULN;
         this.justDamaged = true;
@@ -601,11 +610,33 @@ export class Player {
         }
     }
 
+    /**
+     * Assist auto-aim: with strength s > 0, a slash turns toward the nearest enemy
+     * within slash range x (1 + s) when nothing stands within range in front.
+     */
+    applyAutoAim() {
+        const s = this.autoAim || 0;
+        const enemies = this.scene.enemies;
+        if (s <= 0 || !enemies) return;
+        const reach = this.slashRange() * (1 + s);
+        let best = null;
+        let bestD = Infinity;
+        for (const e of enemies) {
+            if (e.dead || !e.sprite || Math.abs(e.sprite.y - this.sprite.y) > CONFIG.PLAYER_HEIGHT * 1.5) continue;
+            const dx = e.sprite.x - this.sprite.x;
+            if (Math.abs(dx) > reach) continue;
+            if (Math.sign(dx) === this.facing && Math.abs(dx) <= this.slashRange()) return; // already facing a target
+            if (Math.abs(dx) < bestD) { bestD = Math.abs(dx); best = dx; }
+        }
+        if (best !== null) this.facing = Math.sign(best) || this.facing;
+    }
+
     startSlash() {
         // Aerial slash (Phase R): wider and harder while airborne; landing afterwards
         // sends out a shockwave (GameScene.onPlayerLanded).
         this.slashAerial = this.isAirborne();
         if (this.slashAerial) this.aerialSlashPending = true;
+        this.applyAutoAim();
         // Combo chain: the next swing if this one follows quickly, else back to the first.
         const chain = this.weapon.comboChain;
         this.chainStep = this.sinceSlashMs <= COMBO_CHAIN_RESET_MS ? (this.chainStep + 1) % chain.length : 0;
@@ -631,7 +662,7 @@ export class Player {
         if (this.slashState === 'windup' && this.slashTimer <= 0) {
             this.slashState = 'active';
             // The blade is live (and can parry) for the swing's parry window.
-            this.slashTimer = this.currentSwing().parryWindowMs;
+            this.slashTimer = Math.max(0, this.currentSwing().parryWindowMs + (this.parryBonusMs || 0));
             // The blade's hitbox is live from this frame: burst at its centre.
             const r = this.getSlashRect();
             this.vfx.slashBurst(r.x + r.w / 2, r.y + r.h / 2, this.facing, r.w, this.slashTint);

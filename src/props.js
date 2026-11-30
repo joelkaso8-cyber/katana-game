@@ -3,6 +3,7 @@
 // and is tested with plain rectangle/distance checks, drawn with shapes only so
 // nothing depends on a texture. Effects (rewards, damage) are the GameScene's:
 // this module calls scene.collectShard / scene.openChest / scene.explodeBarrel.
+import { rand } from './systems/Rng.js';
 import { CONFIG } from './config.js';
 
 const CHEST_W = 34;
@@ -10,7 +11,7 @@ const CHEST_H = 26;
 const BARREL_W = 24;
 const BARREL_H = 34;
 
-const randInt = (min, max) => min + Math.floor(Math.random() * (max - min + 1));
+const randInt = (min, max) => min + Math.floor(rand() * (max - min + 1));
 
 function rectsOverlap(a, b) {
     return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
@@ -46,7 +47,7 @@ export class Props {
         const barrels = randInt(CONFIG.BARRELS_MIN, CONFIG.BARRELS_MAX);
         for (let i = 0; i < barrels; i++) this.addBarrel(arena.randomSurfacePoint({ ...near, spacing: 120 }));
 
-        const chestRoll = isBossWave || Math.random() < CONFIG.CHEST_CHANCE;
+        const chestRoll = isBossWave || rand() < CONFIG.CHEST_CHANCE;
         const chests = chestRoll ? randInt(1, 2) : 0;
         for (let i = 0; i < chests; i++) this.addChest(arena.randomSurfacePoint({ ...near, spacing: 90 }));
 
@@ -76,8 +77,8 @@ export class Props {
             yoyo: true,
             repeat: -1,
             ease: 'Sine.easeInOut',
-            duration: 700 + Math.random() * 300,
-            delay: Math.random() * 400,
+            duration: 700 + rand() * 300,
+            delay: rand() * 400,
         });
         this.shards.push(shard);
     }

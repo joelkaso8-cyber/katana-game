@@ -4,6 +4,7 @@
 //   CHRONOS CORE / CONTROL ROOM  plasma vents: 1.2 s glow, then 0.8 s of plasma
 // Boss waves and waves 1-10 have none. Ground hazards go through
 // GameScene.hitWithGroundHazard, so airborne heroes are never hit by them.
+import { rand } from './systems/Rng.js';
 import { CONFIG } from './config.js';
 import { audio } from './audio.js';
 
@@ -44,7 +45,7 @@ export class Hazards {
             for (let i = 0; i < CONFIG.VENT_COUNT; i++) {
                 let x = 0;
                 for (let t = 0; t < 40; t++) {
-                    x = 200 + Math.random() * (CONFIG.WORLD_WIDTH - 400);
+                    x = 200 + rand() * (CONFIG.WORLD_WIDTH - 400);
                     if (Math.abs(x - avoidX) < CONFIG.VENT_SAFE_RADIUS) continue;
                     if (taken.some((o) => Math.abs(o - x) < 250)) continue;
                     break;

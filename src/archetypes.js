@@ -9,6 +9,7 @@
 // They share the enemy interface the GameScene uses: sprite, width, height, hp,
 // type, state, dead, hovers, speedMult, update(time, delta, player), takeHit(),
 // cleanup(), plus guard() for shields and ground-slash immunity.
+import { rand } from './systems/Rng.js';
 import Phaser from 'phaser';
 import { CONFIG } from './config.js';
 import { Bullet } from './bullet.js';
@@ -423,14 +424,14 @@ export class SwarmDrone extends Archetype {
         this.hovers = true;
         this.sprite.body.setAllowGravity(false);
         this.sprite.body.setDragX(0);
-        this.angle = Math.random() * Math.PI * 2;
+        this.angle = rand() * Math.PI * 2;
         this.stateTimer = this.nextDive();
         this.struck = false;
     }
 
     nextDive() {
         const d = this.def;
-        return d.diveEveryMinMs + Math.random() * (d.diveEveryMaxMs - d.diveEveryMinMs);
+        return d.diveEveryMinMs + rand() * (d.diveEveryMaxMs - d.diveEveryMinMs);
     }
 
     update(_time, delta, player) {
