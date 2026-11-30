@@ -107,6 +107,8 @@ export class SovereignHudScene extends Phaser.Scene {
             'input:confirm': () => this.pick(this.overlay && this.overlay.cards.length === 1 ? 0 : -1),
             'input:reroll': () => this.overlay && this.overlay.onReroll && this.overlay.onReroll(),
             'state:change': (next) => this.onState(next),
+            // Red the instant a cast is denied, not on the next HUD frame (drawAbility keeps it 200 ms).
+            'ability:denied': () => this.abilIcon.setVisible(true).setTint(0xff2244).setAlpha(1),
         };
         for (const [k, fn] of Object.entries(this.handlers)) ev.on(k, fn);
         game.events.once('shutdown', () => this.unbind());
