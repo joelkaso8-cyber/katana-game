@@ -199,9 +199,9 @@ test('Loadout screen: a locked pick blocks DEPLOY with a message; randomize, ESC
 
     // Pick EMP + Sky Temple, ESC back to the menu: the picks are saved.
     await page.keyboard.press('3');
-    for (let i = 0; i < 4 && (await loadoutState(page)).selection.ability !== 'EMP_SHOCKWAVE'; i++) await page.keyboard.press('ArrowRight');
+    for (let i = 0; i < 8 && (await loadoutState(page)).selection.ability !== 'EMP_SHOCKWAVE'; i++) await page.keyboard.press('ArrowRight');
     await page.keyboard.press('4');
-    for (let i = 0; i < 6 && (await loadoutState(page)).selection.biome !== 'SKY_TEMPLE'; i++) await page.keyboard.press('ArrowRight');
+    for (let i = 0; i < 10 && (await loadoutState(page)).selection.biome !== 'SKY_TEMPLE'; i++) await page.keyboard.press('ArrowRight');
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => window.__NEON.scene.isActive('MenuScene'));
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('neon_katana_save_v2')));

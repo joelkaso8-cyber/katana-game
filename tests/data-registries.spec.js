@@ -33,13 +33,15 @@ test.describe('src/data registries', () => {
         walk(all, 'data', (v, path) => expect(typeof v, path).not.toBe('function'));
     });
 
-    test('four entries each, order lists match, ids are their keys', () => {
+    test('registry sizes (4 weapons; 8 characters, abilities and maps), order lists match, ids are their keys', () => {
+        // Characters, abilities and maps grew from 4 to 8 (Phantom, Volt, Raze, Wraith;
+        // their signature abilities; Skyrail, Reactor Core, Data Spire, Junkyard).
         const sets = [
-            [CHARACTERS, CHARACTER_ORDER], [WEAPONS, WEAPON_ORDER],
-            [ABILITIES, ABILITY_ORDER], [MAPS, MAP_ORDER],
+            [CHARACTERS, CHARACTER_ORDER, 8], [WEAPONS, WEAPON_ORDER, 4],
+            [ABILITIES, ABILITY_ORDER, 8], [MAPS, MAP_ORDER, 8],
         ];
-        for (const [reg, order] of sets) {
-            expect(order).toHaveLength(4);
+        for (const [reg, order, size] of sets) {
+            expect(order).toHaveLength(size);
             expect(Object.keys(reg).sort()).toEqual([...order].sort());
             for (const [key, entry] of Object.entries(reg)) expect(entry.id).toBe(key);
         }
@@ -114,7 +116,7 @@ test.describe('src/data registries', () => {
     });
 
     test('abilities match the spec shape', () => {
-        const cds = { SHADOW_DECOY: 8, EMP_SHOCKWAVE: 10, PHASE_BLINK: 7, GRAVITY_WELL: 12 };
+        const cds = { SHADOW_DECOY: 8, EMP_SHOCKWAVE: 10, PHASE_BLINK: 7, GRAVITY_WELL: 12, VOID_STEP: 6, THUNDER_STRIKE: 10, CLUSTER_CHARGE: 9, PHASE_SHOT: 7 };
         for (const a of Object.values(ABILITIES)) {
             expect(a.cooldownSec).toBe(cds[a.id]);
             expect(EFFECT_TYPES).toContain(a.effectType);
@@ -123,7 +125,7 @@ test.describe('src/data registries', () => {
             expect(a.hudCooldownRing).toBe(true);
             expect(Object.keys(a.params).length).toBeGreaterThan(0);
         }
-        expect(new Set(Object.values(ABILITIES).map((a) => a.effectType)).size).toBe(4);
+        expect(new Set(Object.values(ABILITIES).map((a) => a.effectType)).size).toBe(8);
     });
 
     test('maps: shape, bounds, reachable ledges, safe spawn', () => {

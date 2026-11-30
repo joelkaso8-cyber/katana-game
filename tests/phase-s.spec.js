@@ -63,7 +63,7 @@ const heroStats = (page) => page.evaluate(() => {
     };
 });
 
-test('the four characters follow the registry table; a fresh save runs Kairo (KAZE)', async ({ page }) => {
+test('the eight characters follow the registry table; a fresh save runs Kairo (KAZE)', async ({ page }) => {
     const errors = trackErrors(page);
     await page.addInitScript((key) => localStorage.setItem(key, '1'), INTRO_SEEN);
     await startRun(page);
@@ -81,13 +81,17 @@ test('the four characters follow the registry table; a fresh save runs Kairo (KA
             floor: c.characterMaxHp(1, 'VEX'),
         };
     });
-    expect(data.order).toEqual(['KAZE', 'VEX', 'TITAN_X', 'NYX']);
-    expect(data.names).toEqual(['KAIRO', 'VEX', 'TITAN-09', 'NYX']);
+    expect(data.order).toEqual(['KAZE', 'VEX', 'TITAN_X', 'NYX', 'PHANTOM', 'VOLT', 'RAZE', 'WRAITH']);
+    expect(data.names).toEqual(['KAIRO', 'VEX', 'TITAN-09', 'NYX', 'PHANTOM', 'VOLT', 'RAZE', 'WRAITH']);
     expect(data.table).toEqual([
         ['KAZE', 1, 1, 1, 0, 1, 'FLOW_STATE'],
         ['VEX', 1.25, 0.8, 1, 0.4, 2, 'AFTERIMAGE'],
         ['TITAN_X', 0.88, 1.45, 1.3, -0.1, 1, 'KINETIC_ARMOR'],
         ['NYX', 1, 1, 1, 0.25, 1, 'OVERCLOCK'],
+        ['PHANTOM', 1.15, 0.85, 0.9, 0.3, 2, 'NIGHTFALL'],
+        ['VOLT', 0.92, 1.25, 1.25, -0.05, 1, 'STATIC_CHARGE'],
+        ['RAZE', 0.95, 1.3, 1.1, 0, 1, 'BLAST_STEP'],
+        ['WRAITH', 1.05, 0.9, 1, 0.15, 1, 'SPECTRAL_ECHO'],
     ]);
     expect(data.kaze).toEqual({
         id: 'KAZE', speed: 1, maxHp: 1, reach: 1, cdr: 0, airDashes: 1,
@@ -325,7 +329,7 @@ test('the selection round-trips through the save; a save without the fields runs
     expect(await page.evaluate(() => window.__NEON.scene.getScene('Game').character.id)).toBe('VEX');
 });
 
-test('Characters panel: K opens it, 1-4 pick, ESC closes with the 150 ms lock (controller A included); K in a run does nothing', async ({ page }) => {
+test('Characters panel: K opens it, 1-8 pick, ESC closes with the 150 ms lock (controller A included); K in a run does nothing', async ({ page }) => {
     const errors = trackErrors(page);
     await page.addInitScript(() => {
         Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false, configurable: true });
@@ -348,7 +352,7 @@ test('Characters panel: K opens it, 1-4 pick, ESC closes with the 150 ms lock (c
     await page.keyboard.press('k');
     let s = await menu();
     expect(s.modal).toBe('characters');
-    expect(s.states).toEqual(['SELECTED', 'SELECT', 'BUY  ◆ 500', 'BUY  ◆ 800']);
+    expect(s.states).toEqual(['SELECTED', 'SELECT', 'BUY  ◆ 500', 'BUY  ◆ 800', 'BUY  ◆ 600', 'BUY  ◆ 700', 'BUY  ◆ 900', 'BUY  ◆ 1000']);
     await page.keyboard.press('2');
     s = await menu();
     expect(s.label).toBe('HERO · VEX');
