@@ -383,7 +383,7 @@ export class GameScene extends Phaser.Scene {
             this.input.keyboard.off('keydown-M', this.toggleMute, this);
             this.input.keyboard.off('keydown-ESC', this.onPauseKey, this);
             this.pauseMenuActive = false;
-            audio.stopMusic();
+            audio.stopMusic(false); // the next run's create() asks for it again
             this.bounty = null;
             this.events.off('skill-chosen', this.chooseSkill, this);
             this.events.off('perk-chosen', this.choosePerk, this);
@@ -1837,11 +1837,13 @@ export class GameScene extends Phaser.Scene {
 
     applyPerk(id) {
         if (!(id in this.perks)) return;
+        const already = this.perks[id];
         this.perks[id] = true;
-        if (id === 'overclockedServos') {
+        if (id === 'overclockedServos' && !already) {
             for (const pl of this.players) {
                 pl.moveSpeedMult = CONFIG.SERVOS_SPEED_MULT;
-                pl.dashCooldownMult = CONFIG.SERVOS_DASH_COOLDOWN_MULT;
+                // Multiplies: shard shop QUICKSTEP bought earlier in the run stays.
+                pl.dashCooldownMult *= CONFIG.SERVOS_DASH_COOLDOWN_MULT;
             }
         }
         this.events.emit('perk-applied', id);

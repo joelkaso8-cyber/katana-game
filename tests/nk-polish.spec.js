@@ -390,3 +390,226 @@ test('shard shop: skipped under automation; forced open it sells run-only upgrad
         .toEqual({ active: false, world: false, panel: false });
     expect(problems).toEqual([]);
 });
+
+// ---------------------------------------------------------------- pre-merge lifecycle checks
+
+const settingsAll = (page) => page.evaluate(async () => (await import('/src/settings.js')).settings.all());
+
+async function openForcedShop(page, shards) {
+    await page.evaluate((n) => {
+        window.__NK_FORCE_MODAL__ = true;
+        const g = window.__NEON.scene.getScene('Game');
+        g.runShards = n;
+        g.offerShop();
+    }, shards);
+    await page.waitForFunction(() => !!window.__NEON.scene.getScene('UI').shopPanel);
+}
+
+async function pauseAndPick(page, key) {
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => window.__NEON.scene.getScene('Game').pauseMenuActive);
+    await page.keyboard.press(key);
+}
+
+const freshRun = (page, id) => page.waitForFunction((prev) => {
+    const g = window.__NEON.scene.getScene('Game');
+    return g && g.player && g.runId > prev && g.waveState === 'active' && g.runTime > 100
+        && !g.pauseMenuActive && !g.physics.world.isPaused && window.__NEON.scene.isActive('UI');
+}, id, { timeout: 15_000 });
+
+const shopState = (page) => G(page, (g) => ({
+    bought: g.shopBought, dmgMult: g.shopDamageMult, dashMult: g.player.dashCooldownMult,
+    recharge: g.timeController.rechargeMult, maxHp: g.player.maxHp, runShards: g.runShards,
+    prices: ['vitality', 'quickstep', 'edge', 'focus'].map((id) => g.shopPrice(id)), shopActive: g.shopActive,
+}));
+
+test('shard shop: purchases and rising prices reset on RESTART RUN and MAIN MENU, are never saved; ESC that closes the shop does not pause', async ({ page }) => {
+    test.setTimeout(60_000);
+    const problems = watch(page);
+    await seed(page);
+    await startBiome(page);
+    const base = await shopState(page);
+    expect(base).toMatchObject({ bought: {}, dmgMult: 1, dashMult: 1, recharge: 1, prices: [25, 20, 30, 20], shopActive: false });
+    const dump = () => page.evaluate(() => JSON.stringify(Object.keys(localStorage).sort().map((k) => [k, localStorage.getItem(k)])));
+
+    // Buy every upgrade, VITALITY twice: 25 + 38 + 20 + 30 + 20 = 133.
+    await openForcedShop(page, 200);
+    const stored = await dump();
+    for (const k of ['1', '1', '2', '3', '4']) await page.keyboard.press(k);
+    const bought = await shopState(page);
+    expect(bought.bought).toEqual({ vitality: 2, quickstep: 1, edge: 1, focus: 1 });
+    expect(bought.prices).toEqual([56, 30, 45, 30]);
+    expect(bought.maxHp).toBe(base.maxHp + 20);
+    expect(await dump()).toBe(stored);                                    // buying writes nothing
+    expect(stored).not.toMatch(/shop|vitality|quickstep/i);
+
+    // ESC leaves the shop; that same press must not open the pause menu.
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !window.__NEON.scene.getScene('Game').shopActive);
+    await page.waitForTimeout(150);
+    expect(await G(page, (g) => ({ paused: g.pauseMenuActive, world: g.physics.world.isPaused }))).toEqual({ paused: false, world: false });
+
+    // RESTART RUN from the pause menu: everything back to base.
+    let id = await G(page, (g) => g.runId);
+    await pauseAndPick(page, '2');
+    await freshRun(page, id);
+    expect(await shopState(page)).toEqual({ ...base, runShards: 0 });
+
+    // Buy again, then MAIN MENU: the next run (Playwright auto-starts one) is clean too.
+    await openForcedShop(page, 100);
+    await page.keyboard.press('3');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => !window.__NEON.scene.getScene('Game').shopActive);
+    expect((await shopState(page)).dmgMult).toBeCloseTo(1.15, 6);
+    await page.evaluate(() => { window.__NK_FORCE_MODAL__ = false; });
+    id = await G(page, (g) => g.runId);
+    await pauseAndPick(page, '3');
+    await freshRun(page, id);
+    const next = await shopState(page);
+    expect(next).toMatchObject({ bought: {}, dmgMult: 1, dashMult: 1, recharge: 1, prices: [25, 20, 30, 20], runShards: 0, shopActive: false });
+    expect(await dump()).not.toMatch(/shop|vitality|quickstep/i);
+    expect(problems).toEqual([]);
+});
+
+test('shard shop QUICKSTEP stacks with the Overclocked Servos perk instead of being overwritten', async ({ page }) => {
+    const problems = watch(page);
+    await seed(page);
+    await startBiome(page);
+    await openForcedShop(page, 100);
+    await page.keyboard.press('2');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => !window.__NEON.scene.getScene('Game').shopActive);
+    const r = await G(page, (g) => {
+        g.applyPerk('overclockedServos');
+        const once = g.player.dashCooldownMult;
+        g.applyPerk('overclockedServos');                       // a repeat never compounds
+        return { once, twice: g.player.dashCooldownMult };
+    });
+    expect(r.once).toBeCloseTo(0.9 * 0.75, 6);
+    expect(r.twice).toBeCloseTo(0.9 * 0.75, 6);
+    expect(problems).toEqual([]);
+});
+
+test('settings and the H footer toggle survive pause / resume, RESTART RUN, MAIN MENU and a reload', async ({ page }) => {
+    test.setTimeout(60_000);
+    const problems = watch(page);
+    await seed(page);
+    await startBiome(page);
+    const footer = () => G(page, (g, u) => u.controlsHint.map((o) => o.visible));
+    await page.keyboard.press('h');
+    expect(await footer()).toEqual([false, false]);
+    await pauseAndPick(page, '4');                               // MUSIC off
+    await page.keyboard.press('6');                              // SCREEN SHAKE off
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !window.__NEON.scene.getScene('Game').pauseMenuActive);
+    const want = { music: false, sfx: true, shake: false, controlsFooter: false };
+    expect(await settingsAll(page)).toEqual(want);
+    expect(await footer()).toEqual([false, false]);
+
+    let id = await G(page, (g) => g.runId);
+    await pauseAndPick(page, '2');
+    await freshRun(page, id);
+    expect(await settingsAll(page)).toEqual(want);
+    expect(await footer()).toEqual([false, false]);
+
+    id = await G(page, (g) => g.runId);
+    await pauseAndPick(page, '3');
+    await freshRun(page, id);
+    expect(await settingsAll(page)).toEqual(want);
+    expect(await footer()).toEqual([false, false]);
+
+    await page.reload();
+    // The auto-started run after a reload opens on its story dialogue: the HUD is enough.
+    await page.waitForFunction(() => {
+        const g = window.__NEON?.scene?.getScene('Game');
+        const u = window.__NEON?.scene?.getScene('UI');
+        return g && g.player && window.__NEON.scene.isActive('UI') && u && u.controlsHint;
+    }, null, { timeout: 15_000 });
+    expect(await settingsAll(page)).toEqual(want);
+    expect(JSON.parse(await page.evaluate(() => localStorage.getItem('neon_katana_settings'))))   // only changed keys are written
+        .toEqual({ music: false, shake: false, controlsFooter: false });
+    expect(await footer()).toEqual([false, false]);
+    const shook = await page.evaluate(() => {
+        const cam = window.__NEON.scene.getScene('Game').cameras.main;
+        cam.shakeEffect.reset();
+        cam.shake(200, 0.01);
+        return cam.shakeEffect.isRunning;
+    });
+    expect(shook).toBe(false);
+    await page.keyboard.press('h');                              // and back on, saved again
+    expect(await footer()).toEqual([true, true]);
+    expect((await settingsAll(page)).controlsFooter).toBe(true);
+    expect(problems).toEqual([]);
+});
+
+test('pause traps gameplay input: slash / dash / jump pressed while paused never fire after resume', async ({ page }) => {
+    const problems = watch(page);
+    await seed(page);
+    await startBiome(page);
+    await G(page, (g) => {
+        window.__acts = { slash: 0, dash: 0 };
+        const p = g.player;
+        const s = p.startSlash.bind(p);
+        const d = p.startDash.bind(p);
+        p.startSlash = (...a) => { window.__acts.slash++; return s(...a); };
+        p.startDash = (...a) => { window.__acts.dash++; return d(...a); };
+    });
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => window.__NEON.scene.getScene('Game').pauseMenuActive);
+    const y0 = await G(page, (g) => g.player.sprite.y);
+    // (Space / Enter pick the focused menu row, so jump is tested on W.)
+    for (const k of ['j', 'Shift', 'w']) await tap(page, k);
+    await page.waitForTimeout(150);
+    expect(await G(page, (g) => g.player.sprite.y)).toBe(y0);
+    expect(await page.evaluate(() => window.__acts)).toEqual({ slash: 0, dash: 0 });
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !window.__NEON.scene.getScene('Game').pauseMenuActive);
+    await page.waitForTimeout(250);
+    expect(await page.evaluate(() => window.__acts)).toEqual({ slash: 0, dash: 0 });
+    expect(await G(page, (g) => g.player.slashState)).toBe('idle');
+    expect(problems).toEqual([]);
+});
+
+test('music: one loop only across RESTART RUN; MAIN MENU stops it and drops the request', async ({ page }) => {
+    test.setTimeout(60_000);
+    const problems = watch(page);
+    await seed(page);
+    await startBiome(page);
+    await page.keyboard.press('ArrowLeft');                      // a gesture: unlocks Web Audio
+    await page.waitForFunction(async () => (await import('/src/audio.js')).audio.musicPlaying, null, { timeout: 5000 });
+    await page.evaluate(async () => {
+        const { audio } = await import('/src/audio.js');
+        window.__ticks = 0;
+        const orig = audio.scheduleMusic.bind(audio);
+        audio.scheduleMusic = (...a) => { window.__ticks++; return orig(...a); };
+    });
+    const rate = async () => {
+        await page.evaluate(() => { window.__ticks = 0; });
+        await page.waitForTimeout(1000);
+        return page.evaluate(() => window.__ticks);
+    };
+    const one = await rate();
+    expect(one).toBeGreaterThan(5);
+    for (let i = 0; i < 2; i++) {
+        const id = await G(page, (g) => g.runId);
+        await pauseAndPick(page, '2');
+        await freshRun(page, id);
+    }
+    expect(await page.evaluate(async () => (await import('/src/audio.js')).audio.musicPlaying)).toBe(true);
+    expect(await rate()).toBeLessThan(one * 1.5 + 2);            // a stacked loop would double it
+    // MAIN MENU: the old run's shutdown stops the loop and clears the request; the
+    // auto-started next run asks again, so it plays once more as a single loop.
+    await page.evaluate(async () => {
+        const { audio } = await import('/src/audio.js');
+        window.__menuMusic = null;
+        window.__NEON.scene.getScene('MenuScene').events.once('create', () => {
+            window.__menuMusic = { playing: audio.musicPlaying, wanted: audio.musicWanted };
+        });
+    });
+    const id = await G(page, (g) => g.runId);
+    await pauseAndPick(page, '3');
+    await freshRun(page, id);
+    expect(await page.evaluate(() => window.__menuMusic)).toEqual({ playing: false, wanted: false });
+    expect(await rate()).toBeLessThan(one * 1.5 + 2);
+    expect(problems).toEqual([]);
+});
