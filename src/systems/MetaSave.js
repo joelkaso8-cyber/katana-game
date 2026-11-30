@@ -206,6 +206,9 @@ export class MetaSave {
     /** Highest wave cleared on a map (0 when none). */
     mapBest(mapId) { return (this.data.mapBest && this.data.mapBest[mapId]) || 0; }
 
+    /** A map is cleared once its wave 5 boss falls (mapBest >= SOV.BOSS_EVERY). */
+    isMapCleared(mapId) { return this.mapBest(mapId) >= SOV.BOSS_EVERY; }
+
     /** Records a cleared wave on a map (the menu's clear status); never lowers the best. */
     recordMapWave(mapId, wave) {
         if (!SOV_MAPS[mapId] || !(wave > this.mapBest(mapId))) return;

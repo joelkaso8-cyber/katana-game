@@ -355,3 +355,77 @@ test('Crimson Samurai: a parried Iaijutsu Draw staggers it; Triple Phantom Cut e
     await forceAttack(page, 'crimson_domain', 2);
     await page.waitForFunction(() => window.__sov.snapshot().map.hazards.filter((h) => h.temp).length === 12, null, { timeout: 3000 });
 });
+
+// ----- Full runs: waves 1-5 on every map, then the map is cleared -----
+
+/**
+ * Drives a real 'run' through waves 1-5: the WaveDirector spawns, picks the mini-bosses and ends
+ * waves as in play; this only speeds up the kills (godMode player, every enemy killed each poll,
+ * the kill count nudged to the mini-boss mark / quota), takes the boss through both phases and
+ * picks the first card of any perk draft. Returns what the run fielded and recorded.
+ */
+async function runToWave5Clear(page, mapId) {
+    await start(page, mapId, 'run', { seed: 4242 });
+    const clean = [];
+    const deadline = Date.now() + 150_000;
+    while (Date.now() < deadline) {
+        const st = await page.evaluate(() => {
+            const g = window.__sov.game();
+            if (!g) return { gone: true };
+            g.player.godMode = true;
+            const w = g.waves;
+            if (g.state === 'PERK_DRAFT') g.events.emit('input:pick1');
+            if (w.phase === 'fight' && !w.isBossWave) {
+                const m = w.mini;
+                if (m && !m.spawned) w.killed = Math.max(w.killed, Math.ceil(w.quota * m.at));
+                for (const e of [...g.enemies.list]) if (e.alive && !e.isBoss) g.combat.kill(e, 'test');
+                if (!m || m.spawned) w.killed = Math.max(w.killed, w.quota);
+            } else if (w.isBossWave && g.state === 'PLAY') {
+                const bd = g.bosses;
+                const b = bd.boss;
+                for (const e of [...g.enemies.list]) if (e.alive && !e.isBoss) g.combat.kill(e, 'test');
+                if (b && b.alive && !bd.transitioning) { b.shield = 0; g.combat.damageEnemy(b, b.hp + 1, 'test'); }
+            }
+            const s = window.__sov.snapshot();
+            return { wave: s.wave.wave, phase: s.wave.phase, last: s.wave.lastTransition, cleared: s.mapCleared, boss: s.boss, log: s.wave.log };
+        });
+        if (st.last && !clean.some((c) => c.wave === st.last.wave)) clean.push({ wave: st.last.wave, clean: st.last.clean });
+        if (st.cleared) return { ...st, clean };
+        await page.waitForTimeout(120);
+    }
+    throw new Error(`${mapId}: no wave 5 clear in time`);
+}
+
+for (const id of SOV_MAP_ORDER) {
+    test(`full run on ${id}: waves 1-5 spawn the wave 3 named mini-boss and the wave 5 boss; the clear is saved and shown`, async ({ page }) => {
+        test.setTimeout(180_000);
+        const m = SOV_MAPS[id];
+        const r = await runToWave5Clear(page, id);
+        expect(r.log).toEqual(expect.arrayContaining([
+            { wave: 3, miniBoss: m.namedMiniBoss },
+            { wave: 4, miniBoss: m.miniBosses[0] },
+            { wave: 5, boss: BOSS_OF[id] },
+        ]));
+        expect(r.log.filter((x) => x.boss)).toEqual([{ wave: 5, boss: BOSS_OF[id] }]);
+        expect(r.clean.map((c) => c.wave)).toEqual([1, 2, 3, 4, 5]);
+        expect(r.clean.every((c) => c.clean)).toBe(true); // every transition left nothing behind
+        expect(r.boss).toMatchObject({ id: BOSS_OF[id], done: true, phase: 2 });
+        // Saved: the map's best wave is 5 and it reads as cleared; the menu says so.
+        const saved = await page.evaluate((k) => JSON.parse(localStorage.getItem(k)).mapBest, 'neon_sovereign_v1_meta');
+        expect(saved[id]).toBeGreaterThanOrEqual(5);
+        await page.evaluate((mid) => {
+            for (const s of window.__NEON.scene.getScenes(true)) window.__NEON.scene.stop(s.scene.key);
+            window.__NEON.registry.get('sovMeta').selectMap(mid);
+            window.__NEON.scene.start('SovMenu');
+        }, id);
+        await page.waitForFunction(() => window.__NEON.scene.isActive('SovMenu'));
+        const preview = await page.evaluate(() => window.__NEON.scene.getScene('SovMenu').mapSlot.preview.text);
+        expect(preview).toContain('BEST  wave 5');
+        expect(preview).toMatch(/·\s+CLEARED/);
+        expect(preview).not.toContain('NOT CLEARED');
+        // The other maps stay uncleared.
+        for (const other of SOV_MAP_ORDER.filter((x) => x !== id)) {
+            expect(await page.evaluate((o) => window.__NEON.registry.get('sovMeta').isMapCleared(o), other)).toBe(false);
+        }
+    });
+}

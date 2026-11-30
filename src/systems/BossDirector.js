@@ -560,7 +560,7 @@ export class BossDirector {
         const now = this.scene.simNow;
         return {
             id: this.bossId, alive: !!(b && b.alive), done: this.done, name: b ? b.bossName : null,
-            phase: b ? this.bossPhase : null, transitioning: this.transitioning, hp: b ? b.hp : 0, maxHp: b ? b.maxHp : 0,
+            phase: this.bossPhase ?? null, transitioning: this.transitioning, // the last phase reached stays readable after the kill hp: b ? b.hp : 0, maxHp: b ? b.maxHp : 0,
             attack: this.attack ? this.attack.name : null, state: this.phase, stunned: !!b && now < this.stunUntil,
             telegraphed: [...this.telegraphed], log: this.telegraphLog.slice(-12), slowZones: this.slowZones.length,
         };

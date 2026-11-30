@@ -1,5 +1,30 @@
 # Changelog
 
+## 2026-11-30 — Neon Sovereign Part 2: hazards, waves 1-5, mini-bosses, two-phase bosses, map clears
+
+- **Hazard timings:** each map hazard runs idle, then telegraph (drawn and heard, no damage), then active, then cooldown.
+  - Steam Vents: 1.1 / 1.4 / 5.5 s; 15 damage that ignores half the player's armor, plus knockback.
+  - Lantern Flares: 1.3 / 1.0 / 6.5 s; 25 damage, then burn for 5 per second over 2 s.
+  - Root Eruptions: 1.2 / 1.8 / 6.0 s; 10 damage and a 40% slow for 2 s.
+- **Hazards and enemies:** non-boss enemies take half damage plus a shove and a stagger. This can be switched off per map (`map.enemyHazards`); bosses take none.
+- **Boss hazard sync:** bosses re-sync the map's hazards, and they also spawn one-shot hazards.
+- **Map bosses:** Obsidian Courtyard's boss is now Volt Behemoth and Shrine Ruins' is Crimson Samurai, as briefed.
+- **Waves 1-5 per map:**
+  1. Onboarding.
+  2. Flankers that spawn from behind landmarks.
+  3. A named mini-boss mid-wave, with escorts.
+  4. Elite synergy: Shielded Elite units plus ranged pressure.
+  5. The map's boss.
+- **Named mini-bosses:** Overclocked Enforcer (dash slashes that leave electric trails, also to vents), Lantern Warden (channels a lantern flare, can be interrupted), Rootbound Tengu (dives that spawn root eruptions). Each drops a recovery pickup worth 30% HP and half the slow-mo meter.
+- **Two-phase bosses:** damage stops at 50% HP, then a 1.2 s invulnerable roar with a shockwave starts phase 2.
+  - Chrono Enforcer: Chrono Blink with a 2-hit slash, a Temporal Bubble that slows projectiles, Echo Clones, and vent bursts.
+  - Volt Behemoth: Seismic Slam, an Arc Conduit that snaps when a landmark breaks line of sight, a Magnetized Charge that stuns it 1.5 s on a landmark, and lantern waves.
+  - Crimson Samurai: Iaijutsu Draw (dodge or parry; a parry staggers it), a parriable Petal Volley, Triple Phantom Cut with a recovery window, and a Crimson Domain root ring.
+- **Map clears:** clearing wave 5 records the map as cleared (`isMapCleared`), and the MAP picker shows it. No new save field.
+- **Debug hook:** `__sov.snapshot()` adds player hazard statuses, wave state with a per-wave mini-boss and boss log, the boss fight state, pickups and `mapCleared`. `__bosstest` now kills through both phases.
+- **Fix:** the ability icon turns red the moment a cast is denied, which removes a flaky HUD test.
+- Tests: 296 -> 311 (`tests/waves-bosses.spec.js`).
+
 ## 2026-11-30 — Neon Sovereign Part 1: characters and maps, branch `sov-part1-chars-maps`
 
 - **Characters:** each hero now has a kit (`HERO_KITS` in `src/data/sovereignHeroes.js`, merged by `getCharacter`): role, dash cooldown, armor, starting weapon, signature ability, passive, palette and silhouette traits. Every pair of heroes differs by at least 15% in at least 3 of HP, speed, dash cooldown, dash charges and armor. NYX gains +1 dash charge.

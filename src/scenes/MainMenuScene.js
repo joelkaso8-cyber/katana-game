@@ -120,13 +120,15 @@ export class MainMenuScene extends Phaser.Scene {
     /** Menu preview of a map: theme, hazards, the wave 5 boss, mini-bosses and this save's clear status. */
     mapPreviewText(id) {
         const m = SOV_MAPS[id];
-        const best = this.registry.get('sovMeta')?.data?.mapBest?.[id] || 0;
+        const meta = this.registry.get('sovMeta');
+        const best = meta ? meta.mapBest(id) : 0;
+        const cleared = meta ? meta.isMapCleared(id) : false;
         const boss = SOV.BOSS_NAMES[SOV_BOSS_IDS.indexOf(m.mapBoss)];
         return [
             m.theme,
             `HAZARD  ${m.hazardRules.map((h) => h.label).join(', ')} (telegraphed)`,
             `WAVE ${SOV.BOSS_EVERY} BOSS  ${boss.toUpperCase()}  ·  MINI  ${m.miniBosses.map((b) => b.toUpperCase()).join(' / ')}`,
-            `BEST  ${best ? `wave ${best}` : 'no waves yet'}  ·  ${best >= SOV.BOSS_EVERY ? 'CLEARED' : 'NOT CLEARED'}`,
+            `BEST  ${best ? `wave ${best}` : 'no waves yet'}  ·  ${cleared ? 'CLEARED' : 'NOT CLEARED'}`,
         ].join('\n');
     }
 
