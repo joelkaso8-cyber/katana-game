@@ -212,13 +212,13 @@ export class BiomeHazards {
                 it.g.setAlpha(phase === 'live' ? 0.85 : phase === 'warn' ? (Math.floor(this.time / 80) % 2 ? 0.35 : 0.1) : 0);
                 if (phase !== 'live') continue;
                 const r = { x: it.x - h.width / 2, y: 0, w: h.width, h: CONFIG.WORLD_HEIGHT };
-                for (const pl of heroes) if (overlaps(r, heroRect(pl))) pl.takeDamage(h.damage, it.x, 'hazard');
+                for (const pl of heroes) if (overlaps(r, heroRect(pl))) pl.takeDamage(h.damage, it.x, 'hazard', 'Laser Grid');
             } else if (it.kind === 'plasma') {
                 for (const pl of heroes) {
                     if (pl.sprite.x < it.x0 || pl.sprite.x > it.x1) continue;
                     const due = it.nextTick.get(pl) ?? 0;
                     if (this.time < due) continue;
-                    if (this.scene.hitWithGroundHazard(pl, h.damage, pl.sprite.x)) it.nextTick.set(pl, this.time + h.tickMs);
+                    if (this.scene.hitWithGroundHazard(pl, h.damage, pl.sprite.x, { attacker: 'Plasma Floor' })) it.nextTick.set(pl, this.time + h.tickMs);
                 }
             } else if (it.kind === 'steam') {
                 const phase = cyclePhase(this.time, h.offMs, h.warnMs, h.activeMs);
@@ -260,7 +260,7 @@ export class BiomeHazards {
                 it.g.setStrokeStyle(2, h.color, phase === 'live' ? 0.9 : phase === 'warn' ? (flick ? 0.6 : 0.15) : 0);
                 if (phase !== 'live') continue;
                 const r = { x: it.b.x - it.b.w / 2, y: it.g.y - h.height / 2, w: it.b.w, h: h.height };
-                for (const pl of heroes) if (overlaps(r, heroRect(pl))) pl.takeDamage(h.damage, it.b.x, 'hazard');
+                for (const pl of heroes) if (overlaps(r, heroRect(pl))) pl.takeDamage(h.damage, it.b.x, 'hazard', 'Billboard Surge');
             } else if (it.kind === 'slick') {
                 for (const pl of heroes) {
                     // Feet on the floor line, not isAirborne(): a dash turns gravity off, so
@@ -276,7 +276,7 @@ export class BiomeHazards {
                 it.g.setAlpha(phase === 'live' ? 0.9 : phase === 'warn' ? (Math.floor(this.time / 80) % 2 ? 0.4 : 0.12) : 0);
                 if (phase !== 'live') continue;
                 const r = { x: it.b.x0, y: it.b.y - h.thickness / 2, w: it.b.x1 - it.b.x0, h: h.thickness };
-                for (const pl of heroes) if (overlaps(r, heroRect(pl))) pl.takeDamage(h.damage, pl.sprite.x - (pl.facing || 1), 'hazard');
+                for (const pl of heroes) if (overlaps(r, heroRect(pl))) pl.takeDamage(h.damage, pl.sprite.x - (pl.facing || 1), 'hazard', 'Energy Beam');
             } else if (it.kind === 'emp') {
                 const p = this.time % h.periodMs;
                 const warnFrom = h.periodMs - h.jamMs - h.warnMs;

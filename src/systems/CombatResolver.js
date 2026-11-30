@@ -21,24 +21,28 @@ export class CombatResolver {
     }
 
     /** 'deflected' | 'immune' | 'hit' for an incoming hit on `pl`. */
-    gate(pl, { fromX, source } = {}) {
+    gate(pl, { fromX, source, attacker = null } = {}) {
         if (!pl || pl.hp <= 0) return 'immune';
         if (pl.isParrying && pl.isParrying() && (source === 'melee' || source === 'bullet')) {
-            if (source === 'melee') this.deflectMelee(pl, fromX);
+            if (source === 'melee') this.deflectMelee(pl, fromX, attacker);
             return 'deflected';
         }
         if (pl.isInvincible()) return 'immune';
         return 'hit';
     }
 
-    /** A melee hit landed on a parrying hero: stun the attacker nearest to fromX. */
-    deflectMelee(pl, fromX) {
+    /**
+     * A melee hit landed on a parrying hero: stun the attacker. A live attacker entity is
+     * the target; with none (or a hazard's name) the enemy nearest to fromX is.
+     */
+    deflectMelee(pl, fromX, attacker = null) {
         const s = this.scene;
         const params = this.deflectParams(pl);
-        let enemy = null;
+        const live = (e) => !!e && typeof e === 'object' && !e.dead && !!e.sprite && e.sprite.active;
+        let enemy = live(attacker) ? attacker : null;
         let best = MELEE_REACH;
-        for (const e of s.enemies || []) {
-            if (e.dead || !e.sprite || !e.sprite.active) continue;
+        for (const e of enemy ? [] : s.enemies || []) {
+            if (!live(e)) continue;
             const d = Math.abs(e.sprite.x - (fromX ?? pl.sprite.x)) + Math.abs(e.sprite.y - pl.sprite.y) * 0.5;
             if (d <= best) { best = d; enemy = e; }
         }

@@ -310,13 +310,16 @@ export class Player {
         return { x: cx - w / 2, y: cy - h / 2, w, h };
     }
 
-    /** source: 'melee' | 'bullet' | 'hazard' | 'enemy' (reported in the onDamaged hook). */
-    takeDamage(amount, fromX, source = 'enemy') {
+    /**
+     * source: 'melee' | 'bullet' | 'hazard' | 'enemy' (reported in the onDamaged hook).
+     * attacker: the enemy that struck (Deflect stuns exactly that one) or a hazard's name.
+     */
+    takeDamage(amount, fromX, source = 'enemy', attacker = null) {
         // Cyber Arena order (src/systems/CombatResolver.js): a Deflect parry first,
         // then i-frames, then the damage. Without a resolver: i-frames as before.
         const combat = this.scene.combat;
         if (combat) {
-            if (combat.gate(this, { amount, fromX, source }) !== 'hit') return false;
+            if (combat.gate(this, { amount, fromX, source, attacker }) !== 'hit') return false;
         } else if (this.isInvincible() || this.hp <= 0) return false;
         // Wave scaling (GameScene.waveDamageMult) hardens enemy hits; hazards stay as they are.
         const scaled = source === 'hazard' ? amount : Math.round(amount * (this.scene.waveDamageMult || 1));

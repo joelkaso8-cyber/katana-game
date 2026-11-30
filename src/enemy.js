@@ -121,7 +121,7 @@ export class RusherEnemy {
                     h: CONFIG.PLAYER_HEIGHT,
                 };
                 if (rectsOverlap(er, pr)) {
-                    player.takeDamage(CONFIG.RUSHER_DAMAGE * this.damageMult, this.sprite.x, 'melee');
+                    player.takeDamage(CONFIG.RUSHER_DAMAGE * this.damageMult, this.sprite.x, 'melee', this);
                 }
                 if (this.stateTimer <= 0) {
                     this.state = 'recover';
@@ -288,7 +288,8 @@ export class GunnerEnemy {
             this.sprite.x + this.aimDir.x * 20,
             this.sprite.y + this.aimDir.y * 20,
             this.aimDir.x * CONFIG.BULLET_SPEED,
-            this.aimDir.y * CONFIG.BULLET_SPEED
+            this.aimDir.y * CONFIG.BULLET_SPEED,
+            { owner: this }
         );
         this.onBulletFired?.(bullet);
     }
@@ -424,7 +425,7 @@ export class BossEnemy {
             this.sprite.y + ny * 34,
             nx * CONFIG.BOSS_SHOT_SPEED,
             ny * CONFIG.BOSS_SHOT_SPEED,
-            { size: CONFIG.BOSS_SHOT_SIZE, color: CONFIG.BOSS_SHOT_COLOR, fromBoss: true }
+            { size: CONFIG.BOSS_SHOT_SIZE, color: CONFIG.BOSS_SHOT_COLOR, fromBoss: true, owner: this }
         );
         this.onShotFired?.(shot);
     }
@@ -532,7 +533,7 @@ export class PhantomEnemy extends BossEnemy {
                     this.ghostTimer = CONFIG.PHANTOM_GHOST_INTERVAL_MS;
                 }
                 if (rectsOverlap(this.getRect(), playerRect(player))) {
-                    player.takeDamage(this.dashDamage, this.sprite.x, 'melee');
+                    player.takeDamage(this.dashDamage, this.sprite.x, 'melee', this);
                 }
                 const hitWall = (this.dashDir < 0 && body.blocked.left) || (this.dashDir > 0 && body.blocked.right);
                 if (this.stateTimer <= 0 || hitWall) this.startRecover();
@@ -594,7 +595,7 @@ export class PhantomEnemy extends BossEnemy {
                 oy + Math.sin(a) * 40,
                 Math.cos(a) * CONFIG.PHANTOM_SHOT_SPEED,
                 Math.sin(a) * CONFIG.PHANTOM_SHOT_SPEED,
-                { size: CONFIG.BOSS_SHOT_SIZE, color: CONFIG.PHANTOM_SHOT_COLOR, fromBoss: true }
+                { size: CONFIG.BOSS_SHOT_SIZE, color: CONFIG.PHANTOM_SHOT_COLOR, fromBoss: true, owner: this }
             );
             this.onShotFired?.(shot);
         }
@@ -756,7 +757,7 @@ export class VanceBoss extends BossEnemy {
                     this.ghostTimer = CONFIG.PHANTOM_GHOST_INTERVAL_MS;
                 }
                 if (rectsOverlap(this.getRect(), playerRect(player))) {
-                    player.takeDamage(CONFIG.VANCE_LUNGE_DAMAGE, this.sprite.x, 'melee');
+                    player.takeDamage(CONFIG.VANCE_LUNGE_DAMAGE, this.sprite.x, 'melee', this);
                 }
                 const m = CONFIG.VANCE_MARGIN;
                 const atEdge = (this.lungeDir < 0 && this.sprite.x <= m)
@@ -856,7 +857,7 @@ export class VanceBoss extends BossEnemy {
                 oy + Math.sin(a) * 44,
                 Math.cos(a) * CONFIG.VANCE_SHOT_SPEED,
                 Math.sin(a) * CONFIG.VANCE_SHOT_SPEED,
-                { size: CONFIG.BOSS_SHOT_SIZE, color: CONFIG.VANCE_SHOT_COLOR, fromBoss: true }
+                { size: CONFIG.BOSS_SHOT_SIZE, color: CONFIG.VANCE_SHOT_COLOR, fromBoss: true, owner: this }
             );
             this.onShotFired?.(shot);
         }
@@ -1014,7 +1015,7 @@ export class DroneEnemy {
             }
             case 'dive': {
                 if (rectsOverlap(this.getRect(), playerRect(player))) {
-                    player.takeDamage(CONFIG.DRONE_DAMAGE, this.sprite.x, 'melee');
+                    player.takeDamage(CONFIG.DRONE_DAMAGE, this.sprite.x, 'melee', this);
                 }
                 const travelled = Math.hypot(
                     this.sprite.x - this.diveStart.x,
@@ -1172,6 +1173,7 @@ export class TurretEnemy {
             size: CONFIG.BULLET_SIZE * CONFIG.TURRET_SHOT_SIZE_MULT,
             color: CONFIG.TURRET_SHOT_COLOR,
             damage: CONFIG.TURRET_SHOT_DAMAGE,
+            owner: this,
         });
         this.onBulletFired?.(shot);
     }

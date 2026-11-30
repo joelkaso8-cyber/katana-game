@@ -134,7 +134,7 @@ export class BlinkStalker extends Archetype {
                 body.setVelocityX(this.facing * d.strikeSpeed);
                 if (!this.struck && this.touches(player)) {
                     this.struck = true;
-                    player.takeDamage(d.damage, this.sprite.x, 'melee');
+                    player.takeDamage(d.damage, this.sprite.x, 'melee', this);
                 }
                 if (this.stateTimer <= 0) this.setState('recover', d.recoverMs);
                 break;
@@ -222,7 +222,7 @@ export class AegisGuard extends Archetype {
                 body.setVelocityX(this.facing * d.bashSpeed);
                 if (!this.struck && this.touches(player)) {
                     this.struck = true;
-                    player.takeDamage(d.damage, this.sprite.x, 'melee');
+                    player.takeDamage(d.damage, this.sprite.x, 'melee', this);
                 }
                 if (this.stateTimer <= 0) this.setState('recover', d.recoverMs);
                 break;
@@ -319,7 +319,7 @@ export class ShockwaveBrute extends Archetype {
                 const off = Math.abs(Math.abs(hero.sprite.x - ring.x0) - ring.r);
                 if (off > d.ringThickness / 2 + CONFIG.PLAYER_WIDTH / 2) continue;
                 ring.hit.add(hero);
-                if (this.scene.hitWithGroundHazard) this.scene.hitWithGroundHazard(hero, d.damage, ring.x0, { pierceDash: true });
+                if (this.scene.hitWithGroundHazard) this.scene.hitWithGroundHazard(hero, d.damage, ring.x0, { pierceDash: true, attacker: this });
             }
             if (ring.r >= d.ringRange) {
                 for (const p of ring.parts) p.destroy();
@@ -403,7 +403,7 @@ export class VoltSniper extends Archetype {
         const vy = this.aim.y - m.y;
         const len = Math.hypot(vx, vy) || 1;
         const shot = new Bullet(this.scene, m.x, m.y, (vx / len) * d.railSpeed, (vy / len) * d.railSpeed, {
-            size: 7, color: 0x9ff0ff, damage: d.damage,
+            size: 7, color: 0x9ff0ff, damage: d.damage, owner: this,
         });
         this.lastShot = shot;
         if (this.onShot) this.onShot(shot);
@@ -468,7 +468,7 @@ export class SwarmDrone extends Archetype {
             default: // dive
                 if (!this.struck && this.touches(player)) {
                     this.struck = true;
-                    player.takeDamage(d.damage, this.sprite.x, 'melee');
+                    player.takeDamage(d.damage, this.sprite.x, 'melee', this);
                 }
                 if (this.stateTimer <= 0 || this.sprite.y > CONFIG.GROUND_TOP - this.height) this.setState('rise', 600);
         }

@@ -41,7 +41,7 @@ function shoot(w, angle, speed, opts = {}) {
     const ox = w.sprite.x + Math.cos(angle) * (w.width / 2 + 8);
     const oy = w.sprite.y + Math.sin(angle) * (w.height / 2 + 8);
     const b = new Bullet(w.scene, ox, oy, Math.cos(angle) * speed, Math.sin(angle) * speed, {
-        size: opts.size ?? CONFIG.BOSS_SHOT_SIZE, color: opts.color ?? w.color, fromBoss: true, damage: opts.damage,
+        size: opts.size ?? CONFIG.BOSS_SHOT_SIZE, color: opts.color ?? w.color, fromBoss: true, damage: opts.damage, owner: w,
     });
     w.onShotFired?.(b);
     return b;
@@ -108,7 +108,7 @@ export const MOVES = {
             fx.beamX = clampX(fx.beamX + fx.dir * s.speed * (dt / 1000), 0);
             fx.beam.x = fx.beamX;
             const r = { x: fx.beamX - s.width / 2, y: 0, w: s.width, h: CONFIG.WORLD_HEIGHT };
-            for (const pl of heroes(w.scene)) if (overlaps(r, playerRect(pl))) pl.takeDamage(s.damage, fx.beamX, 'hazard');
+            for (const pl of heroes(w.scene)) if (overlaps(r, playerRect(pl))) pl.takeDamage(s.damage, fx.beamX, 'hazard', w);
         },
     },
     // Shadows mark where billboards land; on impact the whole column is struck.
@@ -123,7 +123,7 @@ export const MOVES = {
                 const block = w.scene.add.rectangle(x, CONFIG.GROUND_TOP / 2, s.width, CONFIG.GROUND_TOP, w.color, 0.5).setDepth(13);
                 w.scene.tweens.add({ targets: block, alpha: 0, duration: 250, onComplete: () => block.destroy() });
                 const r = { x: x - s.width / 2, y: 0, w: s.width, h: CONFIG.GROUND_TOP };
-                for (const pl of heroes(w.scene)) if (overlaps(r, playerRect(pl))) pl.takeDamage(s.damage, x, 'hazard');
+                for (const pl of heroes(w.scene)) if (overlaps(r, playerRect(pl))) pl.takeDamage(s.damage, x, 'hazard', w);
             }
         },
     },
@@ -140,7 +140,7 @@ export const MOVES = {
         tick(w, s, _dt, fx) {
             for (const x of fx.xs) {
                 const r = { x: x - s.width / 2, y: CONFIG.GROUND_TOP - s.height, w: s.width, h: s.height };
-                for (const pl of heroes(w.scene)) if (overlaps(r, playerRect(pl))) pl.takeDamage(s.damage, x, 'hazard');
+                for (const pl of heroes(w.scene)) if (overlaps(r, playerRect(pl))) pl.takeDamage(s.damage, x, 'hazard', w);
             }
         },
     },

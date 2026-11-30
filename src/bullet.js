@@ -9,6 +9,7 @@ export class Bullet {
         this.size = opts.size ?? CONFIG.BULLET_SIZE;
         this.fromBoss = !!opts.fromBoss;
         this.damage = opts.damage ?? CONFIG.BULLET_DAMAGE;
+        this.owner = opts.owner ?? null; // the enemy that fired it (damage attribution)
 
         this.sprite = scene.add.circle(
             x, y,

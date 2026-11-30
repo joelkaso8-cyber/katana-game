@@ -874,11 +874,11 @@ export class GameScene extends Phaser.Scene {
      * A ground hazard (shockwave ring, plasma vent; hitsAirborne: false) touching a hero.
      * Airborne heroes are skipped. Returns the damage dealt (0 when it missed).
      */
-    hitWithGroundHazard(pl, damage, fromX, { pierceDash = false } = {}) {
+    hitWithGroundHazard(pl, damage, fromX, { pierceDash = false, attacker = null } = {}) {
         if (!pl || pl.downed || pl.isAirborne()) return 0;
         // A brute's ring isn't dodged by dashing through it: only by being in the air.
         if (pierceDash && pl.invincibleUntil === pl.dashIframesUntil) pl.invincibleUntil = 0;
-        return pl.takeDamage(damage, fromX, 'hazard') ? damage : 0;
+        return pl.takeDamage(damage, fromX, 'hazard', attacker) ? damage : 0;
     }
 
     /**
@@ -1149,6 +1149,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     update(time, delta) {
+        delta = Math.min(delta, 50);
         const paused = this.isRunPaused();
         this.timeController.update(
             paused ? false : this.livePlayers().some((pl) => pl.slowmoHeld()),
@@ -1427,7 +1428,7 @@ export class GameScene extends Phaser.Scene {
                 if (rectsOverlap(br, pr)) {
                     // A Deflect parry turns the shot around instead (it stays in play).
                     if (pl.isParrying() && this.combat.deflectBullet(pl, b)) return false;
-                    pl.takeDamage(b.damage, b.sprite.x, 'bullet');
+                    pl.takeDamage(b.damage, b.sprite.x, 'bullet', b.owner || (b.fromBoss ? 'Boss Shot' : 'Enemy Shot'));
                     return true;
                 }
             }

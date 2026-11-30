@@ -148,7 +148,7 @@ export class Hazards {
                 const feet = hero.sprite.y + CONFIG.PLAYER_HEIGHT / 2;
                 if (Math.abs(feet - CONFIG.GROUND_TOP) > 12) continue; // up on a ledge or in the air
                 v.hit.add(hero);
-                if (this.scene.hitWithGroundHazard) this.scene.hitWithGroundHazard(hero, CONFIG.VENT_DAMAGE, v.x);
+                if (this.scene.hitWithGroundHazard) this.scene.hitWithGroundHazard(hero, CONFIG.VENT_DAMAGE, v.x, { attacker: 'Plasma Vent' });
             }
         }
     }

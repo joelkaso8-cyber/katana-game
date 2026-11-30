@@ -542,12 +542,18 @@ export const EFFECTS = {
             state.bolt = { x: player.sprite.x + f * 22, y: player.sprite.y - 4, dir: f, travelled: 0, hits: new Set(), reflected: 0 };
             state.glow = scene.add.ellipse(state.bolt.x, state.bolt.y, params.size * 1.8, params.size * 0.7, player.abilityColor, 0.8).setDepth(14);
             state.core = scene.add.ellipse(state.bolt.x, state.bolt.y, params.size * 0.9, params.size * 0.3, 0xffffff, 0.95).setDepth(14);
-            return Math.ceil((params.range / params.speed) * 1000) + 100;
+            // Safety timeout only: update() finishes the shot as soon as it is spent or off the
+            // arena. / 0.35 leaves room for the slowest physics timeScale.
+            return Math.ceil((params.range / params.speed) * 1000 / 0.35) + 200;
         },
         update(ctx, deltaMs) {
             const { scene, player, params, state } = ctx;
             const b = state.bolt;
-            if (b.travelled >= params.range) return;
+            const gone = () => b.travelled >= params.range || b.x < -40 || b.x > scene.worldWidth + 40;
+            if (gone()) {
+                ctx.finish();
+                return;
+            }
             const world = scene.physics.world;
             const dt = world.isPaused ? 0 : deltaMs / world.timeScale / 1000;
             const step = params.speed * dt;
@@ -555,10 +561,8 @@ export const EFFECTS = {
             b.travelled += step;
             state.glow.setPosition(b.x, b.y);
             state.core.setPosition(b.x, b.y);
-            if (b.travelled >= params.range || b.x < -40 || b.x > scene.worldWidth + 40) {
-                b.travelled = params.range;
-                state.glow.setVisible(false);
-                state.core.setVisible(false);
+            if (gone()) {
+                ctx.finish();
                 return;
             }
             const half = params.size / 2;
