@@ -266,7 +266,9 @@ export class SovereignGameScene extends Phaser.Scene {
 
         if (fsm.simulating) {
             const simDt = realDt * fsm.timeScale;
-            this.simNow += simDt * 1000;
+            // Kept on a 1/1024 ms grid (drift < 0.0005 ms a frame) so `simNow + ms` and the difference
+            // back are exact: a free float clock made a 2000 ms stun read 1999.9999999999998 ms.
+            this.simNow = Math.round((this.simNow + simDt * 1000) * 1024) / 1024;
             const pScale = fsm.is(STATE.SLOWMO) ? SOV.SLOWMO_PLAYER : fsm.is(STATE.DEAD) ? 0 : 1;
             this.player.update(realDt, pScale, this.input_);
             this.enemies.update(simDt, this.simNow, this.abilities.target(this.player));

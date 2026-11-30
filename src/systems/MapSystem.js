@@ -216,7 +216,7 @@ export class MapSystem {
                 mapId: this.id,
                 kind: h.kind,
                 phase: ph.state,
-                phaseRemainingMs: Math.round(hazardPhaseRemaining(h, now)),
+                phaseRemainingMs: Math.ceil(hazardPhaseRemaining(h, now)), // rounded up: a running phase never reads 0
                 activeZone: ph.state === 'active' ? { x: h.x, y: h.y, radius: h.radius } : null,
                 temp: !!h.temp,
             };

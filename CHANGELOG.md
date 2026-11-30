@@ -6,6 +6,8 @@
 - **Boss contract:** `snapshot().boss` adds `mapId`, `hp`, `maxHp`, `invulnerable` and `phaseTransitionRemainingMs`. Fix: `hp` and `maxHp` had been left out of the boss snapshot by mistake.
 - **Hazard cycles per wave:** the wave snapshot reports `hazardCycles` per wave, counting each telegraph and active cycle that finishes. The full-run tests check that wave 1 completes at least one.
 - **Denied casts:** `snapshot().abilityDenied` is `{ count, reason, flashing }`. The denied-cast test reads it in the same tick and polls the end of the flash, with no fixed sleeps.
+- **Fix, sim clock:** `simNow` is kept on a 1/1024 ms grid, so `simNow + ms` is exact. Before this, the EMP test could read a 2000 ms stun as 1999.9999999999998 ms when the suite ran under heavy load.
+- **Fix, remaining times:** `phaseRemainingMs` and `phaseTransitionRemainingMs` round up, so a phase that is still running never reports 0.
 
 ## 2026-11-30 — Neon Sovereign Part 2: hazards, waves 1-5, mini-bosses, two-phase bosses, map clears
 
