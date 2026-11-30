@@ -815,7 +815,7 @@ export class VanceBoss extends BossEnemy {
         this.actionIndex = 0; // phase 2 starts its cycle from the lunge
         this.actionLog.push('enrage');
         this.color = CONFIG.VANCE_ENRAGE_TINT;
-        if (this.skin) this.skin.baseTint = CONFIG.VANCE_ENRAGE_TINT;
+        if (this.skin && !this.skin.phase2) this.skin.baseTint = CONFIG.VANCE_ENRAGE_TINT; // a _p2 sheet replaces the tint
         this.startRecover(CONFIG.VANCE_ENRAGE_MS, 'enrage');
         const scene = this.scene;
         if (scene.vfx) scene.vfx.shockwave(this.sprite.x, this.sprite.y);

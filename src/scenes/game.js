@@ -67,6 +67,13 @@ const archetypeType = (type) => {
 const MINI_BOSS_ART = new Set(['brute', 'splitter', 'splitter_clone']);
 // Biome Wardens by base: the walking duelist and the hovering pylon construct.
 const WARDEN_ART = { phantom: 'cyber_samurai', guardian: 'tesla_warden' };
+// Campaign bosses by name: a _p1 sheet, swapped to _p2 in phase 2 (Dr. Vance: his enrage;
+// the others: at or under BOSS_PHASE2_PCT of max HP).
+const BOSS_ART = {
+    'VAULT GUARDIAN': 'vault_guardian', 'CHRONOS PHANTOM': 'chronos_phantom', 'WARDEN PRIME': 'warden_prime', 'DR. VANCE': 'dr_vance',
+};
+const BOSS_PHASE2_PCT = 0.5;
+const inPhase2 = (boss) => (boss.kind === 'vance' ? boss.enraged : boss.hp <= boss.maxHp * BOSS_PHASE2_PCT);
 
 const ENEMY_TYPES = {
     stalker: archetypeType('stalker'),
@@ -2122,13 +2129,18 @@ export class GameScene extends Phaser.Scene {
                 this.physics.add.collider(boss.sprite, this.oneWayPlatforms);
                 this.physics.add.collider(boss.sprite, this.arena.moving);
             }
-            // Biome Wardens wear their own sheet at native size; stage bosses keep the kit sprite.
-            const wardenArt = opts.warden && WARDEN_ART[opts.warden.base] ? enemyArtKey(WARDEN_ART[opts.warden.base]) : null;
-            const art = wardenArt && this.anims.exists(`${wardenArt}-idle`) ? wardenArt : null;
+            // Biome Wardens and the campaign bosses wear their own sheet at native size (bosses
+            // swap to their _p2 sheet in phase 2); any other stage boss keeps the kit sprite.
+            const bossArt = !opts.warden && BOSS_ART[opts.name];
+            const wanted = opts.warden && WARDEN_ART[opts.warden.base] ? enemyArtKey(WARDEN_ART[opts.warden.base])
+                : bossArt ? enemyArtKey(`${bossArt}_p1`) : null;
+            const art = wanted && this.anims.exists(`${wanted}-idle`) ? wanted : null;
+            const p2 = art && bossArt ? enemyArtKey(`${bossArt}_p2`) : null;
             boss.skin = new CharacterSkin(this, boss, 'enemy', {
                 baseTint: art ? null : tint,
                 scale: art ? 1 : CONFIG.BOSS_SPRITE_SCALE * scale,
                 anim: art,
+                phase2: p2 && this.anims.exists(`${p2}-idle`) ? { anim: p2, when: inPhase2 } : null,
             });
             this.skins.push(boss.skin);
             this.enemies.push(boss);

@@ -1,10 +1,11 @@
-// Neon Katana: designs the regular enemies' pixel art and writes it to
-// src/art/enemyFrames.js as string-row matrices (one character per pixel), which
-// src/art/enemySprites.js renders at boot. Each enemy below is drawn from
-// hand-placed shapes (coordinates chosen per pose), never from noise, and every
+// Neon Katana: designs the pixel art of the regular enemies, mini-bosses, biome
+// Wardens and campaign bosses (phase 1 + 2), and writes it to
+// public/assets/enemies/enemy-frames.json as string-row matrices (one character per
+// pixel), which src/art/enemySprites.js renders at boot. Each sprite below is drawn
+// from hand-placed shapes (coordinates chosen per pose), never from noise, and every
 // run writes the same bytes.
 //
-//   node scripts/gen-enemy-art.mjs                   write src/art/enemyFrames.js
+//   node scripts/gen-enemy-art.mjs                   write public/assets/enemies/enemy-frames.json
 //   node scripts/gen-enemy-art.mjs --preview <png>   also write a 4x preview sheet
 //
 // Palette characters (shared by every enemy, src/art/enemySprites.js BASE_PALETTE):
@@ -13,12 +14,12 @@
 // Frames face right, feet (or the hover line) at the bottom. Order per enemy:
 // idle 2, move 4, attack 4 (0-1 wind-up, 2-3 strike), death 3.
 import { deflateSync } from 'node:zlib';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const OUT = join(ROOT, 'src/art/enemyFrames.js');
+const OUT = join(ROOT, 'public/assets/enemies/enemy-frames.json');
 export const STATES = [['idle', 2], ['move', 4], ['attack', 4], ['death', 3]];
 
 // ------------------------------------------------------------ drawing helpers
@@ -667,6 +668,330 @@ ENEMIES.tesla_warden = {
     },
 };
 
+// ------------------------------------------------------------ campaign bosses
+// Each boss has a phase 1 and a phase 2 sheet (src/scenes/game.js swaps to _p2 at the
+// boss's phase-2 threshold). One drawing per boss, `p2` switching the phase-2 parts.
+
+/** An ellipse outline (rings, halos). */
+function ring(g, cx, cy, rx, ry, c, dash = 0) {
+    for (let k = 0; k < 96; k++) {
+        if (dash && (k + dash) % 6 >= 4) continue;
+        const t = (k / 96) * Math.PI * 2;
+        put(g, cx + Math.cos(t) * rx, cy + Math.sin(t) * ry, c);
+    }
+}
+
+// Vault Guardian (96x96): four-armed cyber-oni warlord. Phase 1: horned helm, heavy
+// crimson-trimmed pauldrons, tattered war-cape, two plasma katanas up top and two
+// cyber-gauntlets below. Phase 2 (Unbound): pauldrons shed, two energy wing-vents
+// rise from the back, a blazing chest reactor, flaming blades.
+function vaultGuardian(state, f, p2) {
+    const g = grid(96, 96);
+    const y = state === 'idle' ? f : state === 'move' ? [0, 1, 0, -1][f] : 0;
+    const step = state === 'move' ? [0, 2, 0, -2][f] : 0;
+    const wind = state === 'attack' && f < 2;
+    const cut = state === 'attack' && f >= 2;
+    const flap = (f + (state === 'move' ? 1 : 0)) % 2;
+    // War-cape behind, widening to a tattered hem.
+    for (let r = 0; r < 54; r++) {
+        const x0 = 33 - Math.floor(r / 4) - (r > 28 ? flap : 0);
+        rect(g, x0, 32 + r + y, 16 + Math.floor(r / 6), 1, r % 9 === 0 ? '2' : '1');
+    }
+    for (let x = 20; x < 46; x += 3) rect(g, x - flap, 85 + y, 2, (x % 2) + 3, 'a');
+    // Phase 2 wing-vents: two blades of energy rising from the back.
+    if (p2) {
+        for (const [bx, dir] of [[40, -1], [56, 1]]) {
+            const tip = [bx + dir * 30, 3 + y + (f % 2)];
+            thick(g, [[bx, 30 + y], [bx + dir * 14, 16 + y], tip], '2', 3);
+            path(g, [[bx + dir * 2, 30 + y], [bx + dir * 15, 18 + y], [tip[0], tip[1] + 2]], 'b');
+            sparks(g, [[tip[0], tip[1], 'w'], [bx + dir * 20, 10 + y, 'a']]);
+        }
+    }
+    // Legs: armoured, wide stance, sabatons.
+    thick(g, [[42, 60 + y], [38 - step, 76], [36 - step, 90]], '2', 6);
+    thick(g, [[52, 60 + y], [58 + step, 76], [60 + step, 90]], '2', 6);
+    rect(g, 31 - step, 92, 12, 4, '1');
+    rect(g, 56 + step, 92, 12, 4, '1');
+    // Lower arms: cyber-gauntlets, fists low at the sides (raised on the wind-up).
+    const lowFist = wind ? [[20, 50], [76, 50]] : cut ? [[22, 66], [80, 58]] : [[22, 68 + y], [74, 68 + y]];
+    for (const [i, [fx, fy]] of lowFist.entries()) {
+        thick(g, [[i ? 56 : 40, 48 + y], [fx + 2, fy]], '2', 4);
+        rect(g, fx - 3, fy, 10, 9, '2');
+        line(g, fx - 3, fy + 2, fx + 6, fy + 2, 'a');
+        line(g, fx - 3, fy, fx + 6, fy, '3');
+    }
+    // Torso + belt.
+    rect(g, 37, 30 + y, 22, 31, '2');
+    line(g, 37, 30 + y, 58, 30 + y, '3');
+    rect(g, 37, 55 + y, 22, 3, 'a');
+    if (p2) {
+        ellipse(g, 48, 42 + y, 7, 7, 'a');
+        ellipse(g, 48, 42 + y, 4.5, 4.5, 'b');
+        ellipse(g, 48, 42 + y, 2, 2, 'w');
+    } else {
+        for (const yy of [36, 42, 48]) line(g, 39, yy + y, 56, yy + y, '1');
+    }
+    // Shoulders: phase 1 heavy layered pauldrons; phase 2 bare joints.
+    if (!p2) {
+        for (const [x, dir] of [[22, -1], [57, 1]]) {
+            for (let k = 0; k < 3; k++) rect(g, x + (dir < 0 ? -k * 2 : k * 2), 24 + k * 5 + y, 17, 6, k === 0 ? '3' : '2');
+            line(g, x - (dir < 0 ? 4 : 0), 39 + y, x + 16 + (dir > 0 ? 4 : 0), 39 + y, 'a');
+        }
+    } else {
+        ellipse(g, 35, 31 + y, 4, 4, '2');
+        ellipse(g, 61, 31 + y, 4, 4, '2');
+    }
+    // Oni helm: dome, face mask with burning eyes and fangs, curved horns.
+    rect(g, 41, 14 + y, 14, 16, '2');
+    line(g, 41, 14 + y, 54, 14 + y, '3');
+    rect(g, 43, 20 + y, 11, 8, '1');
+    line(g, 45, 22 + y, 47, 22 + y, 'a');
+    line(g, 50, 22 + y, 52, 22 + y, 'a');
+    put(g, 46, 26 + y, 'w');
+    put(g, 51, 26 + y, 'w');
+    thick(g, [[42, 16 + y], [36, 10 + y], [35, 4 + y], [38, 1 + y]], 'a', 2);
+    thick(g, [[53, 16 + y], [59, 10 + y], [60, 4 + y], [57, 1 + y]], 'a', 2);
+    // Upper arms + plasma katanas. Rest: crossed high guard. Wind-up: raised back.
+    // Strike: both swept forward and down.
+    const blades = wind
+        ? [[[36, 32], [26, 20], [14, 4]], [[60, 32], [66, 18], [60, 2]]]
+        : cut
+            ? [[[36, 32], [52, 40], [92, 54]], [[60, 32], [72, 34], [94, 28]]]
+            : [[[36, 32], [28, 26], [8, 12]], [[60, 32], [70, 26], [90, 10]]];
+    for (const [[sx, sy], [hx, hy], [tx, ty]] of blades) {
+        thick(g, [[sx, sy + y], [hx, hy + y]], '2', 4);
+        rect(g, hx - 1, hy - 1 + y, 4, 4, '3');
+        thick(g, [[hx + 1, hy + y], [tx, ty + y]], p2 ? 'a' : 'b', p2 ? 3 : 2);
+        path(g, [[hx + 2, hy + y], [tx + 1, ty + y]], 'w');
+        if (p2) sparks(g, [[Math.round((hx + tx) / 2), Math.round((hy + ty) / 2) - 3 + y, 'b'], [tx, ty - 2 + y, 'w']]);
+    }
+    if (cut) path(g, [[70, 8], [88, 22], [94, 40]], f === 2 ? 'w' : 'a');
+    return outline(g);
+}
+
+// Chronos Phantom (96x96): six-winged chrono seraph. Phase 1: a narrow hovering
+// assassin, streamlined helm, wrist chrono-scythes, six razor wings folded down.
+// Phase 2 (Temporal Overdrive): all six wings flare across the full width with lit
+// tips, and an energised halo crest above the helm.
+function chronosPhantom(state, f, p2) {
+    const g = grid(96, 96);
+    const y = state === 'idle' ? f : state === 'move' ? [0, -1, 0, 1][f] : 0;
+    const lean = state === 'move' ? 1 : 0;
+    const wind = state === 'attack' && f < 2;
+    const cut = state === 'attack' && f >= 2;
+    // Wings: three per side. Folded (phase 1) hang down beside the body; flared
+    // (phase 2) spread out to the frame edges.
+    const flareFlap = f % 2;
+    const wings = p2
+        ? [[-1, [[44, 32], [24, 18], [1, 8 + flareFlap]]], [-1, [[44, 36], [20, 34], [0, 30 + flareFlap]]], [-1, [[44, 40], [24, 50], [3, 56 + flareFlap]]],
+            [1, [[52, 32], [72, 18], [95, 8 + flareFlap]]], [1, [[52, 36], [76, 34], [95, 30 + flareFlap]]], [1, [[52, 40], [72, 50], [93, 56 + flareFlap]]]]
+        : [[-1, [[44, 30], [36, 46], [34, 78]]], [-1, [[44, 32], [40, 52], [39, 84]]], [-1, [[45, 34], [43, 56], [43, 80]]],
+            [1, [[52, 30], [60, 46], [62, 78]]], [1, [[52, 32], [56, 52], [57, 84]]], [1, [[51, 34], [53, 56], [53, 80]]]];
+    for (const [i, [, pts]] of wings.entries()) {
+        thick(g, pts.map(([x, yy]) => [x, yy + y]), '2', 3);
+        path(g, pts.map(([x, yy]) => [x + 1, yy + y + 1]), '3');
+        const [tx, ty] = pts[2];
+        // Razor feathers along the outer segment.
+        for (let k = 1; k <= 3; k++) {
+            const fx = pts[1][0] + ((tx - pts[1][0]) * k) / 4;
+            const fy = pts[1][1] + ((ty - pts[1][1]) * k) / 4 + y;
+            line(g, fx, fy, fx + (p2 ? 0 : (i < 3 ? -2 : 2)), fy + (p2 ? 4 : 2), '2');
+        }
+        rect(g, tx - 1, ty - 1 + y, 3, 3, i % 2 ? 'b' : 'a');
+        if (p2) put(g, tx, ty + y, 'w');
+    }
+    // Slim body, hovering: no legs, a tapered lower body ending in a point.
+    for (let r = 0; r < 40; r++) {
+        const half = Math.max(1, 6 - Math.floor(r / 7));
+        rect(g, 48 - half + lean, 34 + r + y, half * 2, 1, '2');
+    }
+    line(g, 45 + lean, 36 + y, 45 + lean, 60 + y, '3');
+    ring(g, 48 + lean, 44 + y, 3, 3, 'b');            // chest chrono-dial
+    put(g, 48 + lean, 44 + y, 'w');
+    // Streamlined helm: elongated forward, visor slit.
+    for (let r = 0; r < 10; r++) rect(g, 43 + lean, 22 + r + y, 9 + Math.min(r, 5), 1, '2');
+    line(g, 43 + lean, 22 + y, 51 + lean, 22 + y, '3');
+    line(g, 49 + lean, 27 + y, 57 + lean, 27 + y, 'a');
+    // Halo crest (phase 2).
+    if (p2) {
+        ring(g, 48, 14 + y, 13, 4, 'a', f + 1);
+        ring(g, 48, 14 + y, 10, 2, 'w', f);
+    }
+    // Arms + wrist chrono-scythes: curved blades. Wind-up: raised; strike: swept forward.
+    const arms = wind
+        ? [[[44, 36], [38, 26], [34, 14]], [[52, 36], [58, 26], [62, 14]]]
+        : cut
+            ? [[[44, 38], [56, 44], [70, 44]], [[52, 38], [62, 40], [76, 36]]]
+            : [[[44, 36], [40, 46], [42, 56]], [[52, 36], [58, 46], [60, 56]]];
+    for (const [[sx, sy], [ex, ey], [wx, wy]] of arms) {
+        thick(g, [[sx + lean, sy + y], [ex, ey + y], [wx, wy + y]], '2', 2);
+        const dir = wx >= 48 ? 1 : -1;
+        const blade = cut
+            ? [[wx, wy + y], [wx + 8, wy - 6 + y], [wx + 18, wy - 4 + y], [wx + 20, wy + 4 + y]]
+            : [[wx, wy + y], [wx + dir * 6, wy - 8 + y], [wx + dir * 4, wy - 16 + y], [wx - dir * 2, wy - 20 + y]];
+        thick(g, blade, 'a', 2);
+        path(g, blade.map(([x, yy]) => [x, yy + 2]), 'b');
+    }
+    if (cut) path(g, [[74, 22], [90, 34], [92, 50]], f === 2 ? 'w' : 'b');
+    // Hover glow under the point.
+    line(g, 44, 93, 52, 93, f % 2 ? 'a' : 'b');
+    return outline(g);
+}
+
+// Warden Prime (128x128): colossal AI spider-monolith. Phase 1: a closed octagonal
+// ribcage chassis around one violet AI eye, four wide-splayed spider limbs and
+// dangling power cables. Phase 2 (Core Meltdown): the ribcage jaws split open top and
+// bottom with flared mandibles around a pulsing meltdown core and plasma tendrils.
+function wardenPrime(state, f, p2) {
+    const g = grid(128, 128);
+    const y = state === 'idle' ? f : state === 'move' ? [0, 1, 0, 1][f] : 0;
+    const lift = state === 'move' ? [[2, 0], [0, 0], [0, 2], [0, 0]][f] : [0, 0];
+    const wind = state === 'attack' && f < 2;
+    const fire = state === 'attack' && f >= 2;
+    const cy = 50 + y;
+    // Dangling power cables under the chassis.
+    for (const [i, x] of [52, 60, 70, 78].entries()) {
+        const sw = (f + i) % 2 ? 1 : -1;
+        path(g, [[x, cy + 26], [x + sw * 2, cy + 40], [x - sw, cy + 52 + i * 3]], '2');
+        put(g, x - sw, cy + 53 + i * 3, i % 2 ? 'b' : 'a');
+    }
+    // Four splayed limbs: hip -> high knee -> long shin to a claw on the floor.
+    const limbs = [
+        [[44, cy - 6], [14, 14 + y], [3, 124], 0], [[46, cy + 16], [22, cy + 22], [24, 126], 1],
+        [[84, cy - 6], [114, 14 + y], [125, 124], 1], [[82, cy + 16], [106, cy + 22], [104, 126], 0],
+    ];
+    for (const [hip, knee, foot, group] of limbs) {
+        const up = wind ? 6 : 0;
+        const ft = [foot[0], foot[1] - lift[group] * 2 - up];
+        thick(g, [hip, [knee[0], knee[1] - up]], '2', 5);
+        thick(g, [[knee[0], knee[1] - up], ft], '2', 4);
+        ellipse(g, knee[0] + 2, knee[1] - up + 2, 3, 3, '3');
+        line(g, ft[0], ft[1], ft[0] + (foot[0] < 64 ? -3 : 3), ft[1] + 2, 'a');
+    }
+    // Chassis: octagon. Phase 2 splits it into an upper and a lower jaw.
+    const gap = p2 ? 9 + (f % 2) : 0;
+    const octagon = (top, bot, part) => {
+        for (let yy = top; yy <= bot; yy++) {
+            const d = Math.min(yy - (cy - 28), (cy + 28) - yy);
+            const half = 28 - Math.max(0, 10 - d);
+            const off = part === 'top' ? -gap : part === 'bot' ? gap : 0;
+            rect(g, 64 - half, yy + off, half * 2 + 1, 1, '2');
+        }
+    };
+    if (!p2) {
+        octagon(cy - 28, cy + 28, 'all');
+        // Rib bars across the front.
+        for (let k = -2; k <= 2; k++) if (k) line(g, 42, cy + k * 9, 86, cy + k * 9, '1');
+        line(g, 46, cy - 28, 82, cy - 28, '3');
+        // The AI eye.
+        const r = wind ? 11 : 9;
+        ellipse(g, 64, cy, r, r, '1');
+        ellipse(g, 64, cy, r - 2, r - 2, 'a');
+        ellipse(g, 64, cy, 4, 4, 'b');
+        put(g, 66, cy - 2, 'w');
+    } else {
+        octagon(cy - 28, cy - 6, 'top');
+        octagon(cy + 6, cy + 28, 'bot');
+        line(g, 46, cy - 28 - gap, 82, cy - 28 - gap, '3');
+        // Flared mandibles: teeth along the opened jaws, horns at the corners.
+        for (let x = 40; x <= 88; x += 6) {
+            line(g, x, cy - 6 - gap, x + 3, cy - 1 - gap, '3');
+            line(g, x, cy + 6 + gap, x + 3, cy + 1 + gap, '3');
+        }
+        thick(g, [[38, cy - 18 - gap], [26, cy - 34 - gap], [22, cy - 46 - gap]], '2', 3);
+        thick(g, [[88, cy - 18 - gap], [100, cy - 34 - gap], [104, cy - 46 - gap]], '2', 3);
+        thick(g, [[40, cy + 18 + gap], [32, cy + 30 + gap]], '2', 3);
+        thick(g, [[86, cy + 18 + gap], [94, cy + 30 + gap]], '2', 3);
+        // Meltdown core and plasma tendrils.
+        const r = 10 + (f % 2) + (wind ? 2 : 0);
+        ellipse(g, 64, cy, r, r, 'b');
+        ellipse(g, 64, cy, r - 4, r - 4, 'w');
+        const tend = f % 2
+            ? [[[54, cy], [44, cy - 4], [34, cy + 2]], [[74, cy], [86, cy + 4], [96, cy - 2]], [[64, cy + 10], [60, cy + 18]]]
+            : [[[54, cy + 2], [44, cy + 6], [36, cy]], [[74, cy - 2], [84, cy - 6], [94, cy]], [[64, cy - 10], [68, cy - 18]]];
+        tend.forEach((pts, i) => path(g, pts, i % 2 ? 'a' : 'b'));
+    }
+    if (fire) {
+        line(g, 64, cy, 127, cy + (f - 2) * 2, 'w');
+        line(g, 64, cy + 1, 127, cy + 3 + (f - 2) * 2, p2 ? 'b' : 'a');
+        sparks(g, [[124, cy - 4, 'w'], [120, cy + 8, 'b']]);
+    }
+    return outline(g);
+}
+
+// Dr. Vance (96x96): cybernetic mastermind on a floating command harness. Phase 1:
+// lab-armoured figure, emerald visor, two articulated manipulator arms, a holographic
+// shield console. Phase 2 (Overclocked): the harness opens into a wide dorsal energy
+// arc fed by two plasma conduits, reactor coils exposed.
+function drVance(state, f, p2) {
+    const g = grid(96, 96);
+    const y = state === 'idle' ? f : state === 'move' ? [0, -1, 0, 1][f] : 0;
+    const wind = state === 'attack' && f < 2;
+    const strike = state === 'attack' && f >= 2;
+    // Phase 2: dorsal energy arc + conduits, behind everything.
+    if (p2) {
+        for (let k = 0; k <= 40; k++) {
+            const t = Math.PI + (k / 40) * Math.PI;
+            const x = 48 + Math.cos(t) * 44, yy = 58 + Math.sin(t) * 44 + y;
+            rect(g, x - 1, yy - 1, 3, 3, k % 5 === 0 ? 'w' : 'b');
+        }
+        for (const x of [30, 66]) {
+            rect(g, x, 26 + y, 4, 32, '2');
+            line(g, x + 1, 26 + y, x + 1, 57 + y, 'a');
+            line(g, x + 2, 26 + y, x + 2, 57 + y, (f % 2) ? 'w' : 'a');
+        }
+    }
+    // Harness: a sleek floating saddle-pod with thrusters.
+    for (let r = 0; r < 16; r++) {
+        const half = 24 - Math.max(0, r - 8) * 2;
+        rect(g, 48 - half, 58 + r + y, half * 2, 1, '2');
+    }
+    line(g, 26, 58 + y, 69, 58 + y, '3');
+    if (p2) for (let x = 28; x <= 66; x += 5) line(g, x, 62 + y, x, 70 + y, 'b'); // exposed coils
+    else line(g, 30, 66 + y, 66, 66 + y, 'a');
+    for (const x of [36, 58]) {
+        rect(g, x, 74 + y, 4, 4, '1');
+        line(g, x, 79 + y + (f % 2), x + 3, 84 + y, 'a');
+        line(g, x + 3, 79 + y, x, 86 + y - (f % 2), 'b');
+    }
+    // Vance: seated in the harness, lab armour and coat, emerald visor.
+    rect(g, 40, 32 + y, 15, 27, '2');
+    line(g, 40, 32 + y, 54, 32 + y, '3');
+    for (let r = 0; r < 12; r++) put(g, 39 - Math.floor(r / 3), 46 + r + y, '3'); // coat tail
+    line(g, 47, 34 + y, 47, 56 + y, '1');
+    rect(g, 42, 20 + y, 12, 12, '2');
+    rect(g, 47, 23 + y, 8, 4, 'a');
+    put(g, 52, 24 + y, 'w');
+    line(g, 42, 20 + y, 53, 20 + y, '3');
+    // Manipulator arms from the harness: back arm raised high, front arm reaching forward.
+    const back = wind ? [[28, 60], [16, 40], [10, 18]] : strike ? [[28, 60], [20, 44], [24, 28]] : [[28, 60], [16, 46], [12, 30]];
+    const front = wind ? [[68, 60], [78, 50], [72, 36]] : strike ? [[68, 60], [80, 50], [93, 46]] : [[68, 60], [82, 52], [86, 40]];
+    for (const pts of [back, front]) {
+        thick(g, pts.map(([x, yy]) => [x, yy + y]), '2', 4);
+        ellipse(g, pts[1][0] + 1, pts[1][1] + 1 + y, 3, 3, '3');
+        const [cx, cyy] = pts[2];
+        const open = wind ? 3 : 1;
+        line(g, cx, cyy + y, cx + 4, cyy - 3 - open + y, 'a');
+        line(g, cx, cyy + y, cx + 4, cyy + 3 + open + y, 'a');
+        if (wind && f === 1) put(g, cx + 2, cyy + y, 'w');
+    }
+    if (strike) sparks(g, [[94, 44 + y, 'w'], [90, 52 + y, 'b']]);
+    // Holographic shield console floating in front of him.
+    for (let yy = 34; yy <= 50; yy++) put(g, 62, yy + y, 'a');
+    for (let yy = 34; yy <= 50; yy += 4) line(g, 58, yy + y, 62, yy + y, 'a');
+    return outline(g);
+}
+
+const BOSSES = [
+    ['vault_guardian', 96, { a: '#FF0055', b: '#00F0FF' }, vaultGuardian],
+    ['chronos_phantom', 96, { a: '#00F0FF', b: '#FF007F' }, chronosPhantom],
+    ['warden_prime', 128, { a: '#9900FF', b: '#FF007F' }, wardenPrime],
+    ['dr_vance', 96, { a: '#00FF66', b: '#FFE600' }, drVance],
+];
+for (const [id, size, accents, draw] of BOSSES) {
+    for (const p of [1, 2]) ENEMIES[`${id}_p${p}`] = { w: size, h: size, accents, draw: (s, f) => draw(s, f, p === 2) };
+}
+
 // ------------------------------------------------------------ output
 function framesOf(e) {
     const out = {};
@@ -680,22 +1005,16 @@ function framesOf(e) {
 
 const all = Object.fromEntries(Object.entries(ENEMIES).map(([k, e]) => [k, { ...e, frames: framesOf(e) }]));
 
-let js = '// Generated by scripts/gen-enemy-art.mjs: edit the drawing there and re-run it.\n';
-js += '// Regular enemies, one string row per pixel row (palette: src/art/enemySprites.js).\n';
-js += '// Frames per enemy: idle 2, move 4, attack 4 (0-1 wind-up, 2-3 strike), death 3.\n';
-js += '/* eslint-disable */\nexport const ENEMY_ART = {\n';
-for (const [k, e] of Object.entries(all)) {
-    js += `${k}: {\nw: ${e.w}, h: ${e.h}, accents: ${JSON.stringify(e.accents).replace(/"(\w)":/g, '$1: ').replace(/,/g, ', ').replace(/"/g, "'")},\nframes: {\n`;
-    for (const [state] of STATES) {
-        js += `${state}: [\n`;
-        for (const fr of e.frames[state]) js += `[\n${fr.map((r) => `'${r.join('')}',`).join('\n')}\n],\n`;
-        js += '],\n';
-    }
-    js += '},\n},\n';
-}
-js += '};\n';
-writeFileSync(OUT, js.replace(/\n/g, '\r\n'));
-console.log('wrote', OUT, (js.length / 1024).toFixed(0) + ' KB');
+// JSON, one frame row per line: { type: { w, h, accents, frames: { idle: [[rows]], ... } } }.
+// Loaded by the Phaser loader (src/sprites.js preloadSprites), so it stays out of the JS bundle.
+const data = Object.fromEntries(Object.entries(all).map(([k, e]) => [k, {
+    w: e.w, h: e.h, accents: e.accents,
+    frames: Object.fromEntries(STATES.map(([s]) => [s, e.frames[s].map((fr) => fr.map((r) => r.join('')))])),
+}]));
+const json = JSON.stringify(data, null, 1);
+mkdirSync(dirname(OUT), { recursive: true });
+writeFileSync(OUT, json.replace(/\n/g, '\r\n') + '\r\n');
+console.log('wrote', OUT, (json.length / 1024).toFixed(0) + ' KB');
 
 // ------------------------------------------------------------ preview (optional)
 const pi = process.argv.indexOf('--preview');

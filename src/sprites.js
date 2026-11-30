@@ -10,7 +10,7 @@
 import { CONFIG } from './config.js';
 import { CHARACTERS as CHARACTER_DATA, CHARACTER_ORDER, HERO_SHEET_ROWS } from './data/characters.js';
 import { MAPS } from './data/maps.js';
-import { createEnemySprites } from './art/enemySprites.js';
+import { createEnemySprites, ENEMY_FRAMES_KEY, ENEMY_FRAMES_URL } from './art/enemySprites.js';
 
 export const SPRITE_SCALE = 2; // 32x32 -> 64x64 on screen, figure ~60px tall
 export const TILE_SCALE = 2;   // 16x16 -> 32x32 blocks
@@ -48,6 +48,8 @@ export function preloadSprites(scene) {
     scene.load.image('platform', 'platform.png');
     scene.load.image('bg-far', 'sheets/bg-far.png');
     scene.load.image('bg-towers', 'sheets/bg-towers.png');
+    // Enemy / boss pixel-art frames (src/art/enemySprites.js builds the sheets from them).
+    if (!scene.cache.json.exists(ENEMY_FRAMES_KEY)) scene.load.json(ENEMY_FRAMES_KEY, ENEMY_FRAMES_URL);
     for (const [key, [file]] of Object.entries(ANIMS)) {
         scene.load.spritesheet(sheetKey(key), file, FRAME);
     }
@@ -155,7 +157,11 @@ export function skinPlatform(scene, rect, key = 'platform') {
  * from the owner's state.
  */
 export class CharacterSkin {
-    constructor(scene, owner, kind, { baseTint = null, scale = SPRITE_SCALE, anim = null } = {}) {
+    /**
+     * phase2: { anim, when(owner) } swaps the animation prefix (a boss's _p2 sheet) the
+     * first frame when(owner) is true; it never swaps back.
+     */
+    constructor(scene, owner, kind, { baseTint = null, scale = SPRITE_SCALE, anim = null, phase2 = null } = {}) {
         this.scene = scene;
         this.owner = owner;
         this.kind = kind; // 'player' | 'enemy'
@@ -169,6 +175,7 @@ export class CharacterSkin {
             : { idle: 'idle', run: 'run', jump: 'jump', fall: 'fall', attack: own ? 'slash' : 'attack', dash: own ? 'dash' : 'run', hit: 'hit', death: 'death' };
         this.hitbox = owner.sprite;
         this.baseTint = baseTint;
+        this.phase2 = phase2;
         // Kit and hero sheets: body centre 1.5 source px left of frame centre. Enemy art is centred.
         this.bodyOffsetX = kind === 'enemy' && own ? 0 : -1.5 * scale;
         this.lastHp = owner.hp;
@@ -228,6 +235,7 @@ export class CharacterSkin {
             s.clearTint();
         }
 
+        if (this.phase2 && this.anim !== this.phase2.anim && this.phase2.when(this.owner)) this.anim = this.phase2.anim;
         this.syncAnimSpeed();
         this.play(this.kind === 'player' ? this.pickPlayerAnim(time) : this.pickEnemyAnim());
     }

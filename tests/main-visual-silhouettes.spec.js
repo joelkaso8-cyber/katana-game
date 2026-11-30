@@ -7,7 +7,10 @@ import { test, expect } from '@playwright/test';
 const REGULAR = ['rusher', 'gunner', 'drone', 'turret', 'stalker', 'aegis', 'sniper', 'swarm'];
 // brute is a mini-boss sheet now (72x72); counted once.
 const MINI_BOSSES = ['brute', 'splitter', 'splitter_clone', 'cyber_samurai', 'tesla_warden'];
-const TYPES = [...REGULAR, ...MINI_BOSSES];
+// Campaign bosses (part 3): a phase 1 and a phase 2 sheet each.
+const BOSS_IDS = ['vault_guardian', 'chronos_phantom', 'warden_prime', 'dr_vance'];
+const BOSSES = BOSS_IDS.flatMap((b) => [`${b}_p1`, `${b}_p2`]);
+const TYPES = [...REGULAR, ...MINI_BOSSES, ...BOSSES];
 const STATES = ['idle', 'move', 'attack', 'death'];
 
 async function boot(page) {
@@ -46,23 +49,25 @@ test('every enemy, mini-boss, clone and Warden sheet is valid: 13 frames, idle /
     expect(errors).toEqual([]);
 });
 
-test('sprite generation for all 13 sets fits the 150 ms boot budget, at native sizes', async ({ page }) => {
+test('sprite generation for the full roster (21 sheets) fits the 300 ms boot budget, at native sizes', async ({ page }) => {
     await boot(page);
     const { stats, sizes } = await page.evaluate(async () => {
         const m = await import('/src/art/enemySprites.js');
-        const { ENEMY_ART } = await import('/src/art/enemyFrames.js');
-        return { stats: m.ENEMY_ART_STATS, sizes: Object.fromEntries(Object.entries(ENEMY_ART).map(([k, a]) => [k, [a.w, a.h]])) };
+        const all = window.__NEON.cache.json.get(m.ENEMY_FRAMES_KEY);
+        return { stats: m.ENEMY_ART_STATS, sizes: Object.fromEntries(Object.entries(all).map(([k, a]) => [k, [a.w, a.h]])) };
     });
     expect(sizes).toMatchObject({
         brute: [72, 72], splitter: [68, 68], splitter_clone: [40, 40], cyber_samurai: [64, 64], tesla_warden: [64, 64],
+        vault_guardian_p1: [96, 96], vault_guardian_p2: [96, 96], chronos_phantom_p1: [96, 96], chronos_phantom_p2: [96, 96],
+        warden_prime_p1: [128, 128], warden_prime_p2: [128, 128], dr_vance_p1: [96, 96], dr_vance_p2: [96, 96],
     });
     expect(Object.keys(sizes).sort()).toEqual([...TYPES].sort());
-    expect(stats.sheets).toBe(13);
+    expect(stats.sheets).toBe(21);
     expect(stats.invalid).toBe(0);
-    expect(stats.ms).toBeLessThanOrEqual(150);
+    expect(stats.ms).toBeLessThanOrEqual(300);
 });
 
-test('no two sets share a silhouette: 16x16 alpha-mask IoU < 0.75 for every pair', async ({ page }) => {
+test('no two characters share a silhouette (IoU < 0.75); a boss\'s own _p1 / _p2 still differ (IoU < 0.96)', async ({ page }) => {
     await boot(page);
     const { masks, pairs } = await page.evaluate((types) => {
         const game = window.__NEON;
@@ -101,8 +106,13 @@ test('no two sets share a silhouette: 16x16 alpha-mask IoU < 0.75 for every pair
         return { masks, pairs };
     }, TYPES);
     for (const t of TYPES) expect(masks[t].reduce((s, v) => s + v, 0), t).toBeGreaterThan(20);
-    expect(pairs).toHaveLength(78);
-    for (const [a, b, iou] of pairs) expect(iou, `${a} vs ${b}`).toBeLessThan(0.75);
+    expect(pairs).toHaveLength(210);
+    const boss = (k) => k.replace(/_p[12]$/, '');
+    const samePhasePair = ([a, b]) => a !== b && a.endsWith('_p1') && b.endsWith('_p2') && boss(a) === boss(b);
+    const phasePairs = pairs.filter(samePhasePair);
+    expect(phasePairs.map(([a]) => boss(a))).toEqual(BOSS_IDS);
+    for (const [a, b, iou] of phasePairs) expect(iou, `${a} vs ${b} (phase delta)`).toBeLessThan(0.96);
+    for (const [a, b, iou] of pairs.filter((p) => !samePhasePair(p))) expect(iou, `${a} vs ${b}`).toBeLessThan(0.75);
 });
 
 test('spawned enemies, the Splitter and its clones wear their own sheet at scale 1, untinted', async ({ page }) => {
@@ -160,6 +170,49 @@ test('biome Wardens wear their sheet by base: phantom -> cyber_samurai, guardian
     });
     expect(r.phantom).toEqual({ tex: 'nk-enemy-cyber_samurai', scale: 1, tint: null, anim: 'nk-enemy-cyber_samurai-attack' });
     expect(r.guardian).toEqual({ tex: 'nk-enemy-tesla_warden', scale: 1, tint: null, anim: 'nk-enemy-tesla_warden-attack' });
+});
+
+test('campaign bosses spawn on their _p1 sheet and swap to _p2 once a hit takes them to 50% HP; no console errors', async ({ page }) => {
+    test.setTimeout(60_000);
+    const errors = await boot(page);
+    const r = await page.evaluate(async () => {
+        const { CONFIG } = await import('/src/config.js');
+        const g = window.__NEON.scene.getScene('Game');
+        g.player.invincibleUntil = 1e15;
+        const frame = () => new Promise((res) => setTimeout(res, 60));
+        const look = (b) => ({ tex: b.skin.sprite.texture.key, scale: b.skin.sprite.scaleX, tint: b.skin.baseTint });
+        const out = {};
+        for (const name of ['VAULT GUARDIAN', 'CHRONOS PHANTOM', 'WARDEN PRIME', 'DR. VANCE']) {
+            const waveIndex = CONFIG.WAVES.findIndex((w) => w.boss && w.boss.name === name);
+            const prev = g.boss;
+            g.spawnBoss({ ...CONFIG.WAVES[waveIndex].boss }, waveIndex);
+            const t0 = performance.now();
+            while ((!g.boss || g.boss === prev) && performance.now() - t0 < 5000) await frame();
+            const b = g.boss;
+            await frame();
+            const p1 = look(b);
+            // One real hit from just above half HP takes it to phase 2.
+            b.hp = Math.floor(b.maxHp * 0.5) + 1;
+            b.invincibleUntil = 0;
+            b.takeHit(b.sprite.x - 20, 1, 2);
+            const t1 = performance.now();
+            while (b.skin.sprite.texture.key === p1.tex && performance.now() - t1 < 2000) await frame();
+            out[name] = { p1, p2: look(b), half: b.hp <= b.maxHp * 0.5, anim: b.skin.sprite.anims.currentAnim && b.skin.sprite.anims.currentAnim.key };
+            b.hp = 0;
+            b.dead = true; // out of the way of the next boss
+            b.skin.destroy();
+            b.sprite.destroy();
+            g.enemies = g.enemies.filter((e) => e !== b);
+        }
+        return out;
+    });
+    for (const [name, id] of [['VAULT GUARDIAN', 'vault_guardian'], ['CHRONOS PHANTOM', 'chronos_phantom'], ['WARDEN PRIME', 'warden_prime'], ['DR. VANCE', 'dr_vance']]) {
+        expect(r[name].p1, name).toEqual({ tex: `nk-enemy-${id}_p1`, scale: 1, tint: null });
+        expect(r[name].p2, name).toEqual({ tex: `nk-enemy-${id}_p2`, scale: 1, tint: null });
+        expect(r[name].half, name).toBe(true);
+        expect(r[name].anim, name).toMatch(new RegExp(`^nk-enemy-${id}_p2-`));
+    }
+    expect(errors).toEqual([]);
 });
 
 test('a malformed frame never throws: it logs "Invalid sprite frame" and renders the magenta checkerboard', async ({ page }) => {

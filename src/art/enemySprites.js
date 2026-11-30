@@ -1,17 +1,20 @@
-// Regular-enemy sprite sheets, rendered once at boot from the string-row matrices in
-// ./enemyFrames.js (designed in scripts/gen-enemy-art.mjs). Each palette character
-// is decoded to a 32-bit RGBA value once; frames are written straight into an
-// ImageData buffer and blitted with putImageData (no per-pixel fillRect).
+// Enemy, mini-boss, Warden and campaign-boss sprite sheets, rendered once at boot from
+// the string-row matrices in public/assets/enemies/enemy-frames.json (designed in
+// scripts/gen-enemy-art.mjs; the Phaser loader fetches it in preloadSprites, so the
+// frame data stays out of the JS bundle). Each palette character is decoded to a
+// 32-bit RGBA value once; frames are written straight into an ImageData buffer and
+// blitted with putImageData (no per-pixel fillRect).
 //
 // A frame that fails validation (wrong height, a row of the wrong width, a character
 // missing from the palette) never throws: it logs "Invalid sprite frame [...]" and
-// that cell becomes a magenta / black 4x4 checkerboard, so the game still boots.
-import { ENEMY_ART } from './enemyFrames.js';
+// that cell becomes a magenta / black 4x4 checkerboard, so the game still boots. If
+// the file itself fails to load, no sheet is built and enemies keep the kit sprite.
 
 export const BASE_PALETTE = { '.': 'rgba(0,0,0,0)', '1': '#1A1D2E', '2': '#3A3F5C', '3': '#8A90B5', w: '#FFFFFF' };
 // [state, frames, fps, repeat]. Sheet columns follow this order: idle 0-1, move 2-5, attack 6-9, death 10-12.
 export const ENEMY_STATES = [['idle', 2, 4, -1], ['move', 4, 8, -1], ['attack', 4, 8, 0], ['death', 3, 8, 0]];
-export const ENEMY_ART_TYPES = Object.keys(ENEMY_ART);
+export const ENEMY_FRAMES_KEY = 'nk-enemy-frames';
+export const ENEMY_FRAMES_URL = 'assets/enemies/enemy-frames.json';
 export const enemyArtKey = (type) => `nk-enemy-${type}`;
 /** Timing of the last generation (tests read it): { ms, sheets, invalid }. */
 export const ENEMY_ART_STATS = { ms: 0, sheets: 0, invalid: 0 };
@@ -83,10 +86,12 @@ export function renderSheet(type, art) {
  * death animations. Textures and animations are global, so a second call is a no-op.
  */
 export function createEnemySprites(scene) {
+    const all = scene.cache.json.get(ENEMY_FRAMES_KEY);
+    if (!all) return;
     const t0 = performance.now();
     let sheets = 0;
     let invalid = 0;
-    for (const [type, art] of Object.entries(ENEMY_ART)) {
+    for (const [type, art] of Object.entries(all)) {
         const key = enemyArtKey(type);
         if (scene.textures.exists(key)) continue;
         const sheet = renderSheet(type, art);
