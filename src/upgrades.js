@@ -32,6 +32,15 @@ export function isAutomatedBrowser() {
     return typeof navigator !== 'undefined' && navigator.webdriver === true;
 }
 
+/**
+ * Between-wave screens added later (the shard shop) skip themselves under automation
+ * exactly like the perk draft (isAutomatedBrowser), unless a test sets
+ * window.__NK_FORCE_MODAL__ = true to exercise the screen.
+ */
+export function shouldAutoSkip() {
+    return isAutomatedBrowser() && !(typeof window !== 'undefined' && window.__NK_FORCE_MODAL__ === true);
+}
+
 function readCount(key, max = Infinity) {
     const n = Storage.getNumber(key);
     if (n === null || n < 0) return 0;

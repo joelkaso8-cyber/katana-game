@@ -9,6 +9,7 @@ export class TimeController {
         this.hitstopEndRealTime = 0;
         this.currentBoost = 1;
         this.drainMultiplier = 1; // Chronos Overflow lowers it
+        this.rechargeMult = 1;    // shard shop FOCUS raises it (this run only)
     }
 
     triggerHitstop(ms) {
@@ -41,7 +42,7 @@ export class TimeController {
             this.slowmoActive = false;
             this.slowmoEnergy = Math.min(
                 this.maxEnergy,
-                this.slowmoEnergy + (CONFIG.SLOWMO_RECHARGE * deltaMs) / 1000
+                this.slowmoEnergy + (CONFIG.SLOWMO_RECHARGE * this.rechargeMult * deltaMs) / 1000
             );
         }
 

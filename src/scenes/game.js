@@ -21,6 +21,7 @@ import { firstKeyEvent } from '../keyonce.js';
 import { CHARACTERS, PASSIVES, resolveCharacter, characterMaxHp } from '../characters.js';
 import { CHARACTERS as CHARACTER_DATA } from '../data/characters.js';
 import { settings } from '../settings.js';
+import { SHOP_UPGRADES } from '../data/shop.js';
 import { HookBus } from '../systems/HookBus.js';
 import { AbilityController } from '../systems/AbilitySystem.js';
 import { getLoadout, resolveRunConfig } from '../loadout.js';
@@ -35,7 +36,7 @@ import { Hazards } from '../hazards.js';
 import { Arena } from '../arena.js';
 import { Props } from '../props.js';
 import {
-    loadUpgrades, effectiveStats, addShards, getShards, isAutomatedBrowser, getEquippedWeapon,
+    loadUpgrades, effectiveStats, addShards, getShards, isAutomatedBrowser, shouldAutoSkip, getEquippedWeapon,
 } from '../upgrades.js';
 import {
     preloadSprites, createAnimations, CharacterSkin, SPRITE_SCALE,
@@ -185,6 +186,10 @@ export class GameScene extends Phaser.Scene {
         this.shardsEarned = 0;
         this.shardsAwarded = false;
         this.runShards = 0;          // shards picked up / dropped this run, banked at the end
+        this.shopActive = false;     // between-wave shard shop open
+        this.shopResolve = null;
+        this.shopBought = {};        // upgrade id -> times bought this run
+        this.shopDamageMult = 1;     // shard shop EDGE
         this.shardFraction = 0;      // remainder from multiplied kill drops
 
         // Combo rank, run-only perks, chest buff, Arcane Slash waves.
@@ -393,6 +398,8 @@ export class GameScene extends Phaser.Scene {
             this.perkSelectActive = false;
             this.perkOffers = null;
             this.perkResolve = null; // a restart never resolves the old run's card promise
+            this.shopActive = false;
+            this.shopResolve = null; // nor the old run's shop promise
             this.skillSelectActive = false;
             this.skillOffers = null;
             this.pendingLevelUps = 0;
@@ -1554,7 +1561,8 @@ export class GameScene extends Phaser.Scene {
         return this.stats.damage
             * (this.perks.heavyBlade ? CONFIG.HEAVY_BLADE_DAMAGE_MULT : 1)
             * (this.overdriveActive() ? CONFIG.OVERDRIVE_DAMAGE_MULT : 1)
-            * (this.flowStateActive() ? 1 + PASSIVES.FLOW_STATE.damageBonus : 1);
+            * (this.flowStateActive() ? 1 + PASSIVES.FLOW_STATE.damageBonus : 1)
+            * (this.shopDamageMult || 1);
     }
 
     /** Damage of a cut (slash or Arcane Slash crescent): base damage x the weapon's multiplier. */
@@ -1743,6 +1751,70 @@ export class GameScene extends Phaser.Scene {
             audio.playLevelUp();
             this.events.emit('perk-select', { wave: this.currentWave + 1, offers });
         });
+    }
+
+
+    // ----- Between-wave shard shop -----
+    // After the perk draft, if the run holds enough shards for something: run-only
+    // upgrades bought with this run's shards (what is spent is not banked at the end).
+    // Prices rise 50% per purchase. Skipped under automation (shouldAutoSkip), the same
+    // way the perk draft is, so wave-progression tests never stall here.
+
+    shopPrice(id) {
+        const u = SHOP_UPGRADES.find((x) => x.id === id);
+        return Math.round(u.cost * Math.pow(1.5, this.shopBought[id] || 0));
+    }
+
+    shopOffers() {
+        return SHOP_UPGRADES.map((u) => ({ id: u.id, name: u.name, desc: u.desc, price: this.shopPrice(u.id), owned: this.shopBought[u.id] || 0 }));
+    }
+
+    /** Resolves when the player leaves the shop (at once when skipped or nothing is affordable). */
+    offerShop() {
+        if (shouldAutoSkip()) return Promise.resolve();
+        const ui = this.scene.get('UI');
+        const cheapest = Math.min(...SHOP_UPGRADES.map((u) => this.shopPrice(u.id)));
+        if (!ui || !this.scene.isActive('UI') || this.runShards < cheapest) return Promise.resolve();
+        return new Promise((resolve) => {
+            this.shopActive = true;
+            this.shopResolve = resolve;
+            if (!this.physics.world.isPaused) this.physics.world.pause();
+            this.time.paused = true;
+            this.events.emit('shop-open', { offers: this.shopOffers(), shards: this.runShards });
+        });
+    }
+
+    /** Buys one upgrade: 'bought', 'poor' or 'unknown'. */
+    buyShopUpgrade(id) {
+        const u = SHOP_UPGRADES.find((x) => x.id === id);
+        if (!u || !this.shopActive) return 'unknown';
+        const price = this.shopPrice(id);
+        if (this.runShards < price) return 'poor';
+        this.runShards -= price;
+        this.shopBought[id] = (this.shopBought[id] || 0) + 1;
+        if (id === 'vitality') {
+            for (const pl of this.players) { pl.maxHp += 10; pl.hp = Math.min(pl.maxHp, pl.hp + 10); }
+        } else if (id === 'quickstep') {
+            for (const pl of this.players) pl.dashCooldownMult *= 0.9;
+        } else if (id === 'edge') {
+            this.shopDamageMult += 0.15;
+        } else if (id === 'focus') {
+            this.timeController.rechargeMult *= 1.2;
+        }
+        this.events.emit('shop-update', { offers: this.shopOffers(), shards: this.runShards });
+        return 'bought';
+    }
+
+    closeShop() {
+        if (!this.shopActive) return;
+        this.shopActive = false;
+        this.time.paused = false;
+        for (const p of this.players) p.prevJ = p.prevLeftClick = p.prevSpace = p.prevW = p.prevShift = p.prevRightClick = true;
+        if (!this.gameOver && !this.victory && this.physics.world.isPaused) this.physics.world.resume();
+        this.events.emit('shop-close');
+        const resolve = this.shopResolve;
+        this.shopResolve = null;
+        if (resolve) resolve();
     }
 
     choosePerk(id) {
@@ -2071,6 +2143,7 @@ export class GameScene extends Phaser.Scene {
             if (!live()) return;
             const nextWaveIndex = this.currentWave + 1;
             this.offerPerks()
+                .then(() => (live() ? this.offerShop() : null))
                 .then(() => (live() ? this.playWaveComms(nextWaveIndex) : null))
                 .then(() => {
                     if (!live()) return;
@@ -2099,6 +2172,7 @@ export class GameScene extends Phaser.Scene {
             if (!live()) return;
             let chain = Promise.resolve();
             for (let i = 0; i < drafts; i++) chain = chain.then(() => (live() ? this.offerPerks() : null));
+            chain = chain.then(() => (live() ? this.offerShop() : null));
             chain.then(() => {
                 if (!live()) return;
                 this.currentWave += 1;
