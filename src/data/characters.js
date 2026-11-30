@@ -14,11 +14,18 @@
 // px frames, `columns` wide, one row per animation in `rows` order:
 // [name, frames, frameRate, repeat]. Animation keys are `${anim}-${name}`
 // (e.g. phantom-idle); the texture key is `sheet`. Made by scripts/gen-nk-assets.mjs.
+//
+// Cyber Arena heroes (SWORDSMAN, CYBER_NINJA) add three optional fields:
+//   parryWindowMs     how long their DEFLECT ability holds (others use its default)
+//   stats.damageTaken multiplier on damage they take (1 = unchanged)
+//   trailColor        dash speed lines, sparks and Chrono Shift echoes
+// and unlock { starter: true }: always playable, never written to the saved unlock
+// list (a fresh save still owns only KAZE, see save.js isStarterCharacter).
 export const HERO_SHEET_ROWS = [
     ['idle', 4, 6, -1], ['run', 8, 12, -1], ['jump', 3, 10, 0], ['fall', 2, 8, -1],
     ['slash', 4, 24, 0], ['dash', 4, 16, -1], ['hit', 2, 12, 0], ['death', 6, 10, 0],
 ];
-export const CHARACTER_ORDER = ['KAZE', 'VEX', 'TITAN_X', 'NYX', 'PHANTOM', 'VOLT', 'RAZE', 'WRAITH'];
+export const CHARACTER_ORDER = ['KAZE', 'VEX', 'TITAN_X', 'NYX', 'PHANTOM', 'VOLT', 'RAZE', 'WRAITH', 'SWORDSMAN', 'CYBER_NINJA'];
 export const DEFAULT_CHARACTER_ID = 'KAZE';
 
 export const CHARACTERS = {
@@ -175,5 +182,47 @@ export const CHARACTERS = {
             params: { deflectDamageMult: 2 },
         },
         unlock: { wave: 25, shards: 1000 },
+    },
+    SWORDSMAN: {
+        id: 'SWORDSMAN',
+        name: 'SWORDSMAN',
+        subtitle: 'NEON RONIN',
+        blurb: 'Plated ronin with a gold scarf. Slow to dash, hard to break.',
+        stats: { hp: 1.15, speed: 0.95, dashCooldown: 1.2, jumpPower: 1, gravity: 1.05, airControl: 0.95, reach: 1.1, airDashBonus: 0, damageTaken: 0.9 },
+        silhouette: { colors: [0xffe600, 0x2a3a3a], accentHex: '#ffe600', tint: null, shapeHint: 'armoured ronin, topknot, cyan visor, gold scarf' },
+        art: { sheet: 'nk-hero-swordsman', file: 'assets/characters/swordsman.png', anim: 'swordsman', frameSize: 32, columns: 8 },
+        parryWindowMs: 200,
+        trailColor: 0xffe600,
+        startingWeaponId: 'NEON_KATANA',
+        startingAbilityId: 'DEFLECT',
+        passive: {
+            id: 'STEADFAST',
+            name: 'STEADFAST',
+            description: 'Takes 10% less damage. Deflect holds for 200 ms.',
+            hooks: ['onDamaged'],
+            params: { damageTakenMult: 0.9, parryWindowMs: 200 },
+        },
+        unlock: { starter: true },
+    },
+    CYBER_NINJA: {
+        id: 'CYBER_NINJA',
+        name: 'CYBER NINJA',
+        subtitle: 'CIRCUIT SHADOW',
+        blurb: 'Black circuit suit, pink trace lines. Fast and fragile.',
+        stats: { hp: 0.9, speed: 1.2, dashCooldown: 0.8, jumpPower: 1.05, gravity: 1, airControl: 1.15, reach: 0.95, airDashBonus: 0, damageTaken: 1.1 },
+        silhouette: { colors: [0xff007f, 0x15121c], accentHex: '#ff007f', tint: null, shapeHint: 'masked ninja, black suit, pink circuit lines' },
+        art: { sheet: 'nk-hero-cyberninja', file: 'assets/characters/cyberninja.png', anim: 'cyberninja', frameSize: 32, columns: 8 },
+        parryWindowMs: 150,
+        trailColor: 0xff007f,
+        startingWeaponId: 'GRAVITY_DAGGER',
+        startingAbilityId: 'CHRONO_SHIFT',
+        passive: {
+            id: 'SHADOW_RUSH',
+            name: 'SHADOW RUSH',
+            description: 'Takes 10% more damage. Dashes leave pink speed lines and sparks.',
+            hooks: ['onDash'],
+            params: { damageTakenMult: 1.1, parryWindowMs: 150 },
+        },
+        unlock: { starter: true },
     },
 };

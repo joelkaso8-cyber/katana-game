@@ -67,6 +67,17 @@ export function preloadSprites(scene) {
 /** The animation key of a hero's sheet row, e.g. heroAnimKey('phantom', 'slash') = 'phantom-slash'. */
 export const heroAnimKey = (anim, name) => `${anim}-${name}`;
 
+/**
+ * What a hero's menu / loadout preview plays: its own sheet's idle row, or for the
+ * kit heroes (no art) the kit's idle strip with the tint they get in a run.
+ */
+export function heroPreview(id) {
+    const c = CHARACTER_DATA[id];
+    if (!c) return null;
+    if (c.art) return { texture: c.art.sheet, anim: heroAnimKey(c.art.anim, 'idle'), tint: null };
+    return { texture: sheetKey('player-idle'), anim: 'player-idle', tint: c.silhouette.tint };
+}
+
 /** Registers every animation once (the manager is global, so restarts reuse them). */
 export function createAnimations(scene) {
     for (const [key, [, frameRate, repeat]] of Object.entries(ANIMS)) {
@@ -225,6 +236,9 @@ export class CharacterSkin {
         else if (tc && tc.slowmoActive) {
             rate = this.kind === 'player' ? CONFIG.PLAYER_SLOWMO_FACTOR : CONFIG.WORLD_TIMESCALE;
         }
+        // Chrono Shift slows enemies only (src/systems/ChronoField.js).
+        const chrono = this.scene.chrono;
+        if (this.kind !== 'player' && chrono && chrono.active) rate *= chrono.timeModifier;
         this.sprite.anims.timeScale = rate;
     }
 

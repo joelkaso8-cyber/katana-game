@@ -37,8 +37,9 @@ test.describe('src/data registries', () => {
         // Characters, abilities and maps grew from 4 to 8 (Phantom, Volt, Raze, Wraith;
         // their signature abilities; Skyrail, Reactor Core, Data Spire, Junkyard).
         const sets = [
-            [CHARACTERS, CHARACTER_ORDER, 8], [WEAPONS, WEAPON_ORDER, 4],
-            [ABILITIES, ABILITY_ORDER, 8], [MAPS, MAP_ORDER, 8],
+            // Cyber Arena: +2 heroes, +3 weapons, +2 abilities, +3 maps.
+            [CHARACTERS, CHARACTER_ORDER, 10], [WEAPONS, WEAPON_ORDER, 7],
+            [ABILITIES, ABILITY_ORDER, 10], [MAPS, MAP_ORDER, 11],
         ];
         for (const [reg, order, size] of sets) {
             expect(order).toHaveLength(size);
@@ -116,7 +117,7 @@ test.describe('src/data registries', () => {
     });
 
     test('abilities match the spec shape', () => {
-        const cds = { SHADOW_DECOY: 8, EMP_SHOCKWAVE: 10, PHASE_BLINK: 7, GRAVITY_WELL: 12, VOID_STEP: 6, THUNDER_STRIKE: 10, CLUSTER_CHARGE: 9, PHASE_SHOT: 7 };
+        const cds = { SHADOW_DECOY: 8, EMP_SHOCKWAVE: 10, PHASE_BLINK: 7, GRAVITY_WELL: 12, VOID_STEP: 6, THUNDER_STRIKE: 10, CLUSTER_CHARGE: 9, PHASE_SHOT: 7, CHRONO_SHIFT: 8, DEFLECT: 1.2 };
         for (const a of Object.values(ABILITIES)) {
             expect(a.cooldownSec).toBe(cds[a.id]);
             expect(EFFECT_TYPES).toContain(a.effectType);
@@ -125,7 +126,7 @@ test.describe('src/data registries', () => {
             expect(a.hudCooldownRing).toBe(true);
             expect(Object.keys(a.params).length).toBeGreaterThan(0);
         }
-        expect(new Set(Object.values(ABILITIES).map((a) => a.effectType)).size).toBe(8);
+        expect(new Set(Object.values(ABILITIES).map((a) => a.effectType)).size).toBe(10);
     });
 
     test('maps: shape, bounds, reachable ledges, safe spawn', () => {

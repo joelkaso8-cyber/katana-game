@@ -119,6 +119,45 @@ export const BIOME_WAVES = {
             WARDEN_WAVE,
         ],
     },
+    CYBER_CITY: {
+        waves: [
+            { enemies: { rusher: 3, gunner: 1 }, elite: 0 },
+            { enemies: { rusher: 2, gunner: 2, drone: 1 }, elite: 0 },
+            WARDEN_WAVE,
+            { enemies: { rusher: 3, gunner: 2, sniper: 1 }, elite: 0.1 },
+            { enemies: { rusher: 3, gunner: 2, stalker: 1 }, elite: 0.12 },
+            WARDEN_WAVE,
+            { enemies: { rusher: 4, gunner: 2, drone: 2, sniper: 1 }, elite: 0.16 },
+            { enemies: { rusher: 3, gunner: 3, stalker: 1, drone: 1 }, elite: 0.2 },
+            WARDEN_WAVE,
+        ],
+    },
+    NEON_DOJO: {
+        waves: [
+            { enemies: { rusher: 4 }, elite: 0 },
+            { enemies: { rusher: 3, gunner: 1 }, elite: 0 },
+            WARDEN_WAVE,
+            { enemies: { rusher: 3, stalker: 1, gunner: 1 }, elite: 0.1 },
+            { enemies: { rusher: 3, aegis: 1, gunner: 1 }, elite: 0.12 },
+            WARDEN_WAVE,
+            { enemies: { rusher: 4, stalker: 2, gunner: 1 }, elite: 0.16 },
+            { enemies: { rusher: 3, aegis: 1, stalker: 1, sniper: 1 }, elite: 0.2 },
+            WARDEN_WAVE,
+        ],
+    },
+    BIO_LAB: {
+        waves: [
+            { enemies: { rusher: 2, gunner: 2 }, elite: 0 },
+            { enemies: { rusher: 2, gunner: 1, turret: 1 }, elite: 0 },
+            WARDEN_WAVE,
+            { enemies: { rusher: 3, gunner: 2, swarm: 1 }, elite: 0.1 },
+            { enemies: { rusher: 3, gunner: 1, brute: 1 }, elite: 0.12 },
+            WARDEN_WAVE,
+            { enemies: { rusher: 3, gunner: 2, swarm: 1, turret: 1 }, elite: 0.16 },
+            { enemies: { rusher: 3, gunner: 2, brute: 1, sniper: 1 }, elite: 0.2 },
+            WARDEN_WAVE,
+        ],
+    },
 };
 
 // Endless Rotation: biome k of the rotation holds waves [k*wavesPerBiome, (k+1)*wavesPerBiome);

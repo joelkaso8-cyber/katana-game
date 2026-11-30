@@ -13,7 +13,12 @@
 // an entry in data/hooks.js.
 // Step 0 of the three original weapons is their pre-Phase-2 single swing exactly:
 // width = 48 x reach, height 56, offsetX = 14 + width / 2 (tests/data-registries).
-export const WEAPON_ORDER = ['KATANA', 'HEAVY_CLAYMORE', 'TWIN_DAGGERS', 'RAIL_SPEAR'];
+export const WEAPON_ORDER = ['KATANA', 'HEAVY_CLAYMORE', 'TWIN_DAGGERS', 'RAIL_SPEAR', 'NEON_KATANA', 'CHRONO_BLADE', 'GRAVITY_DAGGER'];
+// Cyber Arena weapons (NEON_KATANA, CHRONO_BLADE, GRAVITY_DAGGER): cost 0, owned
+// from the start. Their numbers come from the brief's reach 64 / 80 / 44 px,
+// damage 10 / 14 / 6 and cooldown 220 / 320 / 120 ms, scaled to this game (the base
+// slash is 48 px, 1 blade damage, 220 ms). hitStopMs replaces CONFIG.HITSTOP on
+// their landed cuts; accent is the spark colour next to the trail colour.
 export const DEFAULT_WEAPON_ID = 'KATANA';
 // A chain resets when the next swing starts later than this after the last one.
 export const COMBO_CHAIN_RESET_MS = 450;
@@ -95,6 +100,68 @@ export const WEAPONS = {
             hook: 'onHit',
             description: 'Ignores armour and shields; knockback +60% on armoured foes.',
             params: { ignoresArmor: true, armoredKnockbackMult: 1.6, armoredTypes: ['turret', 'aegis', 'brute'] },
+        },
+    },
+    NEON_KATANA: {
+        id: 'NEON_KATANA',
+        name: 'NEON KATANA',
+        cost: 0,
+        blurb: 'Cyan edge, pink sparks. Every cut charges slow-mo.',
+        damage: 1, reach: 1.33, cooldown: 1, knockback: 1, tint: 0x00f0ff, comboGain: 1, moveSpeed: 1,
+        hitStopMs: 40, accent: 0xff007f,
+        comboChain: [
+            { anim: 'slash-low', hitbox: { w: 64, h: 56, offsetX: 46, offsetY: 0 }, dmgMult: 1, knockback: 280, parryWindowMs: 110 },
+            { anim: 'slash-high', hitbox: { w: 64, h: 60, offsetX: 46, offsetY: -4 }, dmgMult: 1, knockback: 280, parryWindowMs: 110 },
+            { anim: 'slash-finisher', hitbox: { w: 72, h: 64, offsetX: 50, offsetY: 0 }, dmgMult: 1.4, knockback: 380, parryWindowMs: 110 },
+        ],
+        swingSpeed: 1,
+        trail: { color: 0x00f0ff, style: 'arc' },
+        special: {
+            trait: 'neonCharge',
+            hook: 'onHit',
+            description: 'Every landed cut refunds 4% slow-mo energy.',
+            params: { focusRefund: 0.04 },
+        },
+    },
+    CHRONO_BLADE: {
+        id: 'CHRONO_BLADE',
+        name: 'CHRONO BLADE',
+        cost: 0,
+        blurb: 'Long, heavy thrusts. Hits wind your ability clock back.',
+        damage: 1.4, reach: 1.67, cooldown: 1.45, knockback: 1.2, tint: 0x00ffcc, comboGain: 1, moveSpeed: 0.95,
+        hitStopMs: 55, accent: 0x9ffff0,
+        comboChain: [
+            { anim: 'thrust', hitbox: { w: 80, h: 40, offsetX: 54, offsetY: -2 }, dmgMult: 1, knockback: 340, parryWindowMs: 90 },
+            { anim: 'thrust-charged', hitbox: { w: 88, h: 48, offsetX: 58, offsetY: -2 }, dmgMult: 1.25, knockback: 420, parryWindowMs: 90 },
+        ],
+        swingSpeed: 0.8,
+        trail: { color: 0x00ffcc, style: 'line' },
+        special: {
+            trait: 'chronoRefund',
+            hook: 'onHit',
+            description: 'Every landed cut takes 0.4 s off the ability cooldown.',
+            params: { chronoRefundMs: 400 },
+        },
+    },
+    GRAVITY_DAGGER: {
+        id: 'GRAVITY_DAGGER',
+        name: 'GRAVITY DAGGER',
+        cost: 0,
+        blurb: 'Short violet stabs, very fast. Cuts drag nearby enemies in.',
+        damage: 0.6, reach: 0.92, cooldown: 0.55, knockback: 0.6, tint: 0x8000ff, comboGain: 2, moveSpeed: 1.1,
+        hitStopMs: 25, accent: 0xc080ff,
+        comboChain: [
+            { anim: 'stab-left', hitbox: { w: 44, h: 52, offsetX: 36, offsetY: 0 }, dmgMult: 1, knockback: 160, parryWindowMs: 70 },
+            { anim: 'stab-right', hitbox: { w: 44, h: 48, offsetX: 36, offsetY: 0 }, dmgMult: 1, knockback: 160, parryWindowMs: 70 },
+            { anim: 'cross-cut', hitbox: { w: 50, h: 56, offsetX: 39, offsetY: 0 }, dmgMult: 1.25, knockback: 200, parryWindowMs: 70 },
+        ],
+        swingSpeed: 1.8,
+        trail: { color: 0x8000ff, style: 'twin-streak' },
+        special: {
+            trait: 'gravityPull',
+            hook: 'onHit',
+            description: 'Each cut pulls other grounded enemies within 180 px toward the target.',
+            params: { pullForce: 120, radius: 180 },
         },
     },
 };

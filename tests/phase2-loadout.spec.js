@@ -3,6 +3,10 @@
 // the Loadout Select screen (keyboard, controller, mouse; randomize; locked picks).
 import { test, expect } from '@playwright/test';
 
+// What a fresh save can play: the defaults plus the free Cyber Arena heroes and weapons.
+const FRESH_HEROES = ['KAZE', 'SWORDSMAN', 'CYBER_NINJA'];
+const FRESH_WEAPONS = ['KATANA', 'NEON_KATANA', 'CHRONO_BLADE', 'GRAVITY_DAGGER'];
+
 const INTRO_SEEN = 'neon_katana_intro_seen';
 
 function trackErrors(page) {
@@ -132,8 +136,12 @@ test('RunConfig: campaign / biome / endless resolve from maps.js; tampered saves
     });
     expect(out.clean).toEqual({ ability: 'PHASE_BLINK', biome: 'CAMPAIGN' });
     expect(out.refused).toBe(false);
-    // A fresh save owns only KAZE and KATANA: randomize never picks a locked option.
-    for (const r of out.random) expect(r).toMatchObject({ character: 'KAZE', weapon: 'KATANA' });
+    // A fresh save owns KAZE and KATANA plus the free Cyber Arena heroes and blades:
+    // randomize never picks a locked option.
+    for (const r of out.random) {
+        expect(FRESH_HEROES).toContain(r.character);
+        expect(FRESH_WEAPONS).toContain(r.weapon);
+    }
 });
 
 test('Loadout screen: START opens it; every column cycles through its registry in order', async ({ page }) => {
@@ -194,14 +202,16 @@ test('Loadout screen: a locked pick blocks DEPLOY with a message; randomize, ESC
     // Randomize only lands on playable picks.
     await page.keyboard.press('r');
     s = await loadoutState(page);
-    expect(s.selection).toMatchObject({ character: 'KAZE', weapon: 'KATANA' });
+    expect(FRESH_HEROES).toContain(s.selection.character);
+    expect(FRESH_WEAPONS).toContain(s.selection.weapon);
     expect(s.message).toBe('Randomized.');
 
     // Pick EMP + Sky Temple, ESC back to the menu: the picks are saved.
     await page.keyboard.press('3');
-    for (let i = 0; i < 8 && (await loadoutState(page)).selection.ability !== 'EMP_SHOCKWAVE'; i++) await page.keyboard.press('ArrowRight');
+    // Bounds = list sizes (10 abilities, 13 biome options with Cyber Arena).
+    for (let i = 0; i < 10 && (await loadoutState(page)).selection.ability !== 'EMP_SHOCKWAVE'; i++) await page.keyboard.press('ArrowRight');
     await page.keyboard.press('4');
-    for (let i = 0; i < 10 && (await loadoutState(page)).selection.biome !== 'SKY_TEMPLE'; i++) await page.keyboard.press('ArrowRight');
+    for (let i = 0; i < 13 && (await loadoutState(page)).selection.biome !== 'SKY_TEMPLE'; i++) await page.keyboard.press('ArrowRight');
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => window.__NEON.scene.isActive('MenuScene'));
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('neon_katana_save_v2')));

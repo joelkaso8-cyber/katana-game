@@ -91,6 +91,8 @@ tests/
 | Controller (fight) | Left stick or D-pad move (down drops), A jump (again in the air: double jump), X slash, B or RB dash, LT / RT / LB hold slow-mo |
 | Controller (screens) | D-pad / stick move the focus ring (repeats when held), A press it, B close, Start play, Y co-op, Back characters; in dialogue A advance, Y skip |
 | Menu: Characters | K (or the HERO button) |
+| Active ability | Q (Chrono Shift, Deflect and the others picked in the Loadout) |
+| Neon glow on / off | G in a run (saved; auto = on with a GPU, off on software WebGL) |
 
 ## Core mechanics
 
@@ -172,6 +174,10 @@ tests/
 - **Passives:** Flow State (Kairo: combo window ÷ 0.6, +20% damage at S rank), Afterimage (Vex: a dash through an enemy leaves a trail and refunds 50% of the dash), Kinetic Armor (Titan-09: every 3rd hit taken or parried fires a slam), Overclock (Nyx: a parry cuts the ability cooldown by 1.5 s and refunds 15% focus). They replace Shadow Trail, Quake and Arc.
 - **Weapons:** combo chains (hitbox, damage, knockback and parry window per swing) and traits: Cyber-Katana dash strike, Heavy Nodachi shield break and 2x reflected shots, Twin Kunai thrown kunai every 3rd hit, Plasma Rail-Spear goes through shields with extra knockback on armoured enemies. The Rail-Spear costs 150 shards in the Armory.
 - **Biomes:** a biome run loads that map's colours, ledges and gravity. Its hazards, Wardens, portals and the Endless rotation itself come in Phase 3. Until then a biome run uses the campaign wave list.
+
+## Cyber Arena expansion
+
+Two free heroes (SWORDSMAN, CYBER NINJA), three free weapons (NEON KATANA, CHRONO BLADE, GRAVITY DAGGER), two Q abilities (CHRONO SHIFT slows only enemies and their shots to 25% for 2.5 s; DEFLECT turns shots back and stuns melee attackers), dash speed lines for every hero, and three biome maps (CYBER CITY, NEON DOJO, BIO-ELECTRIC LAB). The Loadout screen is laid out as four neon quadrants. Code: `src/systems/ChronoField.js`, `src/systems/CombatResolver.js`, `src/vfx/glow.js`, `src/vfx/ArenaAtmosphere.js`, the new methods at the bottom of `src/vfx.js`; art from `scripts/gen-nk-assets.mjs`. Tests: `tests/cyber-arena.spec.js`. Details in CHANGELOG.md.
 
 ## Verify
 

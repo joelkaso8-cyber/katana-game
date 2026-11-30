@@ -255,6 +255,11 @@ export class Player {
         return performance.now() < this.invincibleUntil;
     }
 
+    /** Inside a DEFLECT window (set by the ability on run time, so pauses and hit-stop hold it). */
+    isParrying() {
+        return (this.parryUntil || 0) > (this.scene.runTime || 0);
+    }
+
     /** Blade width: the current swing's hitbox width x skill, aerial and character reach. */
     slashRange() {
         return this.currentSwing().hitbox.w
@@ -300,7 +305,12 @@ export class Player {
 
     /** source: 'melee' | 'bullet' | 'hazard' | 'enemy' (reported in the onDamaged hook). */
     takeDamage(amount, fromX, source = 'enemy') {
-        if (this.isInvincible() || this.hp <= 0) return false;
+        // Cyber Arena order (src/systems/CombatResolver.js): a Deflect parry first,
+        // then i-frames, then the damage. Without a resolver: i-frames as before.
+        const combat = this.scene.combat;
+        if (combat) {
+            if (combat.gate(this, { amount, fromX, source }) !== 'hit') return false;
+        } else if (this.isInvincible() || this.hp <= 0) return false;
         const dealt = amount * this.damageTakenMult;
         this.hp = Math.max(0, this.hp - dealt);
         this.invincibleUntil = performance.now() + CONFIG.PLAYER_HIT_INVULN;

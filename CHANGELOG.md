@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-11-30 — Cyber Arena expansion (Neon Katana campaign), branch `nk-cyber-arena`
+
+- **Heroes (free from the start):** SWORDSMAN (plated ronin, gold scarf, cyan visor; takes 10% less damage, 200 ms Deflect window) and CYBER NINJA (black suit with pink circuit lines; faster, shorter dash, takes 10% more damage, 150 ms window). Own 32x32 sheets from `scripts/gen-nk-assets.mjs`. They are "starter" heroes (`unlock: { starter: true }`): always playable, never written into the saved unlock list (`save.js` `isStarterCharacter` / `ownsCharacter`).
+- **Weapons (free):** NEON KATANA (every landed cut refunds 4% slow-mo), CHRONO BLADE (long thrusts; each cut takes 0.4 s off the ability cooldown), GRAVITY DAGGER (fast stabs; each cut tugs nearby grounded enemies toward the target). Per-weapon hit-stop 40 / 55 / 25 ms and an accent-coloured spark burst on hits. The Armory now shows two rows (keys 1-7).
+- **Abilities (Q):** CHRONO SHIFT (8 s): enemies, their attack timers and their shots run at 25% for 2.5 s; the hero, HUD and clocks keep full speed (`src/systems/ChronoField.js`, no `timeScale` changes). Cyan wash plus additive echoes of the hero. DEFLECT (1.2 s): a short guard; shots that touch the hero fly back, a melee attacker is stunned 0.9 s.
+- **Hit resolution on heroes** (`src/systems/CombatResolver.js`): Deflect parry first, then i-frames, then damage with a 60 ms hit-stop and a spark burst.
+- **Dash VFX (every hero):** light shake, five additive speed lines and a spark cone in the hero's trail colour. The angle follows the dash direction, then velocity, then facing.
+- **Maps:** CYBER CITY (rain, wet-street neon reflections, pink / cyan / yellow signs, slick puddles), NEON DOJO (tatami, shoji doors, neon scroll frames that surge), BIO-ELECTRIC LAB (green vats, yellow / cyan arcs, toxic spills, energy beams). Each has 9 waves and its own Warden. The dressing is drawn by `src/vfx/ArenaAtmosphere.js` from `maps.js` `art.fx`.
+- **Loadout:** four neon quadrants like the reference board: MAPS top left, CHARACTERS top right, SPELLS & ABILITIES bottom left, WEAPONS bottom right. Each shows a live preview (parallax strip, hero idle loop, glowing blade, ability icon). Keys and controls are unchanged.
+- **Glow** (`src/vfx/glow.js`): camera bloom and selective glow (WebGL only). Auto: on with a GPU, off on software WebGL (SwiftShader / hardware acceleration off), where bloom halved the frame rate (25 to 13 fps). G in a run toggles it and saves the choice; `?glow=0` / `?glow=1` override.
+- **Kept as is:** JavaScript, not TypeScript (the codebase is JS). The core dash stays on SHIFT and only gains the VFX, so "Dash" is not a duplicate Q ability. The brief's `src/vfx/VFXManager.ts` methods were added to the existing `VFXManager` in `src/vfx.js` (it already owned that name); its `hitStop` uses the TimeController's hit-stop instead of a second `setTimeout` pause.
+
 ## 2026-11-30 — Neon Sovereign Part 2 completion: snapshot contracts, deterministic denied-cast test
 
 - **Hazard contract:** `__sov.snapshot().hazards` lists each spot as `{ id, mapId, kind, phase, phaseRemainingMs, activeZone, temp }`. `activeZone` is `{ x, y, radius }` while active and `null` otherwise.

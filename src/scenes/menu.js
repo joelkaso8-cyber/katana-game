@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { CONFIG } from '../config.js';
 import { audio } from '../audio.js';
-import { preloadSprites, createAnimations, addBackdrop } from '../sprites.js';
+import { preloadSprites, createAnimations, addBackdrop, heroPreview } from '../sprites.js';
 import {
     UPGRADES, getShards, loadUpgrades, effectiveStats, buyUpgrade, isAutomatedBrowser,
     loadWeapons, getEquippedWeapon, equipWeapon, unlockWeapon,
@@ -14,8 +14,7 @@ import { touchControlsEnabled, touchDeviceDetected, requestLandscapeFullscreen }
 import { pads } from '../gamepad.js';
 import { firstKeyEvent } from '../keyonce.js';
 import { CHARACTERS, CHARACTER_ORDER, characterStatLines, unlockText } from '../characters.js';
-import { CHARACTERS as CHARACTER_DATA } from '../data/characters.js';
-import { getCharacterState, acquireCharacter, selectCharacter, syncCharacterUnlocks, characterEarned } from '../save.js';
+import { getCharacterState, ownsCharacter, acquireCharacter, selectCharacter, syncCharacterUnlocks, characterEarned } from '../save.js';
 
 const MONO = { fontFamily: CONFIG.UI_FONT };
 
@@ -78,13 +77,13 @@ const MODAL_KEYS = { armory: 'A', heat: 'H', records: 'T', coop: 'C', characters
 
 // Characters panel (Phase S)
 // Four cards per row; with more than four heroes the cards get shorter and a second
-// row opens (8 heroes: 2 x 4).
-const CHAR_PER_ROW = 4;
+// row opens (8 heroes: 2 x 4). Past eight, five per row on narrower cards (10: 2 x 5).
+const CHAR_PER_ROW = CHARACTER_ORDER.length > 8 ? 5 : 4;
 const CHAR_ROWS = Math.ceil(CHARACTER_ORDER.length / CHAR_PER_ROW);
-const CHAR_W = 1040;
-const CHAR_CARD_W = 232;
+const CHAR_W = CHAR_PER_ROW > 4 ? 1250 : 1040;
+const CHAR_CARD_W = CHAR_PER_ROW > 4 ? 230 : 232;
 const CHAR_CARD_H = CHAR_ROWS > 1 ? 280 : 330;
-const CHAR_GAP = 16;
+const CHAR_GAP = CHAR_PER_ROW > 4 ? 12 : 16;
 const CHAR_H = CHAR_ROWS > 1 ? 62 + CHAR_ROWS * CHAR_CARD_H + (CHAR_ROWS - 1) * 12 + 62 : 470;
 const CHAR_TOP = (CONFIG.ARENA_HEIGHT - CHAR_H) / 2;
 const CHAR_ACCENT = 0x9fffe0;
@@ -137,13 +136,19 @@ const ROW_TOP = 262;
 const ROW_GAP = 14;
 
 // Armory panel
-// Four weapon cards (weapons.js WEAPON_ORDER) fit across the 1280 px view.
-const ARMORY_W = 1160;
-const ARMORY_H = 430;
-const ARMORY_TOP = (CONFIG.ARENA_HEIGHT - ARMORY_H) / 2;
+// Up to four weapon cards (weapons.js WEAPON_ORDER) fit across the 1280 px view in
+// one row; more open a second row of compact cards (7 weapons: 4 + 3, no blurb line).
+// The two-row panel sits near the top so it ends above the menu's ARMORY button
+// (y 614): a click there is "outside" and closes it (phase-hotfix-armory test).
+const ARMORY_PER_ROW = 4;
+const ARMORY_ROWS = Math.ceil(CONFIG.WEAPON_ORDER.length / ARMORY_PER_ROW);
+const ARMORY_COMPACT = ARMORY_ROWS > 1;
 const CARD_W = 262;
-const CARD_H = 268;
+const CARD_H = ARMORY_COMPACT ? 210 : 268;
 const CARD_GAP = 16;
+const ARMORY_W = 1160;
+const ARMORY_H = ARMORY_COMPACT ? 64 + ARMORY_ROWS * CARD_H + (ARMORY_ROWS - 1) * 12 + 62 : 430;
+const ARMORY_TOP = ARMORY_COMPACT ? 20 : (CONFIG.ARENA_HEIGHT - ARMORY_H) / 2;
 
 const pct = (m) => (m === 1 ? '—' : `${m > 1 ? '+' : '-'}${Math.round(Math.abs(m - 1) * 100)}%`);
 
@@ -556,9 +561,12 @@ export class MenuScene extends Phaser.Scene {
             return;
         }
         if (this.charPanel) {
+            // 1-9 then 0 for the tenth hero.
             const idx = { [K.ONE]: 0, [K.TWO]: 1, [K.THREE]: 2, [K.FOUR]: 3, [K.FIVE]: 4, [K.SIX]: 5, [K.SEVEN]: 6, [K.EIGHT]: 7,
+                [K.NINE]: 8, [K.ZERO]: 9,
                 [K.NUMPAD_ONE]: 0, [K.NUMPAD_TWO]: 1, [K.NUMPAD_THREE]: 2, [K.NUMPAD_FOUR]: 3,
-                [K.NUMPAD_FIVE]: 4, [K.NUMPAD_SIX]: 5, [K.NUMPAD_SEVEN]: 6, [K.NUMPAD_EIGHT]: 7 }[event.keyCode];
+                [K.NUMPAD_FIVE]: 4, [K.NUMPAD_SIX]: 5, [K.NUMPAD_SEVEN]: 6, [K.NUMPAD_EIGHT]: 7,
+                [K.NUMPAD_NINE]: 8, [K.NUMPAD_ZERO]: 9 }[event.keyCode];
             if (idx !== undefined) this.pickCharacter(idx);
             else if (event.keyCode === K.M) audio.toggleMute();
             return;
@@ -816,7 +824,7 @@ export class MenuScene extends Phaser.Scene {
         });
         // The panel itself swallows clicks so they don't reach the dim.
         const panel = this.add
-            .rectangle(CX, cy, ARMORY_W, ARMORY_H, 0x0a0c11, 0.97)
+            .rectangle(CX, ARMORY_TOP + ARMORY_H / 2, ARMORY_W, ARMORY_H, 0x0a0c11, 0.97)
             .setStrokeStyle(2, 0x66e0ff)
             .setInteractive();
         const title = this.add
@@ -835,11 +843,15 @@ export class MenuScene extends Phaser.Scene {
             .setOrigin(0.5);
         c.add([dim, panel, title, shards, hint, msg]);
 
-        const totalW = CONFIG.WEAPON_ORDER.length * CARD_W + (CONFIG.WEAPON_ORDER.length - 1) * CARD_GAP;
-        const top = ARMORY_TOP + 64;
+        const perRow = Math.min(ARMORY_PER_ROW, CONFIG.WEAPON_ORDER.length);
         const cards = CONFIG.WEAPON_ORDER.map((id, i) => {
             const w = CONFIG.WEAPONS[id];
-            const x = CX - totalW / 2 + i * (CARD_W + CARD_GAP);
+            // Each row is centred on its own (the last row may be shorter).
+            const row = Math.floor(i / perRow);
+            const inRow = Math.min(perRow, CONFIG.WEAPON_ORDER.length - row * perRow);
+            const rowW = inRow * CARD_W + (inRow - 1) * CARD_GAP;
+            const x = CX - rowW / 2 + (i % perRow) * (CARD_W + CARD_GAP);
+            const top = ARMORY_TOP + 64 + row * (CARD_H + 12);
             const accent = w.tint ?? 0xe0e6f0;
             const bg = this.add
                 .rectangle(x, top, CARD_W, CARD_H, 0x11151d)
@@ -848,14 +860,14 @@ export class MenuScene extends Phaser.Scene {
                 .setInteractive({ useHandCursor: true });
             const stripe = this.add.rectangle(x, top, CARD_W, 4, accent).setOrigin(0);
             const key = this.add.text(x + 16, top + 16, `[${i + 1}]`, { ...MONO, fontSize: '13px', color: '#8899aa' });
-            const name = this.add.text(x + 16, top + 40, w.name, {
+            const name = this.add.text(x + 16, top + (ARMORY_COMPACT ? 36 : 40), w.name, {
                 ...MONO, fontSize: '20px', fontStyle: 'bold', color: `#${accent.toString(16).padStart(6, '0')}`,
             });
-            const blurb = this.add.text(x + 16, top + 72, w.blurb, {
+            const blurb = this.add.text(x + 16, top + 72, ARMORY_COMPACT ? '' : w.blurb, {
                 ...MONO, fontSize: '13px', color: '#aab0bf', wordWrap: { width: CARD_W - 32, useAdvancedWrap: true },
             });
-            const stats = this.add.text(x + 16, top + 112, weaponStats(w), {
-                ...MONO, fontSize: '13px', color: '#c8d0de', lineSpacing: 3,
+            const stats = this.add.text(x + 16, top + (ARMORY_COMPACT ? 64 : 112), weaponStats(w), {
+                ...MONO, fontSize: ARMORY_COMPACT ? '12px' : '13px', color: '#c8d0de', lineSpacing: ARMORY_COMPACT ? 1 : 3,
             });
             const state = this.add
                 .text(x + CARD_W / 2, top + CARD_H - 24, '', { ...MONO, fontSize: '15px', fontStyle: 'bold' })
@@ -929,6 +941,9 @@ export class MenuScene extends Phaser.Scene {
             [K.TWO]: 1, [K.NUMPAD_TWO]: 1,
             [K.THREE]: 2, [K.NUMPAD_THREE]: 2,
             [K.FOUR]: 3, [K.NUMPAD_FOUR]: 3,
+            [K.FIVE]: 4, [K.NUMPAD_FIVE]: 4,
+            [K.SIX]: 5, [K.NUMPAD_SIX]: 5,
+            [K.SEVEN]: 6, [K.NUMPAD_SEVEN]: 6,
         }[event.keyCode];
         if (index !== undefined) this.selectWeapon(index);
         else if (event.keyCode === K.ESC) this.closeArmory();
@@ -1363,7 +1378,7 @@ export class MenuScene extends Phaser.Scene {
         const left = CX - CHAR_W / 2;
         const parts = [
             this.add.text(CX, CHAR_TOP + 30, 'CHARACTERS', { ...MONO, fontSize: '30px', fontStyle: 'bold', color: hex(CHAR_ACCENT) }).setOrigin(0.5),
-            this.add.text(CX, CHAR_TOP + CHAR_H - 22, `1-${CHARACTER_ORDER.length} or click to pick, unlock or buy  ·  ESC, B or click outside to close`, {
+            this.add.text(CX, CHAR_TOP + CHAR_H - 22, `${CHARACTER_ORDER.length > 9 ? '1-9, 0' : `1-${CHARACTER_ORDER.length}`} or click to pick, unlock or buy  ·  ESC, B or click outside to close`, {
                 ...MONO, fontSize: '13px', color: '#7a8496',
             }).setOrigin(0.5),
         ];
@@ -1381,8 +1396,9 @@ export class MenuScene extends Phaser.Scene {
                 .setInteractive({ useHandCursor: true });
             const stripe = this.add.rectangle(x, top, CHAR_CARD_W, 4, ch.color).setOrigin(0);
             const name = this.add.text(x + 14, top + (compact ? 12 : 16), `[${i + 1}] ${ch.name}`, { ...MONO, fontSize: compact ? '17px' : '19px', fontStyle: 'bold', color: hex(ch.color) });
-            // Heroes with a preview (top right) wrap their blurb short of it.
-            const hasArt = !!CHARACTER_DATA[id].art;
+            // Every hero has a preview (top right): its own sheet, or the tinted kit strip.
+            const look = heroPreview(id);
+            const hasArt = !!(look && this.anims.exists(look.anim));
             const blurb = this.add.text(x + 14, top + (compact ? 38 : 48), ch.blurb, {
                 ...MONO, fontSize: compact ? '11px' : '12px', color: '#aab0bf', wordWrap: { width: CHAR_CARD_W - 28 - (hasArt ? 44 : 0), useAdvancedWrap: true },
             });
@@ -1390,11 +1406,11 @@ export class MenuScene extends Phaser.Scene {
             const passive = this.add.text(x + 14, top + (compact ? 182 : 186), ch.passiveText, {
                 ...MONO, fontSize: compact ? '10px' : '11px', color: '#9fffe0', wordWrap: { width: CHAR_CARD_W - 28, useAdvancedWrap: true }, lineSpacing: compact ? 1 : 2,
             });
-            // Own-sheet heroes show their idle animation in the card's corner (the preview).
-            const art = CHARACTER_DATA[id].art;
-            const preview = art && this.anims.exists(`${art.anim}-idle`)
-                ? this.add.sprite(x + CHAR_CARD_W - 30, top + (compact ? 64 : 78), art.sheet).setOrigin(0.5, 1).setScale(2).play(`${art.anim}-idle`)
+            // The hero's idle animation in the card's corner (the preview).
+            const preview = hasArt
+                ? this.add.sprite(x + CHAR_CARD_W - 30, top + (compact ? 64 : 78), look.texture).setOrigin(0.5, 1).setScale(2).play(look.anim)
                 : null;
+            if (preview && look.tint !== null) preview.setTint(look.tint);
             const how = this.add.text(x + CHAR_CARD_W / 2, top + CHAR_CARD_H - 52, '', { ...MONO, fontSize: '11px', color: '#7a8496', align: 'center' }).setOrigin(0.5);
             const state = this.add.text(x + CHAR_CARD_W / 2, top + CHAR_CARD_H - 24, '', { ...MONO, fontSize: '15px', fontStyle: 'bold' }).setOrigin(0.5);
             bg.on('pointerdown', (p, _x, _y, event) => {
@@ -1417,7 +1433,7 @@ export class MenuScene extends Phaser.Scene {
         cp.shards.setText(`◆ ${st.shards}`);
         for (const card of cp.cards) {
             const ch = CHARACTERS[card.id];
-            const owned = st.unlocked.includes(card.id);
+            const owned = ownsCharacter(card.id, st);
             const selected = st.selected === card.id;
             card.bg.setStrokeStyle(2, selected ? 0x66ffaa : 0x2a3242);
             if (selected) card.state.setText('SELECTED').setColor('#66ffaa');
@@ -1541,7 +1557,8 @@ export class MenuScene extends Phaser.Scene {
 
     /** Player 2's hero in the lobby: steps through the owned heroes (and back to "same as P1"). */
     cycleCoopHero(step) {
-        const owned = CHARACTER_ORDER.filter((id) => getCharacterState().unlocked.includes(id));
+        const st = getCharacterState();
+        const owned = CHARACTER_ORDER.filter((id) => ownsCharacter(id, st));
         const list = [null, ...owned];
         const i = list.indexOf(this.coopP2Hero);
         this.coopP2Hero = list[(i + step + list.length) % list.length];

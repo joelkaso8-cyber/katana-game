@@ -130,7 +130,8 @@ function normalize(raw) {
     }
     if ('selectedCharacter' in raw) {
         const owned = save.unlockedCharacters || [DEFAULT_CHARACTER];
-        save.selectedCharacter = owned.includes(raw.selectedCharacter) ? raw.selectedCharacter : DEFAULT_CHARACTER;
+        const ok = owned.includes(raw.selectedCharacter) || isStarterCharacter(raw.selectedCharacter);
+        save.selectedCharacter = ok ? raw.selectedCharacter : DEFAULT_CHARACTER;
     }
     if ('selectedAbility' in raw) save.selectedAbility = ABILITIES[raw.selectedAbility] ? raw.selectedAbility : DEFAULT_ABILITY_ID;
     if ('selectedBiome' in raw) {
@@ -433,10 +434,25 @@ export function lifetimeKills(save = loadSave()) {
     return Object.values(save.mastery || {}).reduce((sum, m) => sum + m.kills, 0);
 }
 
+/**
+ * Starter heroes (characters.js unlock { starter: true }, the Cyber Arena pair) are
+ * always playable. They are never written to unlockedCharacters, so a fresh save
+ * still lists only KAZE there; use ownsCharacter() to ask "can this hero be picked".
+ */
+export function isStarterCharacter(id) {
+    return !!(CHARACTERS[id] && CHARACTERS[id].unlock && CHARACTERS[id].unlock.starter);
+}
+
+/** True when the hero can be picked: unlocked in the save, or a starter hero. */
+export function ownsCharacter(id, state = getCharacterState()) {
+    return state.unlocked.includes(id) || isStarterCharacter(id);
+}
+
 /** { selected, unlocked, bestWave, kills, shards } with KAZE as the fallback everywhere. */
 export function getCharacterState(save = loadSave()) {
     const unlocked = save.unlockedCharacters ? save.unlockedCharacters.slice() : [DEFAULT_CHARACTER];
-    const selected = unlocked.includes(save.selectedCharacter) ? save.selectedCharacter : DEFAULT_CHARACTER;
+    const sel = save.selectedCharacter;
+    const selected = unlocked.includes(sel) || isStarterCharacter(sel) ? sel : DEFAULT_CHARACTER;
     return {
         selected, unlocked, bestWave: save.bestWave ?? 0, kills: lifetimeKills(save),
         shards: count(Storage.getNumber(KEYS.SHARDS)),
@@ -448,6 +464,7 @@ export function characterEarned(id, state = getCharacterState()) {
     const u = CHARACTERS[id] && CHARACTERS[id].unlock;
     if (!CHARACTERS[id]) return false;
     if (!u) return true;
+    if (u.starter) return false; // owned from the start, never "earned" into the save
     return (u.kills !== undefined && state.kills >= u.kills) || (u.wave !== undefined && state.bestWave >= u.wave);
 }
 
@@ -477,7 +494,7 @@ export function acquireCharacter(id) {
     if (!CHARACTERS[id]) return 'unknown';
     const save = loadSave();
     const state = getCharacterState(save);
-    if (state.unlocked.includes(id)) return 'owned';
+    if (ownsCharacter(id, state)) return 'owned';
     if (characterEarned(id, state)) {
         addUnlocked(save, id);
         writeSave(save);
@@ -494,7 +511,7 @@ export function acquireCharacter(id) {
 /** Picks the character for the next run. Returns its id, or null when it is locked. */
 export function selectCharacter(id) {
     const save = loadSave();
-    if (!getCharacterState(save).unlocked.includes(id)) return null;
+    if (!ownsCharacter(id, getCharacterState(save))) return null;
     save.selectedCharacter = id;
     if (!save.unlockedCharacters) save.unlockedCharacters = [DEFAULT_CHARACTER];
     return writeSave(save) ? id : null;

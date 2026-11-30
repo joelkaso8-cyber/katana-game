@@ -341,7 +341,8 @@ test('Records panel: achievements with progress, the Run Archive and Mastery, sw
     const armory = await page.evaluate(() => window.__NEON.scene.getScene('MenuScene').armory.container.list
         .filter((o) => typeof o.text === 'string' && o.text.startsWith('MASTERY')).map((o) => o.text));
     // Phase 2 adds a 4th Armory weapon (RAIL_SPEAR, no kills yet).
-    expect(armory).toEqual(['MASTERY II  ·  120 kills', 'MASTERY I  ·  96 kills', 'MASTERY —  ·  0 kills', 'MASTERY —  ·  0 kills']);
+    // Cyber Arena adds 3 more (no kills yet).
+    expect(armory).toEqual(['MASTERY II  ·  120 kills', 'MASTERY I  ·  96 kills', ...Array(5).fill('MASTERY —  ·  0 kills')]);
     expect(errors).toEqual([]);
 });
 

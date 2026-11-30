@@ -85,6 +85,8 @@ const WEAPON_KEYS = {
 
 export function isWeaponUnlocked(id) {
     if (id === CONFIG.DEFAULT_WEAPON) return true;
+    // Cost-0 weapons (the Cyber Arena blades) are owned from the start.
+    if (CONFIG.WEAPONS[id] && CONFIG.WEAPONS[id].cost === 0) return true;
     const key = WEAPON_KEYS[id];
     return !!key && Storage.getNumber(key) === 1;
 }

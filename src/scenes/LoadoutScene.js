@@ -1,5 +1,8 @@
-// Loadout Select (Phase 2): four columns (CHARACTER / WEAPON / ABILITY / BIOME)
-// between the menu's START MISSION and the run. Every option, name, stat bar and
+// Loadout Select (Phase 2): four panels (CHARACTER / WEAPON / ABILITY / BIOME)
+// between the menu's START MISSION and the run. Cyber Arena layout: the four sit in
+// neon quadrants like the reference board: MAPS top left, CHARACTERS top right,
+// SPELLS & ABILITIES bottom left, WEAPONS bottom right. `columns` and the focus
+// order stay in LOADOUT_SLOTS order (1 character, 2 weapon, 3 ability, 4 biome). Every option, name, stat bar and
 // trait line is read from the src/data registries, so the screen can't drift from
 // the data. DEPLOY saves the picks (src/loadout.js) and starts the Game with the
 // resolved RunConfig.
@@ -11,7 +14,7 @@
 import Phaser from 'phaser';
 import { CONFIG } from '../config.js';
 import { audio } from '../audio.js';
-import { addBackdrop, preloadSprites, createAnimations } from '../sprites.js';
+import { addBackdrop, preloadSprites, createAnimations, heroPreview } from '../sprites.js';
 import { pads } from '../gamepad.js';
 import { firstKeyEvent } from '../keyonce.js';
 import { CHARACTERS as CHARACTER_DATA } from '../data/characters.js';
@@ -19,25 +22,47 @@ import { WEAPONS } from '../data/weapons.js';
 import { ABILITIES } from '../data/abilities.js';
 import { MAPS, BIOME_OPTIONS, WARDEN_EVERY_WAVES } from '../data/maps.js';
 import { unlockText } from '../characters.js';
+import { drawAbilityIcon } from './ui.js';
+import { addBloom, addGlow } from '../vfx/glow.js';
 import {
     LOADOUT_SLOTS, loadoutOptions, availability, getLoadout, saveLoadout, randomLoadout, resolveRunConfig,
 } from '../loadout.js';
 
 const MONO = { fontFamily: CONFIG.UI_FONT };
 const CX = CONFIG.ARENA_WIDTH / 2;
-const COL_W = 286;
-const COL_GAP = 14;
-const COL_TOP = 96;
-const COL_H = 468;
-const BAR_W = 128;
-const BAR_H = 8;
+const BAR_W = 150;
+const BAR_H = 7;
 const MAX_BARS = 6;
-const ACCENT = 0x66e0ff;
+const ACCENT = 0x00f0ff;
+const PINK = 0xff007f;
+const FRAME = 0xff9a3c;          // the orange tech frame round the board
+const BASE = 0x0a0b14;           // base dark
 const LOCKED = 0x5a6272;
 const hex = (n) => `#${n.toString(16).padStart(6, '0')}`;
-const colX = (i) => CX + (i - (LOADOUT_SLOTS.length - 1) / 2) * (COL_W + COL_GAP);
+// Touch targets: 88 game px = 46 CSS px on the smallest phone in landscape (667 px
+// wide, FIT scale 0.52), so arrows and buttons meet the 44 px minimum. Only the hit
+// area grows; what is drawn stays the same size.
+const TOUCH = 88;
+/** A w x h hit rectangle centred on an object of size objW x objH (local coordinates). */
+const touchBox = (objW, objH, w, h) => new Phaser.Geom.Rectangle((objW - w) / 2, (objH - h) / 2, w, h);
+
+// Quadrants: 2 x 2 between the title row and the buttons.
+const Q_MARGIN = 24;
+const Q_GAP = 16;
+const Q_TOP = 56;
+const Q_W = (CONFIG.ARENA_WIDTH - Q_MARGIN * 2 - Q_GAP) / 2;   // 608
+const Q_H = 270;
+const PREVIEW = { x: 324, y: 40, w: 268, h: 104 };              // inside a quadrant
+// slot -> [column, row] and its neon colour (MAPS / CHARACTERS / ABILITIES / WEAPONS).
+const QUADRANT = { biome: [0, 0], character: [1, 0], ability: [0, 1], weapon: [1, 1] };
+const NEON = { biome: ACCENT, character: PINK, ability: ACCENT, weapon: PINK };
+const quadRect = (slot) => {
+    const [c, r] = QUADRANT[slot];
+    return { x: Q_MARGIN + c * (Q_W + Q_GAP), y: Q_TOP + r * (Q_H + Q_GAP), w: Q_W, h: Q_H };
+};
 
 const TITLES = { character: 'CHARACTER', weapon: 'WEAPON', ability: 'ABILITY', biome: 'BIOME' };
+const HEADINGS = { character: 'CHARACTERS', weapon: 'WEAPONS', ability: 'SPELLS & ABILITIES', biome: 'MAPS' };
 
 // ---------------------------------------------------------------- registry views
 // Each slot's preview: name, subtitle, accent colour, stat bars [{ label, value, text }],
@@ -148,20 +173,24 @@ export class LoadoutScene extends Phaser.Scene {
         const ptr = this.input.activePointer;
         this.pointerHeld = !!(ptr && ptr.isDown);
 
-        this.cameras.main.setBackgroundColor(CONFIG.BG_COLOR);
+        this.cameras.main.setBackgroundColor(BASE);
         addBackdrop(this);
-        this.add.rectangle(CX, CONFIG.ARENA_HEIGHT / 2, CONFIG.ARENA_WIDTH, CONFIG.ARENA_HEIGHT, 0x0a0c11, 0.6);
-        this.add.text(CX, 50, 'LOADOUT', { ...MONO, fontSize: '36px', fontStyle: 'bold', color: hex(ACCENT) }).setOrigin(0.5);
+        this.add.rectangle(CX, CONFIG.ARENA_HEIGHT / 2, CONFIG.ARENA_WIDTH, CONFIG.ARENA_HEIGHT, BASE, 0.82);
+        this.drawBoardFrame();
+        // Text gets its glow from the camera bloom only: a preFX glow on top smears it.
+        this.titleText = this.add.text(CX, 28, 'LOADOUT', { ...MONO, fontSize: '26px', fontStyle: 'bold', color: hex(ACCENT) }).setOrigin(0.5);
 
         this.columns = LOADOUT_SLOTS.map((slot, i) => this.buildColumn(slot, i));
         this.buildPreviews();
-        this.message = this.add.text(CX, COL_TOP + COL_H + 22, '', { ...MONO, fontSize: '15px', fontStyle: 'bold', color: '#ff6677' }).setOrigin(0.5);
-        this.randomBtn = this.button(CX - 170, 640, 230, 'RANDOMIZE  [R]', 0xffdd66, () => this.randomize());
-        this.deployBtn = this.button(CX + 170, 640, 230, 'DEPLOY  [ENTER]', 0x66ffaa, () => this.deploy());
-        this.backBtn = this.button(110, 640, 150, 'BACK  [ESC]', 0x8899aa, () => this.back());
-        this.add.text(CX, 694, '← → change   ·   ↑ ↓ / TAB column   ·   controller: D-pad, A deploy, X randomize, B back', {
+        this.message = this.add.text(CX, Q_TOP + Q_H * 2 + Q_GAP + 14, '', { ...MONO, fontSize: '14px', fontStyle: 'bold', color: '#ff6677' }).setOrigin(0.5);
+        this.randomBtn = this.button(CX - 170, 660, 230, 'RANDOMIZE  [R]', 0xffe600, () => this.randomize());
+        this.deployBtn = this.button(CX + 170, 660, 230, 'DEPLOY  [ENTER]', 0x00ff66, () => this.deploy());
+        this.backBtn = this.button(110, 660, 150, 'BACK  [ESC]', 0x8899aa, () => this.back());
+        this.add.text(CX, 702, '← → change   ·   ↑ ↓ / TAB / 1-4 panel   ·   controller: D-pad, A deploy, X randomize, B back', {
             ...MONO, fontSize: '12px', color: '#7a8496',
         }).setOrigin(0.5);
+        // Neon bloom over the board (WebGL only; the G choice from a run applies here too).
+        this.bloomFX = addBloom(this);
 
         // TAB moves between columns; captured so the browser doesn't move focus.
         this.input.keyboard.addCapture('TAB');
@@ -176,19 +205,43 @@ export class LoadoutScene extends Phaser.Scene {
 
     // ---------------------------------------------------------------- layout
 
+    /** Thin orange tech frame round the view and a faint pink grid in the top-left corner. */
+    drawBoardFrame() {
+        const g = this.add.graphics();
+        const W = CONFIG.ARENA_WIDTH;
+        const H = CONFIG.ARENA_HEIGHT;
+        g.lineStyle(1, PINK, 0.12);
+        for (let x = 0; x <= 160; x += 20) g.lineBetween(x, 0, x, 160 - x * 0.6);
+        for (let y = 0; y <= 100; y += 20) g.lineBetween(0, y, 160 - y * 1.2, y);
+        g.lineStyle(2, FRAME, 0.7);
+        const c = 26;
+        for (const [x, y, dx, dy] of [[8, 8, 1, 1], [W - 8, 8, -1, 1], [8, H - 8, 1, -1], [W - 8, H - 8, -1, -1]]) {
+            g.lineBetween(x, y, x + dx * c, y);
+            g.lineBetween(x, y, x, y + dy * c);
+        }
+        g.lineStyle(1, FRAME, 0.35);
+        g.lineBetween(8 + c + 8, 8, W / 2 - 120, 8);
+        g.lineBetween(W / 2 + 120, H - 8, W - 8 - c - 8, H - 8);
+    }
+
+    /** One quadrant (kept as a "column" object so tests and input stay the same). */
     buildColumn(slot, i) {
-        const x = colX(i);
-        const left = x - COL_W / 2;
-        const bg = this.add.rectangle(x, COL_TOP + COL_H / 2, COL_W, COL_H, 0x0d1118, 0.92)
-            .setStrokeStyle(2, 0x2a3242).setInteractive();
+        const q = quadRect(slot);
+        const neon = NEON[slot];
+        const left = q.x + 16;
+        const bg = this.add.rectangle(q.x + q.w / 2, q.y + q.h / 2, q.w, q.h, 0x0d0f1a, 0.92)
+            .setStrokeStyle(2, neon, 0.45).setInteractive();
         bg.on('pointerdown', (p) => { if (this.pointerOk(p)) this.setFocus(i); });
-        const title = this.add.text(x, COL_TOP + 22, TITLES[slot], { ...MONO, fontSize: '14px', fontStyle: 'bold', color: '#8899aa' }).setOrigin(0.5);
-        const name = this.add.text(x, COL_TOP + 62, '', { ...MONO, fontSize: '19px', fontStyle: 'bold', color: '#e0e6f0' }).setOrigin(0.5);
-        const subtitle = this.add.text(x, COL_TOP + 88, '', { ...MONO, fontSize: '12px', color: '#aab0bf' }).setOrigin(0.5);
-        const lock = this.add.text(x, COL_TOP + 110, '', { ...MONO, fontSize: '12px', fontStyle: 'bold', color: '#ff6677', align: 'center', wordWrap: { width: COL_W - 24 } }).setOrigin(0.5, 0);
-        const arrow = (dx, dir, label) => {
-            const t = this.add.text(x + dx, COL_TOP + 62, label, { ...MONO, fontSize: '22px', fontStyle: 'bold', color: hex(ACCENT) })
-                .setOrigin(0.5).setInteractive({ useHandCursor: true });
+        const title = this.add.text(left, q.y + 20, HEADINGS[slot], { ...MONO, fontSize: '20px', fontStyle: 'bold', color: hex(neon) }).setOrigin(0, 0.5);
+        const key = this.add.text(q.x + q.w - 14, q.y + 20, `[${i + 1}]`, { ...MONO, fontSize: '12px', color: '#5a6272' }).setOrigin(1, 0.5);
+        const nameX = left + 150;
+        const name = this.add.text(nameX, q.y + 62, '', { ...MONO, fontSize: '18px', fontStyle: 'bold', color: '#e0e6f0' }).setOrigin(0.5);
+        const subtitle = this.add.text(nameX, q.y + 86, '', { ...MONO, fontSize: '12px', color: '#aab0bf' }).setOrigin(0.5);
+        const lock = this.add.text(nameX, q.y + 100, '', { ...MONO, fontSize: '11px', fontStyle: 'bold', color: '#ff6677', align: 'center', wordWrap: { width: 290 } }).setOrigin(0.5, 0);
+        const arrow = (x, dir, label) => {
+            const t = this.add.text(x, q.y + 62, label, { ...MONO, fontSize: '22px', fontStyle: 'bold', color: hex(neon) })
+                .setOrigin(0.5);
+            t.setInteractive({ hitArea: touchBox(t.width, t.height, TOUCH, TOUCH), hitAreaCallback: Phaser.Geom.Rectangle.Contains, useHandCursor: true });
             t.on('pointerdown', (p) => {
                 if (!this.pointerOk(p)) return;
                 this.setFocus(i);
@@ -196,80 +249,132 @@ export class LoadoutScene extends Phaser.Scene {
             });
             return t;
         };
-        const prev = arrow(-COL_W / 2 + 22, -1, '◀');
-        const next = arrow(COL_W / 2 - 22, 1, '▶');
+        const prev = arrow(left + 8, -1, '◀');
+        const next = arrow(left + 292, 1, '▶');
         const bars = [];
+        const bx = q.x + PREVIEW.x;
         for (let b = 0; b < MAX_BARS; b++) {
-            const y = COL_TOP + 150 + b * 26;
+            const y = q.y + PREVIEW.y + PREVIEW.h + 16 + b * 17;
             bars.push({
-                label: this.add.text(left + 14, y, '', { ...MONO, fontSize: '11px', color: '#8899aa' }).setOrigin(0, 0.5),
-                track: this.add.rectangle(left + 76, y, BAR_W, BAR_H, 0x1d2430).setOrigin(0, 0.5),
-                fill: this.add.rectangle(left + 76, y, BAR_W, BAR_H, ACCENT).setOrigin(0, 0.5),
-                text: this.add.text(left + COL_W - 12, y, '', { ...MONO, fontSize: '10px', color: '#c8d0de' }).setOrigin(1, 0.5),
+                label: this.add.text(bx, y, '', { ...MONO, fontSize: '10px', color: '#8899aa' }).setOrigin(0, 0.5),
+                track: this.add.rectangle(bx + 62, y, BAR_W, BAR_H, 0x1a1e2c).setOrigin(0, 0.5),
+                fill: this.add.rectangle(bx + 62, y, BAR_W, BAR_H, neon).setOrigin(0, 0.5),
+                text: this.add.text(q.x + q.w - 14, y, '', { ...MONO, fontSize: '10px', color: '#c8d0de' }).setOrigin(1, 0.5),
             });
         }
-        const lines = this.add.text(left + 14, COL_TOP + 312, '', {
-            ...MONO, fontSize: '12px', color: '#c8d0de', lineSpacing: 2, wordWrap: { width: COL_W - 28, useAdvancedWrap: true },
+        const lines = this.add.text(left, q.y + 128, '', {
+            ...MONO, fontSize: '12px', color: '#c8d0de', lineSpacing: 2, wordWrap: { width: 292, useAdvancedWrap: true },
         });
-        const index = this.add.text(x, COL_TOP + COL_H - 16, '', { ...MONO, fontSize: '12px', color: '#5a6272' }).setOrigin(0.5);
-        return { slot, bg, title, name, subtitle, lock, prev, next, bars, lines, index };
+        const index = this.add.text(q.x + q.w - 50, q.y + 20, '', { ...MONO, fontSize: '11px', color: '#7a8496' }).setOrigin(1, 0.5);
+        // The preview box every quadrant shows on its right side.
+        const frame = this.add.rectangle(bx, q.y + PREVIEW.y, PREVIEW.w, PREVIEW.h, 0x07080f, 0.9).setOrigin(0, 0)
+            .setStrokeStyle(1, neon, 0.55);
+        return { slot, bg, title, key, name, subtitle, lock, prev, next, bars, lines, index, frame, neon, rect: q };
     }
 
     /**
-     * Visual previews: a hero with its own sheet plays its idle loop in the character
-     * column; an arena with art shows its layers as a small live parallax strip in the
-     * biome column. Entries without art show none (text and bars as before).
+     * Visual previews in each quadrant's box: a hero with its own sheet plays its idle
+     * loop; an arena with art shows its layers as a small live parallax strip; the
+     * weapon is drawn as a glowing blade; the ability shows its HUD icon. Entries
+     * without art show no hero or arena preview (text and bars as before).
      */
     buildPreviews() {
-        const ch = this.columns.find((c) => c.slot === 'character');
-        const bi = this.columns.find((c) => c.slot === 'biome');
+        const box = (slot) => {
+            const col = this.columns.find((c) => c.slot === slot);
+            return col ? { col, x: col.rect.x + PREVIEW.x, y: col.rect.y + PREVIEW.y } : null;
+        };
+        const ch = box('character');
         this.heroPreview = ch
-            ? this.add.sprite(colX(this.columns.indexOf(ch)) + COL_W / 2 - 40, COL_TOP + 140, 'player').setOrigin(0.5, 1).setScale(2).setVisible(false)
+            ? this.add.sprite(ch.x + PREVIEW.w / 2, ch.y + PREVIEW.h - 4, 'player').setOrigin(0.5, 1).setScale(3).setVisible(false)
             : null;
-        this.arenaPreview = { col: bi, layers: [], mapId: null, frame: null, t: 0 };
+        const bi = box('biome');
+        this.arenaPreview = { col: bi ? bi.col : null, layers: [], mapId: null, optionId: null, frame: null, bg: null, t: 0 };
+        const we = box('weapon');
+        this.weaponPreview = we ? { x: we.x + PREVIEW.w / 2, y: we.y + PREVIEW.h / 2, img: null, glow: null, id: null } : null;
+        const ab = box('ability');
+        this.abilityPreview = ab ? { g: this.add.graphics(), x: ab.x + PREVIEW.w / 2, y: ab.y + PREVIEW.h / 2, id: null } : null;
     }
 
     refreshPreviews() {
         const hp = this.heroPreview;
         if (hp) {
-            const art = CHARACTER_DATA[this.selection.character] && CHARACTER_DATA[this.selection.character].art;
-            const key = art ? `${art.anim}-idle` : null;
-            const show = !!(key && this.anims.exists(key));
+            // Own sheet, or the kit idle strip tinted like in a run (KAIRO, VEX, TITAN-09, NYX).
+            const look = heroPreview(this.selection.character);
+            const show = !!(look && this.anims.exists(look.anim));
             hp.setVisible(show);
             if (show) {
-                if (!hp.anims.currentAnim || hp.anims.currentAnim.key !== key) hp.play(key);
+                if (!hp.anims.currentAnim || hp.anims.currentAnim.key !== look.anim) hp.play(look.anim);
+                if (look.tint !== null) hp.setTint(look.tint);
+                else hp.clearTint();
                 hp.setAlpha(this.avail.character[this.selection.character] ? 1 : 0.35);
             }
         }
+        this.refreshWeaponPreview();
+        this.refreshAbilityPreview();
         const ap = this.arenaPreview;
         if (!ap || !ap.col) return;
         const o = BIOME_OPTIONS.find((x) => x.id === this.selection.biome);
-        const map = o && o.mapId ? MAPS[o.mapId] : null;
-        const mapId = map && map.art ? map.id : null;
-        if (mapId === ap.mapId) return;
+        if (!o || o.id === ap.optionId) return;
+        // Endless previews its first biome; the campaign has no map (its first stage's kit look).
+        const mapId = o.mapId || (o.rotation && o.rotation[0]) || null;
+        const map = mapId ? MAPS[mapId] : null;
         for (const l of ap.layers) l.img.destroy();
         if (ap.frame) ap.frame.destroy();
+        if (ap.bg) ap.bg.destroy();
         ap.layers = [];
-        ap.frame = null;
-        ap.mapId = mapId;
-        if (!mapId) return;
-        const W = COL_W - 28;
-        const H = 112;
-        const x0 = colX(this.columns.indexOf(ap.col)) - W / 2;
-        const y0 = COL_TOP + 180;
-        for (const l of map.art.layers) {
+        ap.optionId = o.id;
+        ap.mapId = map ? map.id : null;
+        const W = PREVIEW.w - 2;
+        const H = PREVIEW.h - 2;
+        const x0 = ap.col.rect.x + PREVIEW.x + 1;
+        const y0 = ap.col.rect.y + PREVIEW.y + 1;
+        const theme = CONFIG.THEMES[0];
+        ap.bg = this.add.rectangle(x0, y0, W, H, map ? map.palette.bg : theme.bg).setOrigin(0, 0);
+        // Art maps: their image layers. The others: the kit backdrop the arena draws for
+        // them (bg-far + bg-towers), tinted with the map's accent like in a run.
+        const tint = map ? map.palette.accent : theme.backdropTint;
+        const layers = map && map.art
+            ? map.art.layers.map((l) => ({ key: l.key, scrollFactor: l.scrollFactor, tint: null, alpha: 1 }))
+            : [{ key: 'bg-far', scrollFactor: 0.1, tint, alpha: 0.9 }, { key: 'bg-towers', scrollFactor: 0.3, tint, alpha: 0.7 }];
+        for (const l of layers) {
             if (!this.textures.exists(l.key)) continue;
             const src = this.textures.get(l.key).getSourceImage();
             const k = W / src.width;
-            const img = this.add.tileSprite(x0, y0, W, H, l.key).setOrigin(0, 0).setTileScale(k);
+            const img = this.add.tileSprite(x0, y0, W, H, l.key).setOrigin(0, 0).setTileScale(k).setAlpha(l.alpha);
+            if (typeof l.tint === 'number') img.setTint(l.tint);
             img.tilePositionY = Math.max(0, src.height - H / k);
             ap.layers.push({ img, scrollFactor: l.scrollFactor, k });
         }
-        ap.frame = this.add.rectangle(x0, y0, W, H).setOrigin(0, 0).setStrokeStyle(1, map.palette.accent, 0.8);
+        ap.frame = this.add.rectangle(x0, y0, W, H).setOrigin(0, 0).setStrokeStyle(1, map ? map.palette.accent : ACCENT, 0.9);
+    }
+
+    /** The equipped blade drawn once per weapon into a texture, then shown with a neon glow. */
+    refreshWeaponPreview() {
+        const wp = this.weaponPreview;
+        if (!wp || wp.id === this.selection.weapon) return;
+        wp.id = this.selection.weapon;
+        const w = WEAPONS[wp.id];
+        const key = `lo-weapon-${wp.id}`;
+        if (!this.textures.exists(key)) drawWeaponTexture(this, key, w);
+        if (wp.img) wp.img.destroy();
+        wp.img = this.add.image(wp.x, wp.y, key).setAlpha(this.avail.weapon[wp.id] ? 1 : 0.35);
+        wp.glow = addGlow(wp.img, w.trail.color, 3);
+    }
+
+    refreshAbilityPreview() {
+        const ab = this.abilityPreview;
+        if (!ab) return;
+        const a = ABILITIES[this.selection.ability];
+        ab.g.clear();
+        ab.g.fillStyle(a.icon.color, 0.12).fillCircle(ab.x, ab.y, 40);
+        ab.g.lineStyle(2, a.icon.color, 0.6).strokeCircle(ab.x, ab.y, 40);
+        drawAbilityIcon(ab.g, a.icon.shape, ab.x, ab.y, 24, a.icon.color);
+        ab.id = a.id;
     }
 
     button(x, y, w, label, color, act) {
-        const bg = this.add.rectangle(x, y, w, 46, 0x0d1118, 0.95).setStrokeStyle(2, color).setInteractive({ useHandCursor: true });
+        const bg = this.add.rectangle(x, y, w, 46, 0x0d1118, 0.95).setStrokeStyle(2, color);
+        bg.setInteractive({ hitArea: touchBox(w, 46, w, TOUCH), hitAreaCallback: Phaser.Geom.Rectangle.Contains, useHandCursor: true });
         const text = this.add.text(x, y, label, { ...MONO, fontSize: '16px', fontStyle: 'bold', color: hex(color) }).setOrigin(0.5);
         bg.on('pointerdown', (p) => { if (this.pointerOk(p)) act(); });
         return { bg, text };
@@ -282,8 +387,9 @@ export class LoadoutScene extends Phaser.Scene {
             const view = VIEWS[col.slot](id);
             const open = this.avail[col.slot][id];
             const focused = i === this.focus;
-            col.bg.setStrokeStyle(focused ? 3 : 2, focused ? ACCENT : 0x2a3242);
-            col.title.setColor(focused ? hex(ACCENT) : '#8899aa');
+            col.bg.setStrokeStyle(focused ? 3 : 2, col.neon, focused ? 1 : 0.4);
+            col.title.setAlpha(focused ? 1 : 0.6);
+            col.frame.setStrokeStyle(1, col.neon, focused ? 0.9 : 0.45);
             col.name.setText(view.name).setColor(open ? hex(view.color) : hex(LOCKED));
             col.subtitle.setText(view.subtitle);
             col.lock.setText(open ? '' : this.lockText(col.slot, id));
@@ -424,4 +530,39 @@ export class LoadoutScene extends Phaser.Scene {
         else if (pads.anyPressed('x') >= 0) this.randomize();
         else if (pads.anyPressed('b') >= 0) this.back();
     }
+}
+
+/**
+ * A side-on blade for the loadout preview: grip, guard, then the edge in the
+ * weapon's trail colour. Length follows the longest swing of its chain (reach),
+ * width its style (wide arcs heavier, twin streaks doubled, a line for spears).
+ */
+function drawWeaponTexture(scene, key, w) {
+    const reach = Math.max(...w.comboChain.map((st) => st.hitbox.w));
+    const len = Math.round(Math.min(230, 70 + reach * 1.45));
+    const style = w.trail.style;
+    const thick = style === 'wide-arc' ? 12 : style === 'line' ? 5 : style === 'twin-streak' ? 6 : 8;
+    const W = len + 24;
+    const H = 44;
+    const g = scene.make.graphics({ x: 0, y: 0 }, false);
+    const blade = (y, l) => {
+        const x0 = 46;
+        g.fillStyle(0x2a1e24, 1).fillRect(6, y - 3, 34, 6);                        // grip
+        for (let k = 0; k < 5; k++) g.fillStyle(0x4a3a44, 1).fillRect(10 + k * 6, y - 3, 2, 6);
+        g.fillStyle(w.accent ?? 0xc8d0de, 1).fillRect(40, y - thick / 2 - 4, 5, thick + 8); // guard
+        g.fillStyle(w.trail.color, 1);
+        g.fillPoints([
+            { x: x0, y: y - thick / 2 }, { x: x0 + l - 18, y: y - thick / 2 - 1 },
+            { x: x0 + l, y: y + thick / 2 }, { x: x0, y: y + thick / 2 },
+        ], true);
+        g.fillStyle(0xffffff, 0.75).fillRect(x0 + 2, y - thick / 2 + 1, l - 22, 1);    // edge highlight
+    };
+    if (style === 'twin-streak') {
+        blade(H / 2 - 8, Math.round(len * 0.55));
+        blade(H / 2 + 9, Math.round(len * 0.55));
+    } else {
+        blade(H / 2, len - 46);
+    }
+    g.generateTexture(key, W, H);
+    g.destroy();
 }
