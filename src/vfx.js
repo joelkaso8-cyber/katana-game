@@ -3,20 +3,16 @@ import { CONFIG } from './config.js';
 
 // All effects are plain shapes animated by tweens: no post-FX pipelines, so they
 // work the same in WebGL, Canvas and headless tests. Tweens follow tweens.timeScale,
-// which TimeController slows in slow-mo and stops during hit-stop, so every burst
-// also freezes on impact frames.
+// which TimeController stops during hit-stop, so every burst also freezes on impact
+// frames.
 //
-// Cyber Arena additions (bottom of the class): hitStop, chronoShift, dash, deflect
+// Cyber Arena additions (bottom of the class): hitStop, dash, deflect
 // and sparkBurst. The spark bursts use one small particle emitter each, built on the
 // 4x4 'spark' texture (made here when missing) with additive blending, and destroyed
 // right after their burst. Glow and bloom (post-FX, WebGL only) live in src/vfx/glow.js.
 
 const SLASH_COLORS = [0xffffff, 0x00ffff];
 const PARRY_COLORS = [0xffdd00, 0xff6600];
-const SLOWMO_TINT = 0x00ffff;
-const SLOWMO_TINT_ALPHA = 0.1;
-const SLOWMO_FADE_MS = 180;
-const OVERLAY_BLEED = 32; // extra size so camera shake never reveals an edge
 
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 const rand = (min, max) => min + Math.random() * (max - min);
@@ -24,58 +20,11 @@ const rand = (min, max) => min + Math.random() * (max - min);
 export class VFXManager {
     constructor(scene) {
         this.scene = scene;
-        this.slowmoTint = null;
-        this.scanlines = null;
         ensureSparkTexture(scene);
     }
 
-    createOverlay() {
-        // Camera-fixed cyan wash for slow-mo. Starts invisible.
-        this.slowmoTint = this.scene.add
-            .rectangle(
-                CONFIG.ARENA_WIDTH / 2,
-                CONFIG.ARENA_HEIGHT / 2,
-                CONFIG.ARENA_WIDTH + OVERLAY_BLEED * 2,
-                CONFIG.ARENA_HEIGHT + OVERLAY_BLEED * 2,
-                SLOWMO_TINT,
-                1
-            )
-            .setScrollFactor(0)
-            .setDepth(90)
-            .setAlpha(0)
-            .setVisible(false);
-
-        this.scanlines = this.scene.add.graphics().setScrollFactor(0).setDepth(91);
-        for (let y = -OVERLAY_BLEED; y < CONFIG.ARENA_HEIGHT + OVERLAY_BLEED; y += 4) {
-            this.scanlines.lineStyle(1, 0x000000, 0.1);
-            this.scanlines.lineBetween(-OVERLAY_BLEED, y, CONFIG.ARENA_WIDTH + OVERLAY_BLEED, y);
-        }
-        this.scanlines.setAlpha(0).setVisible(false);
-    }
-
-    /**
-     * Called every gameplay frame. Fades the tint in on real time (so slow-mo
-     * can't slow its own fade) and drops it instantly when slow-mo ends.
-     */
-    setSlowmoActive(active) {
-        if (!this.slowmoTint || !this.slowmoTint.active) return;
-        if (!active) {
-            this.slowmoTint.setAlpha(0).setVisible(false);
-            this.scanlines.setAlpha(0).setVisible(false);
-            return;
-        }
-        const realDelta = this.scene.game.loop.delta;
-        const alpha = Math.min(
-            SLOWMO_TINT_ALPHA,
-            this.slowmoTint.alpha + (SLOWMO_TINT_ALPHA * realDelta) / SLOWMO_FADE_MS
-        );
-        this.slowmoTint.setAlpha(alpha).setVisible(true);
-        this.scanlines.setAlpha(alpha / SLOWMO_TINT_ALPHA).setVisible(true);
-    }
-
-    /** Clears the slow-mo overlay and any running camera shake/flash. */
+    /** Clears any running camera shake/flash. */
     reset() {
-        this.setSlowmoActive(false);
         const cam = this.scene.cameras && this.scene.cameras.main;
         if (cam) cam.resetFX();
     }
@@ -413,48 +362,6 @@ export class VFXManager {
     hitStop(durationMs) {
         const tc = this.scene.timeController;
         if (tc) tc.triggerHitstop(durationMs);
-    }
-
-    /**
-     * Chrono Shift: a cyan wash over the view that fades out over durationMs, and a
-     * trail of additive echoes of `target` (the hero's visible sprite) every 50 ms.
-     * Returns { stop() } to end the echoes early (the ability ending or a restart).
-     */
-    chronoShift(target, durationMs, color = 0x00f0ff) {
-        const s = this.scene;
-        const tint = s.add
-            .rectangle(-OVERLAY_BLEED, -OVERLAY_BLEED, CONFIG.ARENA_WIDTH + OVERLAY_BLEED * 2, CONFIG.ARENA_HEIGHT + OVERLAY_BLEED * 2, color, 0.2)
-            .setOrigin(0).setScrollFactor(0).setDepth(89);
-        s.tweens.add({ targets: tint, alpha: 0, duration: durationMs, onComplete: () => tint.destroy() });
-        const ghosts = [];
-        const spawn = s.time.addEvent({
-            delay: 50,
-            loop: true,
-            callback: () => {
-                if (!target || !target.active || !target.texture) return;
-                const ghost = s.add
-                    .sprite(target.x, target.y, target.texture.key, target.frame.name)
-                    .setOrigin(target.originX, target.originY)
-                    .setFlipX(target.flipX)
-                    .setScale(target.scaleX, target.scaleY)
-                    .setRotation(target.rotation)
-                    .setTint(color)
-                    .setAlpha(0.6)
-                    .setDepth((target.depth || 5) - 0.5)
-                    .setBlendMode(Phaser.BlendModes.ADD);
-                ghosts.push(ghost);
-                s.tweens.add({ targets: ghost, alpha: 0, duration: 300, onComplete: () => ghost.destroy() });
-            },
-        });
-        const stop = () => {
-            spawn.remove(false);
-            if (tint.active) {
-                s.tweens.killTweensOf(tint);
-                tint.destroy();
-            }
-        };
-        const timer = s.time.delayedCall(durationMs, () => spawn.remove(false));
-        return { stop: () => { timer.remove(false); stop(); }, tint, ghosts };
     }
 
     /**

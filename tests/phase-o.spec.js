@@ -56,7 +56,7 @@ async function skipIntroByKey(page) {
 
 const xs = (page) => page.evaluate(() => window.__NEON.scene.getScene('Game').players.map((p) => p.sprite.x));
 
-test('one controller plays solo: dialogue, move, jump, slash, dash, slow-mo, cards and the end card', async ({ page }) => {
+test('one controller plays solo: dialogue, move, jump, slash, dash, cards and the end card', async ({ page }) => {
     test.setTimeout(60_000);
     const errors = trackErrors(page);
     await fakePads(page, 1);
@@ -109,18 +109,12 @@ test('one controller plays solo: dialogue, move, jump, slash, dash, slow-mo, car
     expect(moved.x).toBeGreaterThan(start.x + 40);
     expect(moved.minY).toBeLessThan(start.y - 30);
 
-    // X slashes, B dashes, RT held = slow-mo.
+    // X slashes, B dashes.
     await press(page, 0, B.X);
     await page.waitForFunction(() => window.__slashes === 1, null, { timeout: 2_000 });
     await page.waitForTimeout(500);
     await press(page, 0, B.B);
     await page.waitForFunction(() => window.__dashes === 1, null, { timeout: 2_000 });
-    await setButton(page, 0, B.RT, true);
-    await page.waitForTimeout(200);
-    expect(await page.evaluate(() => window.__NEON.scene.getScene('Game').timeController.slowmoActive)).toBe(true);
-    await setButton(page, 0, B.RT, false);
-    await page.waitForTimeout(200);
-    expect(await page.evaluate(() => window.__NEON.scene.getScene('Game').timeController.slowmoActive)).toBe(false);
 
     // Level-up cards: D-pad right moves the focus, A picks the second card.
     const offers = await page.evaluate(() => {

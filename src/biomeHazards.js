@@ -2,7 +2,7 @@
 // Separate from hazards.js (the campaign's district pads / barriers / vents), so
 // the campaign is untouched. Rebuilt when a biome starts; switched off on Warden
 // waves (setActive) so a Warden fight is only the Warden. Heroes only: enemies
-// ignore biome hazards. All timers run on world time (slow-mo slows them).
+// ignore biome hazards. All timers run on world time (hit-stop freezes them).
 //   laserGrid     vertical beams: off -> warn (thin flicker) -> live (damage)
 //   plasmaFloor   floor stretches that burn a grounded hero every tickMs
 //   steamUpdraft  vents that, when live, throw heroes upward (lift)
@@ -239,11 +239,10 @@ export class BiomeHazards {
                 it.g.setAlpha(phase === 'live' ? 0.3 : phase === 'warn' ? 0.1 : 0);
                 if (phase !== 'live') continue;
                 const r = { x: it.x - h.width / 2, y: CONFIG.GROUND_TOP - h.height, w: h.width, h: h.height };
-                const boost = this.scene.timeController.getPlayerVelocityBoost();
                 for (const pl of heroes) {
                     if (!overlaps(r, heroRect(pl))) continue;
                     const body = pl.sprite.body;
-                    body.setVelocityY(Math.min(body.velocity.y, h.lift * boost));
+                    body.setVelocityY(Math.min(body.velocity.y, h.lift));
                 }
             } else if (it.kind === 'wind') {
                 const p = this.time % h.periodMs;

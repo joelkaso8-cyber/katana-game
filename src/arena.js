@@ -223,8 +223,8 @@ export class Arena {
 
     /**
      * Moves the moving ledges along their path: offset = range * (1 - cos(2πt / period)) / 2,
-     * upward for axis 'y', rightward for 'x'. Runs on world time (slow-mo slows it,
-     * hit-stop freezes it) and steers by velocity so riders are carried by physics.
+     * upward for axis 'y', rightward for 'x'. Runs on world time (hit-stop
+     * freezes it) and steers by velocity so riders are carried by physics.
      */
     update(delta) {
         const world = this.scene.physics.world;

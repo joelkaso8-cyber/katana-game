@@ -31,32 +31,12 @@ async function startGameplay(page) {
 function getConfig(page) {
     return page.evaluate(async () => {
         const { CONFIG } = await import('/src/config.js');
-        return { SLOWMO_DRAIN: CONFIG.SLOWMO_DRAIN, WAVES: CONFIG.WAVES };
+        return { WAVES: CONFIG.WAVES };
     });
 }
 
 const nextFrame = (page) =>
     page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r())));
-
-test('slow-mo drains at CONFIG.SLOWMO_DRAIN', async ({ page }) => {
-    await startGameplay(page);
-    const { SLOWMO_DRAIN } = await getConfig(page);
-
-    const before = await page.evaluate(
-        () => window.__NEON.scene.getScene('Game').timeController.slowmoEnergy
-    );
-    await page.keyboard.down('KeyE');
-    await page.waitForTimeout(500);
-    await page.keyboard.up('KeyE');
-    const after = await page.evaluate(
-        () => window.__NEON.scene.getScene('Game').timeController.slowmoEnergy
-    );
-
-    const expected = SLOWMO_DRAIN * 0.5;
-    const drained = before - after;
-    expect(drained).toBeGreaterThan(expected * 0.85);
-    expect(drained).toBeLessThan(expected * 1.15);
-});
 
 test('game over keeps the physics freeze (timeScale stays off 1)', async ({ page }) => {
     await startGameplay(page);

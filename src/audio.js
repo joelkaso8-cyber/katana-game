@@ -28,9 +28,6 @@ export class SoundFX {
         this.unlocked = false;
         this.masterGain = null;
         this.bus = null;
-        this.slowmoOsc = null;
-        this.slowmoGain = null;
-        this.slowmoFilter = null;
         this.muted = Storage.getNumber(CONFIG.STORAGE_KEYS.SOUND_MUTED) === 1;
         this.musicBus = null;
         this.musicTimer = null;
@@ -291,12 +288,6 @@ export class SoundFX {
         this.tone({ freq: 1320, dur: 0.075, type: 'sine', vol: 0.22, at: 0.075 });
     }
 
-    // A filtered whoosh: the cutoff falls when slow-mo starts and rises when it ends.
-    playSlowMo(active) {
-        if (active) this.sweep({ from: 3200, to: 260, dur: 0.38, vol: 0.32 });
-        else this.sweep({ from: 260, to: 3200, dur: 0.3, vol: 0.26 });
-    }
-
     playDash() {
         this.noise({ dur: 0.14, vol: 0.4, highpass: 600 });
         this.tone({ freq: 420, freqEnd: 110, dur: 0.12, type: 'sawtooth', vol: 0.2 });
@@ -492,43 +483,6 @@ export class SoundFX {
         gain.connect(this.musicBus);
         src.start(t);
         src.stop(t + dur + 0.02);
-    }
-
-    // ----- Slow-mo hum (held while slow-mo is on) -----
-
-    startSlowmoHum() {
-        try {
-            if (!this.canPlay() || this.slowmoOsc) return;
-            const now = this.ctx.currentTime;
-            this.slowmoOsc = this.ctx.createOscillator();
-            this.slowmoOsc.type = 'sawtooth';
-            this.slowmoOsc.frequency.value = 88;
-            this.slowmoFilter = this.ctx.createBiquadFilter();
-            this.slowmoFilter.type = 'lowpass';
-            this.slowmoFilter.frequency.value = 480;
-            this.slowmoGain = this.ctx.createGain();
-            this.slowmoGain.gain.setValueAtTime(0.0001, now);
-            this.slowmoGain.gain.linearRampToValueAtTime(0.12, now + 0.1);
-            this.slowmoOsc.connect(this.slowmoFilter);
-            this.slowmoFilter.connect(this.slowmoGain);
-            this.slowmoGain.connect(this.bus);
-            this.slowmoOsc.start(now);
-        } catch (_) { /* ignore */ }
-    }
-
-    stopSlowmoHum() {
-        try {
-            if (!this.slowmoOsc) return;
-            const now = this.ctx.currentTime;
-            this.slowmoGain.gain.cancelScheduledValues(now);
-            this.slowmoGain.gain.setValueAtTime(this.slowmoGain.gain.value, now);
-            this.slowmoGain.gain.linearRampToValueAtTime(0.0001, now + 0.15);
-            const { slowmoOsc: osc, slowmoFilter: filter, slowmoGain: gain } = this;
-            this.slowmoOsc = this.slowmoFilter = this.slowmoGain = null;
-            setTimeout(() => {
-                try { osc.stop(); osc.disconnect(); filter.disconnect(); gain.disconnect(); } catch (_) { /* ignore */ }
-            }, 200);
-        } catch (_) { /* ignore */ }
     }
 }
 

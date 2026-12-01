@@ -1,8 +1,7 @@
 // Controllers (Phase O). One hub polls navigator.getGamepads() once per game step
 // (main.js hooks it to Phaser's 'prestep'), so every scene sees the same snapshot
 // and the same "pressed this step" edges. Standard mapping (Xbox names):
-//   fight:   left stick / D-pad move (down = drop), A jump, X slash, B or RB dash,
-//            LT / RT / LB hold slow-mo
+//   fight:   left stick / D-pad move (down = drop), A jump, X slash, B or RB dash
 //   screens: A confirm / advance, Y skip dialogue, D-pad or stick to pick a card or
 //            choice, Start = A on menus and end cards
 // The left stick is folded into the D-pad directions, so menus and movement read
@@ -29,7 +28,7 @@ function emptyVirtual() {
 
 /** Movement/action state a Player reads (all false with no pad). */
 export function emptyPadState() {
-    return { left: false, right: false, down: false, jump: false, slash: false, dash: false, slowmo: false };
+    return { left: false, right: false, down: false, jump: false, slash: false, dash: false };
 }
 
 /**
@@ -170,7 +169,6 @@ class PadHub {
             s.jump = s.jump || v.a;
             s.slash = s.slash || v.x;
             s.dash = s.dash || v.b || v.rb;
-            s.slowmo = s.slowmo || v.lt || v.rt || v.lb;
         }
         return s;
     }

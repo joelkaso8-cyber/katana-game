@@ -18,7 +18,7 @@
 // Cyber Arena heroes (SWORDSMAN, CYBER_NINJA) add three optional fields:
 //   parryWindowMs     how long their DEFLECT ability holds (others use its default)
 //   stats.damageTaken multiplier on damage they take (1 = unchanged)
-//   trailColor        dash speed lines, sparks and Chrono Shift echoes
+//   trailColor        dash speed lines and sparks
 // parryWindowBonusMs (optional, NYX): extra ms on every slash's parry window.
 // and unlock { starter: true }: always playable, never written to the saved unlock
 // list (a fresh save still owns only KAZE, see save.js isStarterCharacter).
@@ -217,7 +217,7 @@ export const CHARACTERS = {
         parryWindowMs: 150,
         trailColor: 0xff007f,
         startingWeaponId: 'GRAVITY_DAGGER',
-        startingAbilityId: 'CHRONO_SHIFT',
+        startingAbilityId: 'DEFLECT',
         passive: {
             id: 'SHADOW_RUSH',
             name: 'SHADOW RUSH',

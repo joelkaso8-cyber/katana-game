@@ -30,7 +30,6 @@ import { RunState, ensureRunSeed, discardRun } from '../runState.js';
 import {
     assistActive, parryWindowBonus, dayId, rollCacheTier, CACHE_REVEAL_MS, buildRecapLines, buildRetentionLine,
 } from '../retention.js';
-import { ChronoField } from '../systems/ChronoField.js';
 import { CombatResolver } from '../systems/CombatResolver.js';
 import { addBloom, glowEnabled, setGlowEnabled } from '../vfx/glow.js';
 import { getLoadout, resolveRunConfig } from '../loadout.js';
@@ -181,7 +180,6 @@ export class GameScene extends Phaser.Scene {
         this.worldMargin = CONFIG.PLAYER_WIDTH;
         if (this.physics.world.isPaused) this.physics.world.resume();
         this.time.paused = false; // the clock keeps its paused flag across restarts
-        audio.stopSlowmoHum();
         this.skins = [];
         createAnimations(this); // skips keys that already exist, so R-restarts are safe
         // Bumped every run: async chains (perk cards, comms) from an older run stop.
@@ -221,7 +219,6 @@ export class GameScene extends Phaser.Scene {
         this.waveEliteCap = null;
         this.minionCap = 0;         // boss-wave minions alive at once (src/waves.js BOSS_MINION_CAPS)
         this.minionTimer = 0;
-        this.wasSlowmoActive = false;
 
         // XP and level-ups. Skills live on the (new) Player, so they start off every run.
         this.xp = 0;
@@ -297,11 +294,9 @@ export class GameScene extends Phaser.Scene {
 
         this.timeController = new TimeController(this, { maxEnergy: this.stats.slowmoMax });
         this.vfx = new VFXManager(this);
-        this.vfx.createOverlay();
         this.cameras.main.resetFX(); // no shake/flash carried over from a previous run
-        // Cyber Arena: enemy-only Chrono Shift time, the parry -> i-frames -> damage
-        // order for hits on the heroes, and the neon bloom (WebGL; G toggles it).
-        this.chrono = new ChronoField(this);
+        // Cyber Arena: the parry -> i-frames -> damage order for hits on the heroes,
+        // and the neon bloom (WebGL; G toggles it).
         this.combat = new CombatResolver(this);
         this.applyBloom();
 
@@ -746,7 +741,7 @@ export class GameScene extends Phaser.Scene {
         this.kunais.push({ g, dir, pl, travelled: 0, hits: new Set(), K });
     }
 
-    // Kunai move on world time like the Arcane Slash waves (slowed in slow-mo, frozen in hit-stop).
+    // Kunai move on world time like the Arcane Slash waves (frozen in hit-stop).
     updateKunais(delta) {
         if (this.kunais.length === 0) return;
         const world = this.physics.world;
@@ -1193,26 +1188,11 @@ export class GameScene extends Phaser.Scene {
     update(time, delta) {
         delta = Math.min(delta, 50);
         const paused = this.isRunPaused();
-        this.timeController.update(
-            paused ? false : this.livePlayers().some((pl) => pl.slowmoHeld()),
-            delta,
-            paused || this.gameOver || this.victory
-        );
+        this.timeController.update(delta, paused || this.gameOver || this.victory);
         if (paused) return;
         if (this.gameOver || this.victory) return;
 
         this.runTime += delta;
-
-        this.vfx.setSlowmoActive(this.timeController.slowmoActive);
-
-        if (this.timeController.slowmoActive && !this.wasSlowmoActive) {
-            audio.playSlowMo(true);
-            audio.startSlowmoHum();
-        } else if (!this.timeController.slowmoActive && this.wasSlowmoActive) {
-            audio.playSlowMo(false);
-            audio.stopSlowmoHum();
-        }
-        this.wasSlowmoActive = this.timeController.slowmoActive;
 
         this.updateCombo(delta);
         if (this.cacheReveal && this.runTime >= this.cacheReveal.endsAt) this.settleCacheReveal();
@@ -1220,17 +1200,13 @@ export class GameScene extends Phaser.Scene {
             pl.update(time, delta);
             if (pl.abilityCtl) pl.abilityCtl.update(delta);
         }
-        // Chrono Shift: enemies think and move on chrono time (ChronoField scales their
-        // movement after each physics step); the heroes above ran on full time.
-        this.chrono.update(delta);
-        const enemyDelta = this.chrono.enemyDelta(delta);
         for (const e of this.enemies) {
             tickEliteShield(e, delta);
             if (e.stunnedUntil > this.runTime) { // EMP Shockwave stun: frozen in place
                 if (!e.hovers && e.sprite.body) e.sprite.body.setVelocityX(0);
                 continue;
             }
-            e.update(time, enemyDelta, this.enemyTarget(e.sprite.x, e.sprite.y));
+            e.update(time, delta, this.enemyTarget(e.sprite.x, e.sprite.y));
         }
         this.updateTrails();
         this.hazards.update(delta);
@@ -1244,7 +1220,6 @@ export class GameScene extends Phaser.Scene {
 
         for (let i = this.bullets.length - 1; i >= 0; i--) {
             const b = this.bullets[i];
-            this.chrono.extendShot(b, delta);
             if (b.isExpired()) {
                 b.destroy();
                 this.bullets.splice(i, 1);
@@ -1565,7 +1540,6 @@ export class GameScene extends Phaser.Scene {
         }
         let advanced = false;
         if (kind === 'parry' && b.id === 'deflector') advanced = true;
-        if (kind === 'kill' && b.id === 'chronoMaster' && this.timeController.slowmoActive) advanced = true;
         if (kind === 'combo' && b.id === 'comboKing') {
             const need = CONFIG.COMBO_RANKS.find((r) => r.rank === CONFIG.BOUNTY_COMBO_RANK).min;
             if (this.combo >= need) advanced = true;
@@ -1767,8 +1741,7 @@ export class GameScene extends Phaser.Scene {
             const ps = pl.sprite;
             if (Math.hypot(ps.x - x, ps.y - y) > CONFIG.BARREL_PLAYER_RADIUS) continue;
             const dir = Math.sign(ps.x - x) || 1;
-            const boost = this.timeController.getPlayerVelocityBoost();
-            ps.body.setVelocity(dir * CONFIG.EXPLOSION_KNOCKBACK * boost, CONFIG.EXPLOSION_LIFT * boost);
+            ps.body.setVelocity(dir * CONFIG.EXPLOSION_KNOCKBACK, CONFIG.EXPLOSION_LIFT);
         }
     }
 
@@ -1842,7 +1815,7 @@ export class GameScene extends Phaser.Scene {
         this.arcaneWaves.push({ g, dir, travelled: 0, hits: new Set() });
     }
 
-    // Waves move on world time: slowed in slow-mo, frozen in hit-stop.
+    // Waves move on world time: frozen in hit-stop.
     updateArcaneWaves(delta) {
         if (this.arcaneWaves.length === 0) return;
         const world = this.physics.world;
@@ -2656,9 +2629,7 @@ export class GameScene extends Phaser.Scene {
         this.settleCacheReveal();
         this.awardShards(false);
         this.finalizeRun('defeat');
-        audio.stopSlowmoHum();
         audio.playGameOver();
-        this.vfx.setSlowmoActive(false);
 
         this.physics.world.timeScale = 40;
         for (const pl of this.players) pl.sprite.body.setVelocity(0, 0);
@@ -2731,8 +2702,6 @@ export class GameScene extends Phaser.Scene {
         this.awardShards(true);
         this.bankRetention(true);
         this.finalizeRun('victory');
-        audio.stopSlowmoHum();
-        this.vfx.setSlowmoActive(false);
 
         // Clear shots still in the air so the outro plays over a clean arena. Only the
         // sprites go: victory can fire mid bullet-loop in update(), which then drops

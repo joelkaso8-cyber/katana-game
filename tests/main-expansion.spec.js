@@ -143,7 +143,7 @@ async function startRun(page, extra = {}) {
 }
 const step = (page, n = 1) => page.evaluate((k) => window.__step(k), n);
 
-test('E. BINDINGS from the real input module: ability on Q / F, Y, ABILITY; slow-mo E unchanged; F casts', async ({ page }) => {
+test('E. BINDINGS from the real input module: ability on Q / F, Y, ABILITY; E is unbound; F casts', async ({ page }) => {
     await startRun(page);
     const r = await page.evaluate(async () => {
         const { BINDINGS } = await import('/src/player.js');
@@ -151,7 +151,7 @@ test('E. BINDINGS from the real input module: ability on Q / F, Y, ABILITY; slow
         return { b: JSON.parse(JSON.stringify(BINDINGS)), hasE: !!p.keys.E, hasQ: !!p.keys.Q, hasF: !!p.keys.F };
     });
     expect(r.b.ability).toEqual({ keyboard: ['Q', 'F'], gamepad: 'y', touch: 'ability' });
-    expect([r.hasE, r.hasQ, r.hasF]).toEqual([true, true, true]);
+    expect([r.hasE, r.hasQ, r.hasF]).toEqual([false, true, true]);
     await page.keyboard.down('f');
     await step(page, 2);
     await page.keyboard.up('f');

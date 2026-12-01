@@ -1,7 +1,7 @@
 // Neon Katana: the four art heroes (Phantom, Volt, Raze, Wraith) and four art arenas
 // (Skyrail Rooftop, Reactor Core, Data Spire, Junkyard Slums), end to end in the browser:
 // assets and keys, the Characters panel and Loadout previews, one wave on every new
-// arena, every hero's kit on one arena, each arena's hazard, parry, slow-mo, wave
+// arena, every hero's kit on one arena, each arena's hazard, parry, wave
 // progression and co-op with two different new heroes. Every test fails on a console
 // error, a page error, a 404 or a Phaser missing-texture / missing-animation warning.
 import { test, expect } from '@playwright/test';
@@ -312,7 +312,7 @@ test('Loadout: the new heroes and arenas are in the columns; a hero preview play
 
 for (const [i, mapId] of NEW_MAPS.entries()) {
     const hero = NEW_HEROES[i];
-    test(`smoke: ${hero} on ${mapId}: parallax, tiles, ledges hold, parry, slow-mo, wave 1 -> wave 2`, async ({ page }) => {
+    test(`smoke: ${hero} on ${mapId}: parallax, tiles, ledges hold, parry, wave 1 -> wave 2`, async ({ page }) => {
         test.setTimeout(60_000);
         const problems = watch(page);
         await seedAllHeroes(page);
@@ -389,18 +389,6 @@ for (const [i, mapId] of NEW_MAPS.entries()) {
         await tap(page, 'j');
         await page.waitForFunction(() => window.__nkShot.deflected === true, null, { timeout: 3000 });
         expect(await page.evaluate(() => window.__nkParries)).toBeGreaterThanOrEqual(1);
-
-        // Slow-mo through the time controller: world time scale changes, then returns. (Right
-        // after the parry the world sits in hit-stop, paused rather than slowed: wait it out.)
-        const want = await page.evaluate(async () => 1 / (await import('/src/config.js')).CONFIG.WORLD_TIMESCALE);
-        await page.keyboard.down('e');
-        await page.waitForFunction((w) => {
-            const g = window.__NEON.scene.getScene('Game');
-            const tc = g.timeController;
-            return tc.slowmoActive && !tc.isInHitstop() && Math.abs(g.physics.world.timeScale - w) < 1e-9;
-        }, want, { timeout: 3000 });
-        await page.keyboard.up('e');
-        await page.waitForFunction(() => !window.__NEON.scene.getScene('Game').timeController.slowmoActive && window.__NEON.scene.getScene('Game').physics.world.timeScale === 1, null, { timeout: 3000 });
 
         // Wave progression: clear wave 1, wave 2 starts (from the arena's own table).
         await page.waitForFunction(() => {

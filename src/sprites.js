@@ -240,20 +240,9 @@ export class CharacterSkin {
         this.play(this.kind === 'player' ? this.pickPlayerAnim(time) : this.pickEnemyAnim());
     }
 
-    // Animations follow world time: frozen in hit-stop and dialogue, slowed in slow-mo
-    // (the player keeps its 0.85x speed, everyone else drops to the world rate).
+    // Animations follow world time: frozen in hit-stop and dialogue.
     syncAnimSpeed() {
-        const world = this.scene.physics.world;
-        const tc = this.scene.timeController;
-        let rate = 1;
-        if (world.isPaused) rate = 0;
-        else if (tc && tc.slowmoActive) {
-            rate = this.kind === 'player' ? CONFIG.PLAYER_SLOWMO_FACTOR : CONFIG.WORLD_TIMESCALE;
-        }
-        // Chrono Shift slows enemies only (src/systems/ChronoField.js).
-        const chrono = this.scene.chrono;
-        if (this.kind !== 'player' && chrono && chrono.active) rate *= chrono.timeModifier;
-        this.sprite.anims.timeScale = rate;
+        this.sprite.anims.timeScale = this.scene.physics.world.isPaused ? 0 : 1;
     }
 
     pickPlayerAnim(time) {

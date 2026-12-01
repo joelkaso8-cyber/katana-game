@@ -2,9 +2,9 @@
 // Executed by src/systems/AbilitySystem.js (Phase 2), which maps each effectType
 // to its handler. Keys: Q (keyboard), Y (gamepad), ABILITY (touch).
 // params: distances in px, times in ms, damage in blade hits (a rusher has 2 HP).
-export const ABILITY_ORDER = ['SHADOW_DECOY', 'EMP_SHOCKWAVE', 'PHASE_BLINK', 'GRAVITY_WELL', 'VOID_STEP', 'THUNDER_STRIKE', 'CLUSTER_CHARGE', 'PHASE_SHOT', 'CHRONO_SHIFT', 'DEFLECT'];
+export const ABILITY_ORDER = ['SHADOW_DECOY', 'EMP_SHOCKWAVE', 'PHASE_BLINK', 'GRAVITY_WELL', 'VOID_STEP', 'THUNDER_STRIKE', 'CLUSTER_CHARGE', 'PHASE_SHOT', 'DEFLECT'];
 export const DEFAULT_ABILITY_ID = 'PHASE_BLINK';
-export const EFFECT_TYPES = ['decoy', 'shockwave', 'blink', 'gravityWell', 'blinkDash', 'lightning', 'clusterCharge', 'phaseShot', 'chronoShift', 'deflect'];
+export const EFFECT_TYPES = ['decoy', 'shockwave', 'blink', 'gravityWell', 'blinkDash', 'lightning', 'clusterCharge', 'phaseShot', 'deflect'];
 
 export const ABILITIES = {
     SHADOW_DECOY: {
@@ -94,21 +94,9 @@ export const ABILITIES = {
         params: { speed: 900, range: 1100, size: 26, damage: 2, reflectsShots: true },
         hudCooldownRing: true,
     },
-    // Cyber Arena. CHRONO SHIFT slows enemies only (movement, attack timers and their
-    // shots run at slowFactor of normal time); the hero, the UI and the world clock
-    // keep full speed. DEFLECT is a short guard: shots that touch the hero fly back
-    // and a melee attacker is stunned. Its window is the hero's parryWindowMs when
-    // it has one (Swordsman 200, Cyber Ninja 150), else defaultWindowMs.
-    CHRONO_SHIFT: {
-        id: 'CHRONO_SHIFT',
-        name: 'CHRONO SHIFT',
-        description: 'Enemies, their attacks and their shots slow to 25% for 2.5 s. You stay at full speed.',
-        cooldownSec: 8,
-        icon: { shape: 'clock', color: 0x00f0ff },
-        effectType: 'chronoShift',
-        params: { durationMs: 2500, slowFactor: 0.25 },
-        hudCooldownRing: true,
-    },
+    // Cyber Arena. DEFLECT is a short guard: shots that touch the hero fly back and a
+    // melee attacker is stunned. Its window is the hero's parryWindowMs when it has
+    // one (Swordsman 200, Cyber Ninja 150), else defaultWindowMs.
     DEFLECT: {
         id: 'DEFLECT',
         name: 'DEFLECT',

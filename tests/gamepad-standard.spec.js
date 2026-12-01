@@ -47,7 +47,7 @@ test('a non-standard pad sending stick noise and a held button is ignored; a sta
     });
     expect(s.slashes).toBe(0);
     expect(s.moved).toBeLessThan(2);
-    expect(s.pad).toEqual({ left: false, right: false, down: false, jump: false, slash: false, dash: false, slowmo: false });
+    expect(s.pad).toEqual({ left: false, right: false, down: false, jump: false, slash: false, dash: false });
 
     // The standard pad (index 1) still drives the hero: A jumps.
     const y0 = await page.evaluate(() => {

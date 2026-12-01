@@ -8,7 +8,7 @@ import { AbilitySystem } from './systems/AbilitySystem.js';
 import { COMBO_CHAIN_RESET_MS } from './data/weapons.js';
 
 // Active-ability input, read by abilityHeld(): Q (the original key) or F on a keyboard,
-// Y on a controller, the ABILITY button on touch. Slow-mo (E), slash, dash and jump are unchanged.
+// Y on a controller, the ABILITY button on touch. Slash, dash and jump are unchanged.
 export const BINDINGS = Object.freeze({
     ability: Object.freeze({ keyboard: Object.freeze(['Q', 'F']), gamepad: 'y', touch: 'ability' }),
 });
@@ -51,7 +51,6 @@ export class Player {
         this.facing = 1;
         this.hp = maxHp;
         this.maxHp = maxHp;
-        this.prevBoost = 1;
         this.justDamaged = false;
         this.wasOnGround = false;
 
@@ -121,7 +120,6 @@ export class Player {
         this.slashCooldownMult = 1;
         this.damageTakenMult = 1;   // Heat LETHAL raises it
         this.lastDamageBy = null;   // who or what landed the last hit (Game Over "Eliminated by")
-        this.lastSlowmoGhostAt = 0;
 
         // The equipped weapon (setWeapon); KATANA values are all 1 / no tint.
         this.weapon = CONFIG.WEAPONS[CONFIG.DEFAULT_WEAPON];
@@ -136,7 +134,7 @@ export class Player {
         this.touchMode = false;
 
         this.keys = scene.input.keyboard.addKeys(
-            'A,D,LEFT,RIGHT,SPACE,W,S,DOWN,SHIFT,E,J,' + BINDINGS.ability.keyboard.join(',')
+            'A,D,LEFT,RIGHT,SPACE,W,S,DOWN,SHIFT,J,' + BINDINGS.ability.keyboard.join(',')
         );
 
         // Controller buttons already held when the run starts (the press that started
@@ -169,12 +167,12 @@ export class Player {
             || this.padIndices().some((i) => pads.held(i, b.gamepad));
     }
 
-    /** Character gravity x biome gravity x slow-mo boost² (velocity scales by boost). */
-    applyGravity(boost = this.prevBoost) {
+    /** Character gravity x biome gravity. */
+    applyGravity() {
         // zoneGravity: a biome zero-G zone the hero stands in (biomeHazards.js), else 1.
         if (!this.sprite.body) return; // the scene is shutting down
         const g = this.gravityScale * this.zoneGravity;
-        this.sprite.body.setGravityY(CONFIG.WORLD_GRAVITY_Y * (g * boost * boost - 1));
+        this.sprite.body.setGravityY(CONFIG.WORLD_GRAVITY_Y * (g - 1));
     }
 
     /** Sets the zero-G zone multiplier (1 = none) and reapplies gravity if it changed. */
@@ -212,11 +210,6 @@ export class Player {
     /** Mouse aiming and clicks: keyboard player only, and not in touch mode. */
     usesMouse() {
         return this.useKeyboard && !this.touchMode;
-    }
-
-    /** Slow-mo held on any of this player's inputs (E, touch SLOW, LT/RT/LB). */
-    slowmoHeld() {
-        return (this.useKeyboard && this.keys.E.isDown) || this.touch.slowmo || this.readPad().slowmo;
     }
 
     /** Down held (drop through one-way platforms). */
@@ -339,10 +332,9 @@ export class Player {
         this.scene.events.emit('player-damaged', dealt);
         if (this.scene.hooks) this.scene.hooks.emit('onDamaged', { player: this, amount: dealt, blocked: false, source });
 
-        const boost = this.timeController.getPlayerVelocityBoost();
         const dir = this.sprite.x >= fromX ? 1 : -1;
-        this.sprite.body.setVelocityX(dir * CONFIG.PLAYER_HIT_KNOCKBACK * boost);
-        this.sprite.body.setVelocityY(CONFIG.PLAYER_HIT_KNOCKBACK_Y * boost);
+        this.sprite.body.setVelocityX(dir * CONFIG.PLAYER_HIT_KNOCKBACK);
+        this.sprite.body.setVelocityY(CONFIG.PLAYER_HIT_KNOCKBACK_Y);
         return true;
     }
 
@@ -363,17 +355,6 @@ export class Player {
             this.onLand();
         }
         this.wasOnGround = onGround;
-
-        const boost = this.timeController.getPlayerVelocityBoost();
-        if (this.prevBoost !== boost) {
-            const ratio = boost / this.prevBoost;
-            body.velocity.x *= ratio;
-            body.velocity.y *= ratio;
-            // Velocity scales by boost, so gravity must scale by boost² to keep
-            // the same jump height (boost alone made slow-mo jumps 2.43x higher).
-            this.prevBoost = boost;
-            this.applyGravity(boost);
-        }
 
         const wallLeft  = (body.blocked.left  || body.touching.left)  && left;
         const wallRight = (body.blocked.right || body.touching.right) && right;
@@ -420,7 +401,7 @@ export class Player {
 
         if (this.jumpBufferTimer > 0 && this.dashActiveTimer <= 0) {
             if (this.coyoteTimer > 0) {
-                body.setVelocityY(CONFIG.JUMP_VELOCITY * this.jumpPower * boost);
+                body.setVelocityY(CONFIG.JUMP_VELOCITY * this.jumpPower);
                 this.jumpsLeft = CONFIG.MAX_JUMPS - 1;
                 this.coyoteTimer = 0;
                 this.jumpBufferTimer = 0;
@@ -429,8 +410,8 @@ export class Player {
                 audio.playJump();
             } else if (wallSliding) {
                 const wallDir = wallLeft ? -1 : 1;
-                body.setVelocityX(-wallDir * CONFIG.WALL_JUMP_X * boost);
-                body.setVelocityY(CONFIG.WALL_JUMP_Y * this.jumpPower * boost);
+                body.setVelocityX(-wallDir * CONFIG.WALL_JUMP_X);
+                body.setVelocityY(CONFIG.WALL_JUMP_Y * this.jumpPower);
                 this.facing = -wallDir;
                 this.airDashesLeft = this.airDashMax;
                 this.jumpsLeft = CONFIG.MAX_JUMPS - 1; // a wall-jump gives the air jump back
@@ -440,7 +421,7 @@ export class Player {
                 audio.playJump();
             } else if (!onGround && this.jumpsLeft > 0) {
                 // Double jump (Phase R). An air dash never spends it.
-                body.setVelocityY(CONFIG.DOUBLE_JUMP_VELOCITY * this.jumpPower * boost);
+                body.setVelocityY(CONFIG.DOUBLE_JUMP_VELOCITY * this.jumpPower);
                 this.jumpsLeft -= 1;
                 this.doubleJumped = true;
                 this.jumpBufferTimer = 0;
@@ -452,7 +433,7 @@ export class Player {
             }
         }
 
-        const cutThreshold = CONFIG.JUMP_CUT_VELOCITY * boost;
+        const cutThreshold = CONFIG.JUMP_CUT_VELOCITY;
         if (this.jumpHeld && !spaceDown && !wDown && body.velocity.y < cutThreshold) {
             body.setVelocityY(cutThreshold);
             this.jumpHeld = false;
@@ -485,7 +466,7 @@ export class Player {
 
         if (this.dashActiveTimer > 0) {
             this.dashActiveTimer -= delta;
-            body.setVelocityX(this.dashDirection * CONFIG.DASH_SPEED * boost);
+            body.setVelocityX(this.dashDirection * CONFIG.DASH_SPEED);
             body.setVelocityY(0);
             body.setAllowGravity(false);
 
@@ -501,9 +482,9 @@ export class Player {
             }
         } else {
             const grip = onGround ? this.traction : 1;
-            const accelRate = (onGround ? CONFIG.ACCEL : CONFIG.ACCEL * 0.7 * this.airControl) * boost * grip;
-            const decelRate = (onGround ? CONFIG.DECEL_GROUND : CONFIG.DECEL_AIR * this.airControl) * boost * grip;
-            const speed = CONFIG.MOVE_SPEED * this.moveSpeedMult * this.weaponSpeedMult * this.charSpeedMult * boost;
+            const accelRate = (onGround ? CONFIG.ACCEL : CONFIG.ACCEL * 0.7 * this.airControl) * grip;
+            const decelRate = (onGround ? CONFIG.DECEL_GROUND : CONFIG.DECEL_AIR * this.airControl) * grip;
+            const speed = CONFIG.MOVE_SPEED * this.moveSpeedMult * this.weaponSpeedMult * this.charSpeedMult;
             const targetVX =
                 left && !right ? -speed
               : right && !left ? speed
@@ -521,8 +502,8 @@ export class Player {
                 else body.setVelocityX(body.velocity.x - Math.sign(body.velocity.x) * dec);
             }
 
-            if (wallSliding && body.velocity.y > CONFIG.WALL_SLIDE_SPEED * boost) {
-                body.setVelocityY(CONFIG.WALL_SLIDE_SPEED * boost);
+            if (wallSliding && body.velocity.y > CONFIG.WALL_SLIDE_SPEED) {
+                body.setVelocityY(CONFIG.WALL_SLIDE_SPEED);
             }
         }
 
@@ -558,16 +539,6 @@ export class Player {
         }
         this.prevAbility = abilityDown;
 
-        // Slow-mo leaves a fainter cyan trail while moving.
-        if (
-            this.timeController.slowmoActive &&
-            this.dashActiveTimer <= 0 &&
-            Math.abs(body.velocity.x) + Math.abs(body.velocity.y) > 40 &&
-            now - this.lastSlowmoGhostAt > CONFIG.SLOWMO_GHOST_INTERVAL
-        ) {
-            this.spawnAfterimage(CONFIG.SLOWMO_GHOST_ALPHA);
-            this.lastSlowmoGhostAt = now;
-        }
         this.updateAfterimages(now);
 
         this.facingIndicator.x = this.sprite.x + this.facing * (CONFIG.PLAYER_WIDTH / 2 + 4);

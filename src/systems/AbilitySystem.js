@@ -477,7 +477,7 @@ export const EFFECTS = {
         update(ctx, deltaMs) {
             const { scene, state } = ctx;
             const world = scene.physics.world;
-            const dt = world.isPaused ? 0 : deltaMs / world.timeScale / 1000; // world time: slow-mo slows the throw
+            const dt = world.isPaused ? 0 : deltaMs / world.timeScale / 1000; // world time: hit-stop freezes the throw
             state.age += dt * 1000;
             for (const c of state.charges) {
                 if (c.stuck && c.stuck.enemy) {
@@ -590,23 +590,6 @@ export const EFFECTS = {
             const { state } = ctx;
             if (state.glow && state.glow.active) state.glow.destroy();
             if (state.core && state.core.active) state.core.destroy();
-        },
-    },
-
-    // CHRONO SHIFT: enemies, their attacks and their shots run at slowFactor of
-    // normal time (scene.chrono, src/systems/ChronoField.js); the hero does not slow.
-    chronoShift: {
-        start(ctx) {
-            const { scene, player, params, state } = ctx;
-            if (scene.chrono) scene.chrono.start(params.durationMs, params.slowFactor);
-            const visible = player.skin && player.skin.sprite ? player.skin.sprite : player.sprite;
-            state.fx = scene.vfx && scene.vfx.chronoShift ? scene.vfx.chronoShift(visible, params.durationMs, player.abilityColor) : null;
-            return params.durationMs;
-        },
-        end(ctx) {
-            const { scene, state } = ctx;
-            if (state.fx) state.fx.stop();
-            if (scene.chrono) scene.chrono.stop();
         },
     },
 

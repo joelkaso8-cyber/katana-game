@@ -101,8 +101,7 @@ export class Hazards {
                 const feet = hero.sprite.y + CONFIG.PLAYER_HEIGHT / 2;
                 if (Math.abs(hero.sprite.x - pad.x) > 40 || Math.abs(feet - CONFIG.GROUND_TOP) > 8) continue;
                 pad.readyAt.set(hero, now + 400);
-                const boost = this.scene.timeController ? this.scene.timeController.getPlayerVelocityBoost() : 1;
-                hero.sprite.body.setVelocityY(CONFIG.PAD_LAUNCH_VELOCITY * boost);
+                hero.sprite.body.setVelocityY(CONFIG.PAD_LAUNCH_VELOCITY);
                 hero.jumpsLeft = CONFIG.MAX_JUMPS;
                 hero.padLaunched = true;
                 hero.coyoteTimer = 0;

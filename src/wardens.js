@@ -6,7 +6,7 @@
 // A Warden cycles its attackPattern: a gap (WARDEN_RULES.stepGapMs), a telegraph
 // (step.telegraphMs x telegraphMult, the Warden glows orange and the danger area
 // is drawn), the move itself, and for steps with durationMs an active phase. Every
-// timer runs on world time, so slow-mo slows Wardens and hit-stop freezes them.
+// timer runs on world time, so hit-stop freezes Wardens.
 // Shots are ordinary boss Bullets: they can be parried like any other.
 import { CONFIG } from './config.js';
 import { BossEnemy, PhantomEnemy } from './enemy.js';

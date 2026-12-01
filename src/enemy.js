@@ -323,7 +323,7 @@ export class GunnerEnemy {
  * Final-wave boss. Hovers (no gravity) along the top-platform level between
  * BOSS_MIN_X and BOSS_MAX_X, and every BOSS_FIRE_INTERVAL_MS winds up for
  * BOSS_CHARGE_MS (orange) and fires a large shot at the player's current spot.
- * Its timers use world time, so slow-mo slows it and hit-stop freezes it.
+ * Its timers use world time, so hit-stop freezes it.
  * Health changes are announced on the scene's event emitter ('boss-hp').
  */
 export class BossEnemy {
@@ -457,14 +457,14 @@ export class BossEnemy {
 const PHANTOM_ACTIONS = ['dash', 'spread', 'teleport'];
 
 /**
- * Chronos Phantom (wave 10). Extends BossEnemy so it shares the boss health
+ * Chronos Phantom (wave 20). Extends BossEnemy so it shares the boss health
  * events, hit handling and kill path, but it walks the ground with gravity and
  * platform colliders instead of hovering. Loop:
  *   stalk -> telegraph (orange) -> one action -> recover -> stalk ...
  * Actions cycle in order: dash (fast leap with cyan afterimages, contact
  * damage), spread (three parryable shots, fromBoss: true), teleport (behind the
  * player, x clamped to the arena, feet snapped to a surface top).
- * All timers use world time, so slow-mo slows it and hit-stop freezes it.
+ * All timers use world time, so hit-stop freezes it.
  */
 export class PhantomEnemy extends BossEnemy {
     constructor(scene, x, y, onShotFired, opts = {}) {
@@ -628,7 +628,7 @@ export class PhantomEnemy extends BossEnemy {
     }
 
     // Cyan copy of the current pose that fades over PHANTOM_GHOST_MS (tweens follow
-    // tweens.timeScale, so the trail slows in slow-mo and freezes in hit-stop).
+    // tweens.timeScale, so the trail freezes in hit-stop).
     spawnGhost() {
         const scene = this.scene;
         const src = this.skin && this.skin.sprite && this.skin.sprite.active ? this.skin.sprite : null;
@@ -676,7 +676,7 @@ const VANCE_ACTIONS = ['lunge', 'volley', 'teleport'];
  *   volley   a fan of parryable boss shots (fromBoss: true), wider when enraged.
  *   teleport blinks behind the player, feet snapped to a surface.
  * x always stays in [VANCE_MARGIN, WORLD_WIDTH - VANCE_MARGIN] and his feet never
- * sink below GROUND_TOP. Timers use world time (slow-mo slows, hit-stop freezes).
+ * sink below GROUND_TOP. Timers use world time (hit-stop freezes them).
  */
 export class VanceBoss extends BossEnemy {
     constructor(scene, x, y, onShotFired, opts = {}) {
@@ -908,7 +908,7 @@ export class VanceBoss extends BossEnemy {
 // Same cyan afterimage trail as the Phantom's dash.
 VanceBoss.prototype.spawnGhost = PhantomEnemy.prototype.spawnGhost;
 
-// Converts a frame delta to world time: slowed in slow-mo, frozen in hit-stop.
+// Converts a frame delta to world time: frozen in hit-stop.
 function worldDeltaOf(scene, delta) {
     const world = scene.physics.world;
     return world.isPaused ? 0 : delta / world.timeScale;

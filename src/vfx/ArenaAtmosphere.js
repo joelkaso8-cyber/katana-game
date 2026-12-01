@@ -2,7 +2,7 @@
 // glowing signs, specimen vats with electric arcs, neon scroll frames and drifting
 // motes. Purely cosmetic: no bodies, no damage (the maps' real hazards live in
 // src/biomeHazards.js). Everything moves on world time (Arena.update passes it),
-// so it slows in slow-mo and freezes in hit-stop and pauses like the parallax.
+// so it freezes in hit-stop and pauses like the parallax.
 //
 // Depths: signs, scrolls and vats sit at -8.5 (in front of the art layers and the
 // lighting wash, behind the floor and the fighters); reflections at 0.4 (on the

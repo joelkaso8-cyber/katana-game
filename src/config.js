@@ -91,13 +91,6 @@ export const CONFIG = {
     SHAKE_DURATION: 60,
     SHAKE_INTENSITY: 0.005,
 
-    // Slow-Mo
-    WORLD_TIMESCALE: 0.35,
-    PLAYER_SLOWMO_FACTOR: 0.85,
-    SLOWMO_DRAIN: 40,
-    SLOWMO_RECHARGE: 22,
-    SLOWMO_MIN_ACTIVATE: 10,
-    BOOST_BLEND_MS: 60,
 
     // Player
     PLAYER_MAX_HP: 100,
@@ -204,7 +197,7 @@ export const CONFIG = {
 
     // Chronos Phantom (wave 20): a grounded boss that cycles dash -> 3-shot spread ->
     // teleport behind the player. HP = PHANTOM_BASE_HP * (wave number / 10).
-    // Its timers run on world time (slowed in slow-mo, frozen in hit-stop).
+    // Its timers run on world time (frozen in hit-stop).
     PHANTOM_NAME: 'CHRONOS PHANTOM',
     PHANTOM_BASE_HP: 35,
     PHANTOM_SCALE: 1.3,          // hitbox and sprite, relative to the hover bosses
@@ -366,7 +359,6 @@ export const CONFIG = {
     BOUNTIES: [
         { id: 'untouched',    title: 'UNTOUCHED',     desc: 'Take no damage this wave', goal: 1 },
         { id: 'deflector',    title: 'DEFLECTOR',     desc: 'Land 2 parries',           goal: 2 },
-        { id: 'chronoMaster', title: 'CHRONO MASTER', desc: '3 kills in slow-mo',       goal: 3 },
         { id: 'comboKing',    title: 'COMBO KING',    desc: 'Reach combo rank B',       goal: 1 },
     ],
     BOUNTY_COMBO_RANK: 'B',
@@ -423,8 +415,6 @@ export const CONFIG = {
     HEAVY_BLADE_KNOCKBACK_MULT: 1.6,
     MAGNET_RADIUS_MULT: 2,
     MAGNET_SHARD_MULT: 1.25,
-    SLOWMO_GHOST_INTERVAL: 70,
-    SLOWMO_GHOST_ALPHA: 0.35,
 
     // XP and level-ups. Kills give XP; level L ends at XP_PER_LEVEL * L total XP
     // (50, 100, 150...), so a full run earns two skills before the boss.

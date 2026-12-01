@@ -50,11 +50,6 @@ export function drawAbilityIcon(g, shape, x, y, s, color) {
         g.strokePoints([{ x: x + s * 0.4, y: y - s * 0.5 }, { x: x + s, y }, { x: x + s * 0.4, y: y + s * 0.5 }], false);
         g.lineStyle(2, color, 0.5);
         g.lineBetween(x - s * 0.1, y - s, x - s * 0.1, y + s);
-    } else if (shape === 'clock') {
-        // Chrono Shift: a clock face with two hands.
-        g.strokeCircle(x, y, s);
-        g.lineBetween(x, y, x, y - s * 0.7);
-        g.lineBetween(x, y, x + s * 0.5, y + s * 0.2);
     } else if (shape === 'guard') {
         // Deflect: a star burst round a core.
         g.fillCircle(x, y, s * 0.28);

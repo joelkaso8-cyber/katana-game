@@ -16,7 +16,7 @@ const INTRO_SEEN = 'neon_katana_intro_seen';
 const EQUIPPED = 'neon_katana_equipped_weapon';
 const NEW_HEROES = ['SWORDSMAN', 'CYBER_NINJA'];
 const NEW_WEAPONS = ['NEON_KATANA', 'CHRONO_BLADE', 'GRAVITY_DAGGER'];
-const NEW_ABILITIES = ['CHRONO_SHIFT', 'DEFLECT'];
+const NEW_ABILITIES = ['DEFLECT'];
 const NEW_MAPS = ['CYBER_CITY', 'NEON_DOJO', 'BIO_LAB'];
 
 function trackErrors(page) {
@@ -120,8 +120,6 @@ test('registries: the new heroes, weapons, abilities and maps are wired with the
     expect(W('GRAVITY_DAGGER').special.params.pullForce).toBe(120);
 
     for (const id of NEW_ABILITIES) expect(ABILITY_ORDER).toContain(id);
-    expect(ABILITIES.CHRONO_SHIFT.cooldownSec).toBe(8);
-    expect(ABILITIES.CHRONO_SHIFT.params).toEqual({ durationMs: 2500, slowFactor: 0.25 });
     expect(ABILITIES.DEFLECT.cooldownSec).toBe(1.2);
 
     for (const id of NEW_MAPS) {
@@ -177,123 +175,6 @@ test('starter heroes and cost-0 weapons are owned on a fresh save without writin
 });
 
 // ---------------------------------------------------------------- Chrono Shift
-
-test('Chrono Shift slows enemies, their attacks and shots to 25% while the hero, clocks and UI keep full speed', async ({ page }) => {
-    const errors = trackErrors(page);
-    await startRun(page, { character: 'SWORDSMAN', weapon: 'NEON_KATANA', ability: 'CHRONO_SHIFT', biome: 'CYBER_CITY' });
-    // Reference: an enemy walking at 200 px/s and a shot at 300 px/s over 30 frames, normal time.
-    const measure = () => page.evaluate(async () => {
-        const g = window.__NEON.scene.getScene('Game');
-        const e = g.enemies[0];
-        e.update = function () { this.sprite.body.setVelocityX(200); };   // a plain walker
-        e.sprite.body.reset(900, e.sprite.y);
-        const { Bullet } = await import('/src/bullet.js');
-        const b = new Bullet(g, 600, 300, 300, 0, {});
-        g.bullets.push(b);
-        const x0 = e.sprite.x; const b0 = b.sprite.x; const born = b.spawnedAt;
-        await window.__step(30);
-        const out = { enemy: e.sprite.x - x0, shot: b.sprite.x - b0, shotAgeShift: b.spawnedAt - born };
-        b.destroy(); g.bullets = g.bullets.filter((x) => x !== b);
-        return out;
-    });
-    const normal = await measure();
-    expect(normal.enemy).toBeGreaterThan(90);
-    expect(normal.shot).toBeGreaterThan(140);
-
-    await tapKey(page, 'q');
-    const during = await page.evaluate(() => {
-        const g = window.__NEON.scene.getScene('Game');
-        return {
-            mod: g.chrono.timeModifier, sceneTime: g.time.timeScale, world: g.physics.world.timeScale,
-            abilityActive: !!g.player.abilityCtl.active,
-        };
-    });
-    expect(during).toMatchObject({ mod: 0.25, sceneTime: 1, world: 1, abilityActive: true });
-    const slowed = await measure();
-    expect(slowed.enemy / normal.enemy).toBeGreaterThan(0.2);
-    expect(slowed.enemy / normal.enemy).toBeLessThan(0.3);
-    expect(slowed.shot / normal.shot).toBeGreaterThan(0.2);
-    expect(slowed.shot / normal.shot).toBeLessThan(0.3);
-    expect(slowed.shotAgeShift).toBeGreaterThan(300);   // the slowed shot's lifetime was extended
-
-    // Enemy AI timers get 25% of each frame.
-    const ai = await page.evaluate(async () => {
-        const g = window.__NEON.scene.getScene('Game');
-        const e = g.enemies[1] || g.enemies[0];
-        let got = 0;
-        const orig = e.update;
-        e.update = function (time, delta) { got += delta; };
-        await window.__step(10);
-        e.update = orig;
-        return got;
-    });
-    expect(ai).toBeCloseTo((1000 / 60) * 0.25 * 10, 0);
-    // The hero runs at full speed: 20 frames holding D cover more than half of
-    // MOVE_SPEED x 0.95 x 1/3 s (~82 px); a slowed hero would make ~20 px.
-    const x0 = await page.evaluate(() => {
-        const pl = window.__NEON.scene.getScene('Game').player;
-        pl.sprite.body.reset(400, pl.sprite.y);
-        return pl.sprite.x;
-    });
-    await page.keyboard.down('d');
-    await step(page, 20);
-    await page.keyboard.up('d');
-    const heroMoved = await page.evaluate(() => window.__NEON.scene.getScene('Game').player.sprite.x) - x0;
-    expect(heroMoved).toBeGreaterThan(41);
-
-    // 2.5 s later everything is back to normal time.
-    await step(page, 160);
-    expect(await page.evaluate(() => window.__NEON.scene.getScene('Game').chrono.timeModifier)).toBe(1);
-    expect(errors).toEqual([]);
-});
-
-test('Chrono Shift also slows bosses: a stage boss fire timer, a Warden attack pattern and their shots', async ({ page }) => {
-    const errors = trackErrors(page);
-    await startRun(page, { character: 'SWORDSMAN', weapon: 'NEON_KATANA', ability: 'CHRONO_SHIFT', biome: 'BIO_LAB' });
-    // Spawn a hovering stage boss and the map's Warden (each appears after its telegraph).
-    await page.evaluate(async () => {
-        const g = window.__NEON.scene.getScene('Game');
-        const { MAPS } = await import('/src/data/maps.js');
-        const def = MAPS.BIO_LAB.biomeWarden;
-        g.spawnBoss({});
-        g.spawnBoss({ warden: def, name: def.name, tint: def.tint, hp: 500 });
-        for (let i = 0; i < 120 && g.enemies.filter((e) => e.type === 'boss').length < 2; i++) await window.__step(1);
-        g.player.invincibleUntil = Infinity;
-    });
-    /** 30 frames: how far each boss clock ran, and how far a boss shot flew. */
-    const measure = () => page.evaluate(async () => {
-        const g = window.__NEON.scene.getScene('Game');
-        const bosses = g.enemies.filter((e) => e.type === 'boss');
-        const stage = bosses.find((b) => !b.pattern);
-        const warden = bosses.find((b) => b.pattern);
-        stage.fireTimer = 1e6;                         // no shot inside the window
-        warden.pattern.phase = 'gap';
-        warden.pattern.timer = 1e6;
-        const { Bullet } = await import('/src/bullet.js');
-        const shot = new Bullet(g, 300, 200, 300, 0, { fromBoss: true });
-        stage.onShotFired(shot);                       // the same path its own shots take
-        const t0 = { fire: stage.fireTimer, pattern: warden.pattern.timer, x: shot.sprite.x };
-        await window.__step(30);
-        const out = { fire: t0.fire - stage.fireTimer, pattern: t0.pattern - warden.pattern.timer, shot: shot.sprite.x - t0.x, inList: g.bullets.includes(shot) };
-        shot.destroy();
-        g.bullets = g.bullets.filter((b) => b !== shot);
-        return out;
-    });
-    const normal = await measure();
-    expect(normal.fire).toBeCloseTo(500, -1);          // 30 frames of 16.7 ms
-    expect(normal.pattern).toBeCloseTo(500, -1);
-    expect(normal.inList).toBe(true);
-    await tapKey(page, 'q');
-    expect(await page.evaluate(() => window.__NEON.scene.getScene('Game').chrono.timeModifier)).toBe(0.25);
-    const slowed = await measure();
-    for (const k of ['fire', 'pattern', 'shot']) {
-        expect(slowed[k] / normal[k], k).toBeGreaterThan(0.2);
-        expect(slowed[k] / normal[k], k).toBeLessThan(0.3);
-    }
-    expect(errors).toEqual([]);
-});
-
-// ---------------------------------------------------------------- Deflect + resolution order
 
 test('Deflect: parry beats i-frames, shots fly back, a melee attacker is stunned; then i-frames, then damage', async ({ page }) => {
     const errors = trackErrors(page);
@@ -367,7 +248,7 @@ test('Deflect: parry beats i-frames, shots fly back, a melee attacker is stunned
 
 test('weapon traits: Neon Katana refunds slow-mo, Chrono Blade cuts the ability clock, Gravity Dagger pulls enemies in', async ({ page }) => {
     const errors = trackErrors(page);
-    await startRun(page, { character: 'SWORDSMAN', weapon: 'CHRONO_BLADE', ability: 'CHRONO_SHIFT', biome: 'BIO_LAB' });
+    await startRun(page, { character: 'SWORDSMAN', weapon: 'CHRONO_BLADE', ability: 'DEFLECT', biome: 'BIO_LAB' });
     const r = await page.evaluate(async () => {
         const g = window.__NEON.scene.getScene('Game');
         const pl = g.player;
@@ -515,7 +396,7 @@ test('loadout: four neon quadrants (maps, characters, abilities, weapons) with p
     };
     await pick('1', 'character', 'CYBER_NINJA');
     await pick('2', 'weapon', 'CHRONO_BLADE');
-    await pick('3', 'ability', 'CHRONO_SHIFT');
+    await pick('3', 'ability', 'DEFLECT');
     await pick('4', 'biome', 'BIO_LAB');
     const prev = await page.evaluate(() => {
         const l = window.__NEON.scene.getScene('Loadout');
@@ -525,7 +406,7 @@ test('loadout: four neon quadrants (maps, characters, abilities, weapons) with p
             ability: l.abilityPreview.id, arena: l.arenaPreview.mapId,
         };
     });
-    expect(prev).toEqual({ hero: 'nk-hero-cyberninja', weapon: 'lo-weapon-CHRONO_BLADE', ability: 'CHRONO_SHIFT', arena: 'BIO_LAB' });
+    expect(prev).toEqual({ hero: 'nk-hero-cyberninja', weapon: 'lo-weapon-CHRONO_BLADE', ability: 'DEFLECT', arena: 'BIO_LAB' });
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => {
         const g = window.__NEON.scene.getScene('Game');
@@ -535,7 +416,7 @@ test('loadout: four neon quadrants (maps, characters, abilities, weapons) with p
         const g = window.__NEON.scene.getScene('Game');
         return { hero: g.player.character, weapon: g.weapon.id, ability: g.player.abilityCtl.def.id, map: g.biomeMap.id };
     });
-    expect(run).toEqual({ hero: 'CYBER_NINJA', weapon: 'CHRONO_BLADE', ability: 'CHRONO_SHIFT', map: 'BIO_LAB' });
+    expect(run).toEqual({ hero: 'CYBER_NINJA', weapon: 'CHRONO_BLADE', ability: 'DEFLECT', map: 'BIO_LAB' });
     expect(errors).toEqual([]);
 });
 

@@ -58,7 +58,7 @@ test('desktop (no touch, no ?touch=1) stays keyboard-only: no on-screen buttons'
 test.describe('touch device', () => {
     test.use({ hasTouch: true });
 
-    test('two fingers move and jump at once; SLOW holds slow-mo; SLASH and DASH taps fire; a tap elsewhere does nothing', async ({ page }) => {
+    test('two fingers move and jump at once; SLASH and DASH taps fire; a tap elsewhere does nothing', async ({ page }) => {
         test.setTimeout(45_000);
         const errors = trackErrors(page);
         await page.addInitScript((key) => localStorage.setItem(key, '1'), INTRO_SEEN);
@@ -119,14 +119,6 @@ test.describe('touch device', () => {
         expect(moved.minY).toBeLessThan(start.y - 30);
         await page.waitForTimeout(150);
         expect((await controls(page)).state).toMatchObject({ right: false, jump: false });
-
-        // SLOW held: slow-mo on; released: off.
-        await touch('touchStart', [btn.slowmo]);
-        await page.waitForTimeout(200);
-        expect(await page.evaluate(() => window.__NEON.scene.getScene('Game').timeController.slowmoActive)).toBe(true);
-        await touch('touchEnd', []);
-        await page.waitForTimeout(200);
-        expect(await page.evaluate(() => window.__NEON.scene.getScene('Game').timeController.slowmoActive)).toBe(false);
 
         // A tap on the open arena is not a mouse click in touch mode: no slash.
         const open = at(640, 300);

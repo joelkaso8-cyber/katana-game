@@ -60,10 +60,8 @@ test('SoundFX builds and plays every effect without throwing in headless Chromiu
         s.unlock();
         const names = ['playSlash', 'playParry', 'playHit', 'playExplosion', 'playShard'];
         for (const n of names) s[n]();
-        s.playSlowMo(true);
-        s.playSlowMo(false);
         return {
-            methods: [...names, 'playSlowMo'].every((n) => typeof s[n] === 'function'),
+            methods: names.every((n) => typeof s[n] === 'function'),
             singleton: audio instanceof SoundFX,
         };
     });
