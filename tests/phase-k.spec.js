@@ -192,7 +192,7 @@ test('Heat 0 leaves the run untouched; Heat 5 applies every modifier to enemies,
             hud: window.__NEON.scene.getScene('UI').waveText.text,
         };
     });
-    expect(h0).toMatchObject({ heat: 0, maxHp: 100, taken: 1, rusherHp: 2, speed: 1 });
+    expect(h0).toMatchObject({ heat: 0, maxHp: 70, taken: 1, rusherHp: 2, speed: 1 });
     expect(h0.hud).not.toContain('HEAT');
 
     await page.evaluate((save) => {
@@ -214,7 +214,7 @@ test('Heat 0 leaves the run untouched; Heat 5 applies every modifier to enemies,
         };
     });
     expect(h5).toMatchObject({
-        heat: 5, maxHp: 75, taken: 1.25, lost: 12.5, rusherHp: 2.5, speed: 1.15, eliteW1: 0,
+        heat: 5, maxHp: 53, taken: 1.25, lost: 12.5, rusherHp: 2.5, speed: 1.15, eliteW1: 0,
     });
     expect(h5.eliteW4).toBeCloseTo(0.28, 10);
     expect(h5.eliteW29).toBeCloseTo(0.45, 10);

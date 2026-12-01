@@ -31,7 +31,7 @@ export const DIFFICULTY_GROWTH = WAVE_TIERS[0].growth;
 // any wave, so every attack still reads and can be parried.
 export const ATTACK_COOLDOWN_FLOOR_MS = 400;
 export const TELEGRAPH_FLOOR_MS = 300;
-export const POST_BOSS_HEAL_FRACTION = 0.27;
+export const POST_BOSS_HEAL_FRACTION = 0.25;
 // Every boss wave but the last heals on clear (the last one ends the stage).
 export const POST_BOSS_HEAL_WAVES = Object.freeze(BOSS_WAVES.slice(0, -1));
 

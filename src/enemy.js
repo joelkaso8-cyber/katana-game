@@ -426,7 +426,7 @@ export class BossEnemy {
             this.sprite.y + ny * 34,
             nx * CONFIG.BOSS_SHOT_SPEED,
             ny * CONFIG.BOSS_SHOT_SPEED,
-            { size: CONFIG.BOSS_SHOT_SIZE, color: CONFIG.BOSS_SHOT_COLOR, fromBoss: true, owner: this }
+            { size: CONFIG.BOSS_SHOT_SIZE, color: CONFIG.BOSS_SHOT_COLOR, fromBoss: true, damage: CONFIG.BOSS_SHOT_DAMAGE, owner: this }
         );
         this.onShotFired?.(shot);
     }
@@ -596,7 +596,7 @@ export class PhantomEnemy extends BossEnemy {
                 oy + Math.sin(a) * 40,
                 Math.cos(a) * CONFIG.PHANTOM_SHOT_SPEED,
                 Math.sin(a) * CONFIG.PHANTOM_SHOT_SPEED,
-                { size: CONFIG.BOSS_SHOT_SIZE, color: CONFIG.PHANTOM_SHOT_COLOR, fromBoss: true, owner: this }
+                { size: CONFIG.BOSS_SHOT_SIZE, color: CONFIG.PHANTOM_SHOT_COLOR, fromBoss: true, damage: CONFIG.BOSS_SHOT_DAMAGE, owner: this }
             );
             this.onShotFired?.(shot);
         }
@@ -858,7 +858,7 @@ export class VanceBoss extends BossEnemy {
                 oy + Math.sin(a) * 44,
                 Math.cos(a) * CONFIG.VANCE_SHOT_SPEED,
                 Math.sin(a) * CONFIG.VANCE_SHOT_SPEED,
-                { size: CONFIG.BOSS_SHOT_SIZE, color: CONFIG.VANCE_SHOT_COLOR, fromBoss: true, owner: this }
+                { size: CONFIG.BOSS_SHOT_SIZE, color: CONFIG.VANCE_SHOT_COLOR, fromBoss: true, damage: CONFIG.BOSS_SHOT_DAMAGE, owner: this }
             );
             this.onShotFired?.(shot);
         }

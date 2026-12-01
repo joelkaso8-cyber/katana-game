@@ -103,7 +103,7 @@ export const CONFIG = {
 
 
     // Player
-    PLAYER_MAX_HP: 100,
+    PLAYER_MAX_HP: 70,           // 3.5 rusher hits (20), 2 boss hits (36); +10 per MAX HP level
     PLAYER_HIT_INVULN: 900,
     PLAYER_HIT_KNOCKBACK: 280,
     PLAYER_HIT_KNOCKBACK_Y: -240,
@@ -204,6 +204,7 @@ export const CONFIG = {
     BOSS_SHOT_SPEED: 300,
     BOSS_SHOT_SIZE: 14,
     BOSS_SHOT_COLOR: 0xff3366,
+    BOSS_SHOT_DAMAGE: 36,        // heavy: two boss hits kill a fresh 70 HP hero
 
     // Chronos Phantom (wave 20): a grounded boss that cycles dash -> 3-shot spread ->
     // teleport behind the player. HP = PHANTOM_BASE_HP * (wave number / 10).
@@ -218,7 +219,7 @@ export const CONFIG = {
     PHANTOM_RECOVER_MS: 600,
     PHANTOM_DASH_SPEED: 720,
     PHANTOM_DASH_MS: 380,
-    PHANTOM_DASH_DAMAGE: 25,
+    PHANTOM_DASH_DAMAGE: 36,
     PHANTOM_GHOST_INTERVAL_MS: 40,
     PHANTOM_GHOST_MS: 300,
     PHANTOM_GHOST_TINT: 0x66e0ff,
@@ -245,7 +246,7 @@ export const CONFIG = {
     VANCE_STAGGER_MS: 1000,        // after a parried lunge
     VANCE_LUNGE_SPEED: 760,
     VANCE_LUNGE_MS: 360,
-    VANCE_LUNGE_DAMAGE: 25,
+    VANCE_LUNGE_DAMAGE: 36,
     VANCE_VOLLEY_SHOTS: 5,
     VANCE_VOLLEY_SHOTS_ENRAGED: 7,
     VANCE_VOLLEY_SPREAD: 0.16,     // radians between neighbouring shots

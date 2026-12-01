@@ -306,7 +306,7 @@ test('4. Endless Rotation: a Warden kill offers REPAIR / SHARD CACHE / EXTRA BOO
         return { open, after };
     });
     expect(r.open).toEqual({ active: true, paused: true, physics: true, clock: true, offers: ['heal', 'shards', 'draft'], portalBefore: false });
-    expect(r.after).toEqual({ active: false, physics: false, clock: false, hp: 50, portal: true, waveState: 'portal' });
+    expect(r.after).toEqual({ active: false, physics: false, clock: false, hp: 38, portal: true, waveState: 'portal' });
 });
 
 test('4b. under automation the pick is skipped and the portal opens at once (tests never stall)', async ({ page }) => {

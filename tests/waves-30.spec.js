@@ -16,14 +16,14 @@ import { CONFIG } from '../src/config.js';
 
 // ---------------------------------------------------------------- pure (Node)
 
-test('shared constants: 30 waves, bosses on 5/15/20/25/30, the Warden on 10, growth 0.09, heal 0.27', () => {
+test('shared constants: 30 waves, bosses on 5/15/20/25/30, the Warden on 10, growth 0.09, heal 0.25', () => {
     expect(WAVE_COUNT).toBe(30);
     expect(CONFIG.WAVES).toHaveLength(WAVE_COUNT);
     expect(BOSS_WAVES).toEqual([5, 15, 20, 25, 30]);
     expect(W10_WARDEN_WAVE).toBe(10);
     expect(DIFFICULTY_GROWTH).toBe(0.09);
     expect(BASE_DIFFICULTY).toBe(1);
-    expect(POST_BOSS_HEAL_FRACTION).toBe(0.27);
+    expect(POST_BOSS_HEAL_FRACTION).toBe(0.25);
     expect(POST_BOSS_HEAL_WAVES).toEqual([5, 15, 20, 25]);
     expect(ENEMY_WEIGHTS).toEqual({ grunt: 1, elite: 3, warden: 8 });
     const kinds = Array.from({ length: WAVE_COUNT }, (_, i) => waveKind(i + 1));
@@ -298,12 +298,12 @@ test.describe('live', () => {
         });
     }
 
-    test('post-boss heal: clearing the W5 boss heals 27% of max HP', async ({ page }) => {
+    test('post-boss heal: clearing the W5 boss heals 25% of max HP', async ({ page }) => {
         await boot(page);
         await fixedStep(page);
         const w5 = await killBossAndClear(page, 4);
         expect(w5.state).not.toBe('active');
-        expect(w5.hp).toBe(10 + Math.round(w5.maxHp * 0.27));
+        expect(w5.hp).toBe(10 + Math.round(w5.maxHp * 0.25));
     });
 
     test('post-boss heal: the W10 Warden milestone gives none', async ({ page }) => {

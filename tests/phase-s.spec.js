@@ -103,16 +103,16 @@ test('the eight characters follow the registry table; a fresh save runs Kairo (K
     expect(data.floor).toBe(1);
     // A fresh save runs Kairo with the base hero's movement numbers.
     expect(await heroStats(page)).toEqual({
-        id: 'KAZE', maxHp: 100, speed: 1, reach: 1, airDashes: 1, dashCd: 500, passive: 'FLOW_STATE',
+        id: 'KAZE', maxHp: 70, speed: 1, reach: 1, airDashes: 1, dashCd: 500, passive: 'FLOW_STATE',
         jumpPower: 1, gravity: 1, airControl: 1,
     });
     expect(errors).toEqual([]);
 });
 
 for (const [id, expected] of [
-    ['VEX', { maxHp: 80, speed: 1.25, reach: 1, airDashes: 2, dashCd: 300, passive: 'AFTERIMAGE', jumpPower: 1, gravity: 1, airControl: 1.1 }],
-    ['TITAN_X', { maxHp: 145, speed: 0.88, reach: 1.3, airDashes: 1, dashCd: 550, passive: 'KINETIC_ARMOR', jumpPower: 1.08, gravity: 1.2, airControl: 0.85 }],
-    ['NYX', { maxHp: 100, speed: 1, reach: 1, airDashes: 1, dashCd: 375, passive: 'OVERCLOCK', jumpPower: 1, gravity: 0.9, airControl: 1.5 }],
+    ['VEX', { maxHp: 56, speed: 1.25, reach: 1, airDashes: 2, dashCd: 300, passive: 'AFTERIMAGE', jumpPower: 1, gravity: 1, airControl: 1.1 }],
+    ['TITAN_X', { maxHp: 102, speed: 0.88, reach: 1.3, airDashes: 1, dashCd: 550, passive: 'KINETIC_ARMOR', jumpPower: 1.08, gravity: 1.2, airControl: 0.85 }],
+    ['NYX', { maxHp: 70, speed: 1, reach: 1, airDashes: 1, dashCd: 375, passive: 'OVERCLOCK', jumpPower: 1, gravity: 0.9, airControl: 1.5 }],
 ]) {
     test(`${id} plays with its own stats`, async ({ page }) => {
         await runAs(page, id);
