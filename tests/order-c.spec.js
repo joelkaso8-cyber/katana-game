@@ -226,3 +226,189 @@ test('off-screen threats: ranged enemies and live boss shots beyond view + 50 px
     expect(r.after).toBe(0);
     expect(r.cleared).toBe(0);
 });
+
+// ----- Commit 2: mid-run mini-events, getSpawnPlatforms -----
+
+test('mini-events: waves 6/11/16/21/26 only (never a boss or W10 wave), deterministic per run seed, both kinds occur', async ({ page }) => {
+    await boot(page);
+    const r = await page.evaluate(async () => {
+        const m = await import('/src/miniEvents.js');
+        const { BOSS_WAVES, W10_WARDEN_WAVE } = await import('/src/waves.js');
+        const kinds = new Set();
+        let stable = true;
+        for (let seed = 1; seed <= 40; seed++) {
+            for (const w of m.MINI_EVENT_WAVES) {
+                const a = m.rollMiniEvent(seed, w);
+                const b = m.rollMiniEvent(seed, w);
+                kinds.add(a.kind);
+                if (a.kind !== b.kind || a.rng() !== b.rng()) stable = false;
+            }
+        }
+        const others = [];
+        for (let w = 1; w <= 40; w++) if (m.rollMiniEvent(7, w)) others.push(w);
+        // The same string seed the order names: `${runSeed}:events:${wave}`.
+        const { createRng } = await import('/src/systems/Rng.js');
+        const direct = createRng('7:events:6')();
+        const viaHelper = m.miniEventRng(7, 6)();
+        return {
+            waves: m.MINI_EVENT_WAVES, clash: m.MINI_EVENT_WAVES.filter((w) => BOSS_WAVES.includes(w) || w === W10_WARDEN_WAVE),
+            kinds: [...kinds].sort(), stable, others, same: direct === viaHelper,
+            consts: [m.RISK_CRATE_MS, m.RISK_CRATE_SHARDS, m.NEON_SURGE_BONUS],
+        };
+    });
+    expect(r.waves).toEqual([6, 11, 16, 21, 26]);
+    expect(r.clash).toEqual([]);
+    expect(r.kinds).toEqual(['neonSurge', 'riskCrate']);
+    expect(r.stable).toBe(true);
+    expect(r.others).toEqual([6, 11, 16, 21, 26]);
+    expect(r.same).toBe(true);
+    expect(r.consts).toEqual([8000, 50, 0.2]);
+});
+
+test('getSpawnPlatforms: permanent floor and ledges only; moving and timed platforms never appear; the crate prefers far platforms', async ({ page }) => {
+    await boot(page);
+    const r = await page.evaluate(async () => {
+        const m = await import('/src/miniEvents.js');
+        const { createRng } = await import('/src/systems/Rng.js');
+        const g = window.__NEON.scene.getScene('Game');
+        const a = g.arena;
+        const base = g.getSpawnPlatforms();
+        // A moving ledge and a timed platform (Order E's list) are both left out.
+        a.platforms.push({ top: 300, left: 900, right: 1100, move: { range: 100 } });
+        a.timedPlatforms.push({ top: 250, left: 100, right: 300 });
+        const after = g.getSpawnPlatforms();
+        a.platforms.pop();
+        a.timedPlatforms.pop();
+        const copy = g.getSpawnPlatforms();
+        copy[0].top = -1; // callers get fresh objects
+        const fresh = g.getSpawnPlatforms()[0].top !== -1;
+        // Far = centre more than 0.6 x ARENA_WIDTH (768 px) from the world centre (1200).
+        const plats = [
+            { top: 500, left: 1000, right: 1400 }, // centre 1200: near
+            { top: 400, left: 100, right: 300 },   // centre 200: far
+            { top: 450, left: 1400, right: 1700 }, // centre 1550: near
+        ];
+        const picks = new Set();
+        for (let i = 0; i < 30; i++) {
+            const s = m.pickCrateSpot(plats, createRng(i));
+            picks.add(s.top);
+            if (s.x < 100 || s.x > 300 || !s.far) picks.add('bad');
+        }
+        const near = m.pickCrateSpot(plats.filter((p) => p.top !== 400), createRng(3));
+        return {
+            ground: base[0].ground, all: base.every((p) => 'top' in p && 'left' in p && 'right' in p),
+            sameLen: after.length === base.length, has250: after.some((p) => p.top === 250 || p.top === 300),
+            fresh, picks: [...picks], nearFar: near.far, nearTop: [500, 450].includes(near.top),
+        };
+    });
+    expect(r.ground).toBe(true);
+    expect(r.all).toBe(true);
+    expect(r.sameLen).toBe(true);
+    expect(r.has250).toBe(false);
+    expect(r.fresh).toBe(true);
+    expect(r.picks).toEqual([400]);
+    expect(r.nearFar).toBe(false);
+    expect(r.nearTop).toBe(true);
+});
+
+/** In-page: a run seed whose `wave` rolls `kind`. */
+const SEED_FOR = `((kind, wave) => import('/src/miniEvents.js').then((m) => { for (let s = 1; s < 500; s++) if (m.rollMiniEvent(s, wave).kind === kind) return s; return null; }))`;
+
+/** In-page: clears the arena and starts wave index idx, stepping until it is live. */
+const TO_WAVE = `(async (idx) => {
+    const g = window.__NEON.scene.getScene('Game');
+    for (const e of g.enemies) { e.dead = true; e.cleanup(); if (e.skin) { e.skin.destroy(); g.skins = g.skins.filter((s) => s !== e.skin); } if (e.aura) e.aura.destroy(); }
+    g.enemies = [];
+    g.boss = null;
+    g.currentWave = idx;
+    g.spawnWave(idx);
+    g.props.clear(); // no wave loot in the way of the shard counts
+    for (let i = 0; i < 200 && g.waveState !== 'active'; i++) await window.__step(1);
+})`;
+
+test('Risk Crate: W6 puts it on a permanent platform for 8 s; touching it pays a flat +50; untouched it expires', async ({ page }) => {
+    await boot(page);
+    const r = await page.evaluate(async ([seedFor, toWave]) => {
+        const m = await import('/src/miniEvents.js');
+        const eco = await import('/src/economy.js');
+        const g = window.__NEON.scene.getScene('Game');
+        g.runSeed = await eval(seedFor)('riskCrate', 6);
+        await eval(toWave)(5);
+        const c = g.miniEvents.crate;
+        // Same spot as a fresh roll of this seed: deterministic.
+        const ev = m.rollMiniEvent(g.runSeed, 6);
+        const spot = m.pickCrateSpot(g.getSpawnPlatforms(), ev.rng);
+        const onPlatform = g.getSpawnPlatforms().some((p) => p.top === spot.top && spot.x >= p.left && spot.x <= p.right);
+        const banner = window.__NEON.scene.getScene('UI').eventText?.text ?? null;
+        const ttl = c.endsAt - g.runTime;
+        eco.setShardBonus('test', 3); // flat: the multiplier never touches it
+        const before = g.runShards;
+        g.player.sprite.body.reset(c.x, c.y);
+        await window.__step(1);
+        const paid = g.runShards - before;
+        const gone = g.miniEvents.crate === null;
+        eco.setShardBonus('test', null);
+        // Again (same seed, same spot), untouched: it lapses after RISK_CRATE_MS of run time.
+        g.player.sprite.body.reset(c.x < 1200 ? 2200 : 200, 400);
+        await eval(toWave)(5);
+        const c2 = g.miniEvents.crate;
+        const before2 = g.runShards;
+        g.runTime = c2.endsAt + 1;
+        await window.__step(1);
+        return {
+            kind: g.miniEvents.log[0].kind, x: c.x, spotX: spot.x, onPlatform, banner, ttl,
+            paid, gone, expired: g.miniEvents.crate === null, paid2: g.runShards - before2,
+        };
+    }, [SEED_FOR, TO_WAVE]);
+    expect(r.kind).toBe('riskCrate');
+    expect(r.x).toBeCloseTo(r.spotX, 6);
+    expect(r.onPlatform).toBe(true);
+    expect(r.banner).toMatch(/^RISK CRATE {2}\+50 SHARDS {2}\d+s$/);
+    expect(r.ttl).toBeGreaterThan(7000); // less the spawn telegraph before the wave is live
+    expect(r.ttl).toBeLessThanOrEqual(8000);
+    expect(r.paid).toBe(50);
+    expect(r.gone).toBe(true);
+    expect(r.expired).toBe(true);
+    expect(r.paid2).toBe(0);
+});
+
+test('Neon Surge: +20% on multiplied grants for that wave only, flat grants untouched; boss waves and other waves get nothing', async ({ page }) => {
+    await boot(page);
+    const r = await page.evaluate(async ([seedFor, toWave]) => {
+        const eco = await import('/src/economy.js');
+        const g = window.__NEON.scene.getScene('Game');
+        g.runSeed = await eval(seedFor)('neonSurge', 11);
+        await eval(toWave)(10); // wave index 10 = W11
+        const during = eco.getShardMultiplier();
+        const overlay = !!(g.miniEvents.overlay && g.miniEvents.overlay.active);
+        const banner = window.__NEON.scene.getScene('UI').eventText?.text ?? null;
+        let before = g.runShards;
+        g.collectShard(400, 400, 5);
+        const pickup = g.runShards - before;
+        before = g.runShards;
+        g.addRunShards(40, { flat: true });
+        const flat = g.runShards - before;
+        // Wave clear: the surge ends.
+        for (const e of g.enemies) e.dead = true;
+        g.waveBacklog = [];
+        for (let i = 0; i < 5 && g.waveState === 'active'; i++) await window.__step(1);
+        const after = eco.getShardMultiplier();
+        const overlayAfter = !!(g.miniEvents.overlay);
+        // No event on W12 or on a boss wave, even if a caller asks.
+        g.miniEvents.start(11);
+        const w12 = g.miniEvents.active;
+        g.miniEvents.start(5, true);
+        const boss = g.miniEvents.active;
+        return { during, overlay, banner, pickup, flat, after, overlayAfter, w12, boss, state: g.waveState };
+    }, [SEED_FOR, TO_WAVE]);
+    expect(r.during).toBeCloseTo(1.2, 9);
+    expect(r.overlay).toBe(true);
+    expect(r.banner).toBe('NEON SURGE  +20% SHARDS THIS WAVE');
+    expect(r.pickup).toBe(6);
+    expect(r.flat).toBe(40);
+    expect(r.state).not.toBe('active');
+    expect(r.after).toBe(1);
+    expect(r.overlayAfter).toBe(false);
+    expect(r.w12).toBe(null);
+    expect(r.boss).toBe(null);
+});

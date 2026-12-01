@@ -21,6 +21,9 @@ export class Arena {
         this.backdrop = [];
         this.groundSkins = [];
         this.platforms = [];      // { rect, skin, top, left, right }
+        // Timed platforms (Order E) live here, never in `platforms`, so they never
+        // appear in surfaces() or getSpawnPlatforms().
+        this.timedPlatforms = [];
         this.solid = scene.physics.add.staticGroup();
         this.oneWay = scene.physics.add.staticGroup();
         // Moving ledges (biome elevators): dynamic bodies that ignore gravity and pushes.
@@ -293,6 +296,15 @@ export class Arena {
             { top: CONFIG.GROUND_TOP, left: 60, right: CONFIG.WORLD_WIDTH - 60, ground: true },
             ...this.platforms.filter((p) => !p.move).map((p) => ({ top: p.top, left: p.left + 16, right: p.right - 16, ground: false })),
         ];
+    }
+
+    /**
+     * PERMANENT spawn platforms (Order 0 contract): the floor and every fixed ledge, as
+     * fresh { top, left, right, ground } objects. Moving ledges and timed platforms
+     * (timedPlatforms) are never in it.
+     */
+    getSpawnPlatforms() {
+        return this.surfaces();
     }
 
     /**

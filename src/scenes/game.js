@@ -49,6 +49,7 @@ import { ARCHETYPE_CLASSES } from '../archetypes.js';
 import { Hazards } from '../hazards.js';
 import { Arena } from '../arena.js';
 import * as economy from '../economy.js';
+import { MiniEvents } from '../miniEvents.js';
 import { Props } from '../props.js';
 import {
     loadUpgrades, effectiveStats, addShards, getShards, isAutomatedBrowser, shouldAutoSkip, getEquippedWeapon,
@@ -307,6 +308,7 @@ export class GameScene extends Phaser.Scene {
         this.solidPlatforms = this.arena.solid;
         this.oneWayPlatforms = this.arena.oneWay;
         this.props = new Props(this);
+        this.miniEvents = new MiniEvents(this); // Risk Crate / Neon Surge (src/miniEvents.js)
 
         this.timeController = new TimeController(this);
         this.vfx = new VFXManager(this);
@@ -474,6 +476,7 @@ export class GameScene extends Phaser.Scene {
         this.trails = [];        // VEX Afterimage trails
         this.events.once('shutdown', () => {
             economy.unbindShardSink(this.shardSink);
+            this.miniEvents.destroy();
             for (const pl of this.players) if (pl.abilityCtl) pl.abilityCtl.destroy();
             this.hooks.off('onDamaged', this.onHookDamaged, this);
             this.hooks.off('onParry', this.onHookParry, this);
@@ -1222,6 +1225,7 @@ export class GameScene extends Phaser.Scene {
         if (this.saveFlushMs >= SAVE_FLUSH_EVERY_MS) this.flushProgress();
 
         this.updateCombo(delta);
+        this.miniEvents.update();
         if (this.cacheReveal && this.runTime >= this.cacheReveal.endsAt) this.settleCacheReveal();
         for (const pl of this.livePlayers()) {
             pl.update(time, delta);
@@ -1426,6 +1430,7 @@ export class GameScene extends Phaser.Scene {
 
         // Chests burst open and barrels go off when cut; scrap cover (Junkyard) breaks.
         this.props.hitRect(sr, pl.slashHits);
+        this.miniEvents.hitRect(sr);
         this.biomeHazards.hitRect(sr, pl.slashHits);
 
         for (const b of this.bullets) {
@@ -2261,6 +2266,11 @@ export class GameScene extends Phaser.Scene {
     }
 
     /** A new wave starts from zero: nothing scheduled, nothing spawned, telegraphs next. */
+    /** PERMANENT spawn platforms (src/arena.js Arena#getSpawnPlatforms). */
+    getSpawnPlatforms() {
+        return this.arena.getSpawnPlatforms();
+    }
+
     beginWave() {
         this.waveState = 'spawning';
         this.scheduledCount = 0;
@@ -2320,6 +2330,7 @@ export class GameScene extends Phaser.Scene {
         if (this.coop) this.revivePlayers();
         this.props.spawnForWave(waveIndex, wave.warden || !!wave.boss, this.arena, this.focusX());
         this.startBounty(waveIndex);
+        this.miniEvents.start(waveIndex, !!wave.warden || !!wave.boss);
         this.hazards.setup(waveIndex, true, this.focusX()); // no campaign district hazards
         this.biomeHazards.setActive(!wave.warden && !wave.boss); // the biome's own, except vs a Warden or boss
         if (wave.warden) {
@@ -2355,6 +2366,7 @@ export class GameScene extends Phaser.Scene {
         if (this.coop) this.revivePlayers();
         this.props.spawnForWave(waveIndex, !!wave.boss, this.arena, this.focusX());
         this.startBounty(waveIndex);
+        this.miniEvents.start(waveIndex, !!wave.boss);
         // Biome runs skip the campaign's district hazards (biome hazards arrive in Phase 3).
         this.hazards.setup(waveIndex, !!wave.boss || !!this.biomeMap, this.focusX());
 
@@ -2627,6 +2639,7 @@ export class GameScene extends Phaser.Scene {
         // The arena resets for the next wave: no stray enemy shot carries over into it.
         for (const b of this.bullets) if (!b.deflected) b.destroy();
         this.endBounty();
+        this.miniEvents.end();
         this.postBossHeal(this.currentWave + 1);
         if (this.biomeRun) {
             this.advanceBiomeRun();

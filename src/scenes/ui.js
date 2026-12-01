@@ -534,6 +534,12 @@ export class UIScene extends Phaser.Scene {
         events.on('bounty-complete', this.onBountyComplete, this);
         events.on('bounty-clear', this.destroyBounty, this);
         events.on('mute-changed', this.refreshMuteIcon, this);
+        // Mid-run mini-events (src/miniEvents.js): one line under the bounty banner.
+        this.eventText = null;
+        this.eventTimer = null;
+        events.on('mini-event-start', this.onMiniEventStart, this);
+        events.on('mini-event-update', this.onMiniEventUpdate, this);
+        events.on('mini-event-end', this.destroyMiniEvent, this);
     }
 
     unbindBountyEvents() {
@@ -544,8 +550,12 @@ export class UIScene extends Phaser.Scene {
             events.off('bounty-complete', this.onBountyComplete, this);
             events.off('bounty-clear', this.destroyBounty, this);
             events.off('mute-changed', this.refreshMuteIcon, this);
+            events.off('mini-event-start', this.onMiniEventStart, this);
+            events.off('mini-event-update', this.onMiniEventUpdate, this);
+            events.off('mini-event-end', this.destroyMiniEvent, this);
         }
         this.destroyBounty();
+        this.destroyMiniEvent();
         this.clearRadar();
     }
 
@@ -589,6 +599,31 @@ export class UIScene extends Phaser.Scene {
         for (const o of [this.bountyText, this.bountySub]) if (o && o.active) o.destroy();
         this.bountyText = null;
         this.bountySub = null;
+    }
+
+    onMiniEventStart(ev) {
+        this.destroyMiniEvent();
+        this.eventText = this.add
+            .text(CONFIG.ARENA_WIDTH / 2, 124, `${ev.title}  ${ev.detail}`, { ...MONO, fontSize: '13px', fontStyle: 'bold', color: ev.color })
+            .setOrigin(0.5, 0).setDepth(940);
+        this.eventTitle = ev.title;
+    }
+
+    onMiniEventUpdate(ev) {
+        if (!this.eventText || !this.eventText.active) return;
+        this.eventText.setText(`${this.eventTitle}  ${ev.detail}`);
+        if (!ev.done) return;
+        if (this.eventTimer) this.eventTimer.remove(false);
+        this.eventTimer = this.time.delayedCall(CONFIG.BOUNTY_COMPLETE_MS, () => this.destroyMiniEvent());
+    }
+
+    destroyMiniEvent() {
+        if (this.eventTimer) {
+            this.eventTimer.remove(false);
+            this.eventTimer = null;
+        }
+        if (this.eventText && this.eventText.active) this.eventText.destroy();
+        this.eventText = null;
     }
 
     // Big centred "STAGE n / NAME" title when a new stage begins.
