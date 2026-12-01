@@ -34,7 +34,7 @@ import { ABILITIES, DEFAULT_ABILITY_ID } from './data/abilities.js';
 import { BIOME_OPTIONS, DEFAULT_BIOME_OPTION_ID } from './data/maps.js';
 import { sanitizeAssist, ASSIST_DEFAULTS, heroMasteryRank, addDailyEntry, DAILY_BOARD_SIZE } from './retention.js';
 import { settings as legacySettings } from './settings.js';
-import { WAVE_COUNT } from './waves.js';
+import { WAVE_COUNT, BOSS_WAVES, W10_WARDEN_WAVE } from './waves.js';
 import REMOVED_PERKS from '../data/migrations/removed-perks-for-v3.json' with { type: 'json' };
 
 export const SAVE_SCHEMA_VERSION = 3;
@@ -620,6 +620,7 @@ export function getShards(save = loadSave()) {
 export function addShards(amount) {
     const save = loadSave();
     save.currency.shards += count(amount);
+    checkUnlocks(save);
     writeSave(save);
     return save.currency.shards;
 }
@@ -630,8 +631,75 @@ export function spendShards(cost) {
     const c = count(cost);
     if (save.currency.shards < c) return false;
     save.currency.shards -= c;
+    checkUnlocks(save);
     return writeSave(save);
 }
+
+// ----- Progress and bestiary hooks (Order B, Commit 1b) -----
+// The hooks only queue changes (no localStorage write per call). flush() applies the queue
+// to a fresh read of the save in ONE synchronous write, so nothing another save call wrote
+// in between is lost. The GameScene flushes on a wave clear, before the Game Over card,
+// at run end (victory, defeat, quit, restart) and every 30 s of a run.
+const pending = { clears: [], encountered: new Set(), kills: {} };
+let dirty = false;
+
+/**
+ * A cleared wave of a stage: bestWave rises to it; a campaign boss id counts on the boss
+ * waves (5/15/20/25/30) only, a Warden id on the W10 milestone only (each listed once).
+ * Unlocks follow on flush (checkUnlocks).
+ */
+export function recordWaveClear(stageId, wave, bossDefeatedId = null, wardenDefeatedId = null) {
+    const w = count(wave);
+    pending.clears.push({
+        stageId, wave: w,
+        boss: BOSS_WAVES.includes(w) && typeof bossDefeatedId === 'string' ? bossDefeatedId : null,
+        warden: w === W10_WARDEN_WAVE && typeof wardenDefeatedId === 'string' ? wardenDefeatedId : null,
+    });
+    dirty = true;
+}
+
+/** An enemy, Warden or boss seen for the first time is added to the bestiary. */
+export function recordEncounter(enemyId) {
+    if (typeof enemyId !== 'string') return;
+    pending.encountered.add(enemyId);
+    dirty = true;
+}
+
+/** One kill of `enemyId` (bestiary.killsByEnemyId). */
+export function recordKill(enemyId) {
+    if (typeof enemyId !== 'string') return;
+    pending.kills[enemyId] = (pending.kills[enemyId] || 0) + 1;
+    dirty = true;
+}
+
+/**
+ * SYNCHRONOUS: writes the queued progress and bestiary changes and returns only after
+ * localStorage.setItem has completed. True when nothing was queued or the write worked
+ * (on a failed write the queue is kept for the next flush).
+ */
+export function flush() {
+    if (!dirty) return true;
+    const save = loadSave();
+    for (const c of pending.clears) {
+        if (!STAGE_ORDER.includes(c.stageId)) continue;
+        const p = save.progress.perStage[c.stageId] || (save.progress.perStage[c.stageId] = { bestWave: 0, bossesDefeated: [], wardensDefeated: [] });
+        p.bestWave = Math.max(p.bestWave, c.wave);
+        if (c.boss && !p.bossesDefeated.includes(c.boss)) p.bossesDefeated.push(c.boss);
+        if (c.warden && !p.wardensDefeated.includes(c.warden)) p.wardensDefeated.push(c.warden);
+    }
+    for (const id of pending.encountered) if (!save.bestiary.encountered.includes(id)) save.bestiary.encountered.push(id);
+    for (const [id, n] of Object.entries(pending.kills)) save.bestiary.killsByEnemyId[id] = (save.bestiary.killsByEnemyId[id] || 0) + n;
+    checkUnlocks(save);
+    if (!writeSave(save)) return false;
+    pending.clears = [];
+    pending.encountered.clear();
+    pending.kills = {};
+    dirty = false;
+    return true;
+}
+
+/** The Order 0 save API namespace: save.flush(), save.recordWaveClear(...), ... */
+export const save = { recordWaveClear, recordEncounter, recordKill, checkUnlocks, flush };
 
 // ----- Unlocks (v3): stage order, or a Shard purchase -----
 

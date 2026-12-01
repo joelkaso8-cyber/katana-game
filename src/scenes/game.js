@@ -14,6 +14,7 @@ import { createPerkState, rollPerkOffers } from '../perks.js';
 import {
     ACHIEVEMENTS, recordParry, recordShards, unlockChain, getHeatState, recordHeatClear, finishRun, getCharacterState,
     getFlags, setVanceHitless, getAssist, markDayPlayed, recordRetention,
+    recordWaveClear, recordEncounter, recordKill, flush as flushSave,
 } from '../save.js';
 import { heatModifiers } from '../heat.js';
 import { touchControlsEnabled } from '../touch.js';
@@ -76,6 +77,7 @@ const WARDEN_ART = { phantom: 'cyber_samurai', guardian: 'tesla_warden' };
 const BOSS_ART = {
     'VAULT GUARDIAN': 'vault_guardian', 'CHRONOS PHANTOM': 'chronos_phantom', 'WARDEN PRIME': 'warden_prime', 'DR. VANCE': 'dr_vance',
 };
+const SAVE_FLUSH_EVERY_MS = 30_000; // save v3 persistence policy: flush at least every 30 s of a run
 const BOSS_PHASE2_PCT = 0.5;
 const inPhase2 = (boss) => (boss.kind === 'vance' ? boss.enraged : boss.hp <= boss.maxHp * BOSS_PHASE2_PCT);
 
@@ -216,6 +218,8 @@ export class GameScene extends Phaser.Scene {
         this.waveBacklog = [];      // scheduled enemies over the wave's maxConcurrent cap
         this.scheduledCount = 0;    // enemies this wave has planned (see beginWave)
         this.spawnedCount = 0;      // ...of which have spawned
+        this.waveBossId = null;     // the boss or Warden of this wave (save v3 progress)
+        this.saveFlushMs = 0;       // run time since the last save flush
         this.waveElites = 0;       // Elites rolled this wave (onboarding caps them)
         this.waveEliteCap = null;
         this.minionCap = 0;         // boss-wave minions alive at once (src/waves.js BOSS_MINION_CAPS)
@@ -1040,6 +1044,7 @@ export class GameScene extends Phaser.Scene {
         const runOver = this.gameOver || this.victory;
         // A run quit midway still banks its kills toward weapon Mastery (not archived).
         if (!runOver && this.kills > 0) this.finalizeRun('abandoned');
+        this.flushProgress();
         this.dialogueRunner.destroy();
         this.scene.stop('UI');
         if (runOver && !isAutomatedBrowser()) {
@@ -1177,6 +1182,7 @@ export class GameScene extends Phaser.Scene {
     /** Pause menu MAIN MENU: banks a quit run like R does, then opens the menu. */
     quitToMenu() {
         if (!this.gameOver && !this.victory && this.kills > 0) this.finalizeRun('abandoned');
+        this.flushProgress();
         discardRun();
         this.pauseMenuActive = false;
         this.dialogueRunner.destroy();
@@ -1192,6 +1198,8 @@ export class GameScene extends Phaser.Scene {
         if (this.gameOver || this.victory) return;
 
         this.runTime += delta;
+        this.saveFlushMs += delta;
+        if (this.saveFlushMs >= SAVE_FLUSH_EVERY_MS) this.flushProgress();
 
         this.updateCombo(delta);
         if (this.cacheReveal && this.runTime >= this.cacheReveal.endsAt) this.settleCacheReveal();
@@ -1484,6 +1492,7 @@ export class GameScene extends Phaser.Scene {
         if (enemy.elite) this.vfx.shockwave(enemy.sprite.x, enemy.sprite.y);
         audio.playDefeat();
         this.kills++;
+        recordKill(enemy.bestiaryId ?? enemy.type);
         this.bountyEvent('kill');
         if (combo) this.bumpCombo();
         this.dropKillShards(enemy);
@@ -2127,6 +2136,9 @@ export class GameScene extends Phaser.Scene {
             this.skins.push(boss.skin);
             this.enemies.push(boss);
             this.spawnedCount++;
+            boss.bestiaryId = opts.warden ? opts.warden.id : opts.id ?? boss.name;
+            this.waveBossId = boss.bestiaryId;
+            recordEncounter(boss.bestiaryId);
             this.boss = boss;
             this.applyHeat(boss);
             if (vance) {
@@ -2175,6 +2187,19 @@ export class GameScene extends Phaser.Scene {
         this.scheduledCount = 0;
         this.spawnedCount = 0;
         this.waveBacklog = [];
+        this.waveBossId = null;
+    }
+
+    /** Writes the queued progress and bestiary (save.flush, synchronous) and restarts the 30 s clock. */
+    flushProgress() {
+        this.saveFlushMs = 0;
+        flushSave();
+    }
+
+    /** Records the current wave as cleared for this stage (boss / Warden ids filtered by save.js). */
+    recordClear() {
+        const id = this.waveBossId;
+        recordWaveClear(this.runConfig.biomeId, this.currentWave + 1, id, id);
     }
 
     /**
@@ -2365,6 +2390,8 @@ export class GameScene extends Phaser.Scene {
         this.spawnedCount++;
         const def = ENEMY_TYPES[type];
         const enemy = def.create(this, pos.x, pos.y, (b) => this.addEnemyShot(b));
+        enemy.bestiaryId = type;
+        recordEncounter(type);
         const sizeMult = def.setup ? def.setup(enemy, { clone }) : 1;
         const mods = CONFIG.ELITE_MODIFIERS;
         const capped = this.waveEliteCap !== null && this.waveElites >= this.waveEliteCap;
@@ -2516,6 +2543,8 @@ export class GameScene extends Phaser.Scene {
 
         this.waveState = 'intermission';
         this.minionCap = 0;
+        this.recordClear();
+        this.flushProgress();
         // The arena resets for the next wave: no stray enemy shot carries over into it.
         for (const b of this.bullets) if (!b.deflected) b.destroy();
         this.endBounty();
@@ -2670,6 +2699,7 @@ export class GameScene extends Phaser.Scene {
     triggerGameOver() {
         if (this.gameOver) return;
         this.gameOver = true;
+        this.flushProgress(); // before the Game Over card renders
         this.clearBounty();
         this.settleCacheReveal();
         this.awardShards(false);
@@ -2747,6 +2777,8 @@ export class GameScene extends Phaser.Scene {
         // over into the victory screen or the next run.
         this.waveState = 'complete';
         this.minionCap = 0;
+        this.recordClear(); // the campaign's last boss ends the run before updateWaves sees the clear
+        this.flushProgress();
         this.input.keyboard.resetKeys();
         for (const pl of this.players) pl.sprite.body.setVelocity(0, 0);
         this.settleCacheReveal();
