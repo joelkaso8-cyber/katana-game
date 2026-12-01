@@ -50,6 +50,7 @@ import { Hazards } from '../hazards.js';
 import { Arena } from '../arena.js';
 import * as economy from '../economy.js';
 import { MiniEvents } from '../miniEvents.js';
+import { newSynergies, synergyMult } from '../synergies.js';
 import { Props } from '../props.js';
 import {
     loadUpgrades, effectiveStats, addShards, getShards, isAutomatedBrowser, shouldAutoSkip, getEquippedWeapon,
@@ -282,6 +283,7 @@ export class GameScene extends Phaser.Scene {
         this.shopBought = {};        // upgrade id -> times bought this run
         this.shopDamageMult = 1;     // shard shop EDGE
         this.shardFraction = 0;      // remainder from multiplied kill drops
+        this.synergies = new Set();  // active synergy ids (src/synergies.js), for the run
 
         // Combo rank, run-only perks, chest buff, Arcane Slash waves.
         this.comboTimer = 0;
@@ -1488,7 +1490,7 @@ export class GameScene extends Phaser.Scene {
         const special = this.weapon.special;
         const mult = this.dashStrikeActive(pl) ? special.params.damageMult : 1;
         const empowered = pl.slashEmpowered ? CONFIG.PARRY_EMPOWER_MULT : 1; // Perfect Parry
-        return this.bladeDamage() * swing.dmgMult * aerial * mult * empowered;
+        return this.bladeDamage() * swing.dmgMult * aerial * mult * empowered * synergyMult(this.synergies, 'slash');
     }
 
     /** Cyber-Katana dash strike: a cut within windowMs after a dash ends. */
@@ -1521,7 +1523,7 @@ export class GameScene extends Phaser.Scene {
                         damageNumberAt(this.vfx, e, 0, { blocked: true });
                         return true;
                     }
-                    const dmg = this.playerDamage() * (b.damageMult || 1);
+                    const dmg = this.playerDamage() * (b.damageMult || 1) * synergyMult(this.synergies, 'deflect');
                     const res = e.takeHit(b.sprite.x, dir, dmg);
                     if (res === 'hit' || res === 'kill') {
                         this.vfx.hitSpark(e.sprite.x, e.sprite.y, dir);
@@ -1915,7 +1917,7 @@ export class GameScene extends Phaser.Scene {
             for (const e of this.enemies) {
                 if (e.dead || w.hits.has(e) || !rectsOverlap(r, enemyRect(e))) continue;
                 w.hits.add(e);
-                const dmg = this.bladeDamage() * CONFIG.ARCANE_WAVE_DAMAGE_MULT;
+                const dmg = this.bladeDamage() * CONFIG.ARCANE_WAVE_DAMAGE_MULT * synergyMult(this.synergies, 'arcane');
                 const res = e.takeHit(w.g.x, w.dir, dmg);
                 if (res === 'hit' || res === 'kill') {
                     this.vfx.hitSpark(e.sprite.x, e.sprite.y, w.dir);
@@ -2004,6 +2006,20 @@ export class GameScene extends Phaser.Scene {
         if (!(id in this.player.skills)) return;
         for (const pl of this.players) pl.skills[id] = true; // co-op: the team shares skills
         this.events.emit('skill-applied', id);
+        this.checkSynergies();
+    }
+
+    /** Owns an upgrade this run: bought in the shard shop, drafted as a perk or picked as a skill. */
+    ownsUpgrade(id) {
+        return (this.shopBought[id] || 0) > 0 || this.perks[id] === true || this.player.skills[id] === true;
+    }
+
+    /** Activates every synergy whose pair is now complete; its toast fires once per run. */
+    checkSynergies() {
+        for (const s of newSynergies((id) => this.ownsUpgrade(id), this.synergies)) {
+            this.synergies.add(s.id);
+            this.events.emit('synergy-activated', { id: s.id, title: s.name, desc: s.desc });
+        }
     }
 
     // ----- Post-wave perk cards -----
@@ -2102,6 +2118,7 @@ export class GameScene extends Phaser.Scene {
         } else if (id === 'edge') {
             this.shopDamageMult += 0.15;
         }
+        this.checkSynergies();
         this.events.emit('shop-update', { offers: this.shopOffers(), shards: this.runShards });
         return 'bought';
     }
@@ -2148,6 +2165,7 @@ export class GameScene extends Phaser.Scene {
             }
         }
         this.events.emit('perk-applied', id);
+        this.checkSynergies();
     }
 
     // ----- Spawning -----

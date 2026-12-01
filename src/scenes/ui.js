@@ -1600,11 +1600,19 @@ export class UIScene extends Phaser.Scene {
         this.trueEndingShown = false;
         const events = this.gameScene && this.gameScene.events;
         if (events) events.on('achievement-unlocked', this.queueAchievementToast, this);
+        if (events) events.on('synergy-activated', this.queueSynergyToast, this);
+    }
+
+    /** Upgrade synergies (src/synergies.js) share the achievement toast, magenta stripe. */
+    queueSynergyToast(s) {
+        if (!s || !s.title) return;
+        this.queueAchievementToast({ title: s.title, label: 'SYNERGY', detail: s.desc, stripe: 0xff5ad2 });
     }
 
     unbindAchievementEvents() {
         const events = this.gameScene && this.gameScene.events;
         if (events) events.off('achievement-unlocked', this.queueAchievementToast, this);
+        if (events) events.off('synergy-activated', this.queueSynergyToast, this);
         this.toastQueue = [];
         this.toastActive = null;
     }
@@ -1633,9 +1641,11 @@ export class UIScene extends Phaser.Scene {
         const outX = CONFIG.ARENA_WIDTH + 8;
         const y = 176;               // under the timer, rank meter and shard counter
         const bg = this.add.rectangle(0, 0, W, H, 0x111a2e, 0.92).setOrigin(0);
-        const stripe = this.add.rectangle(0, 0, 4, H, 0x22e0ff).setOrigin(0);
+        const stripe = this.add.rectangle(0, 0, 4, H, def.stripe ?? 0x22e0ff).setOrigin(0);
+        const line = def.label ? `${def.label}: ${def.title}${def.detail ? `
+${def.detail}` : ''}` : `ACHIEVEMENT UNLOCKED: ${def.title}`;
         const text = this.add
-            .text(16, H / 2, `ACHIEVEMENT UNLOCKED: ${def.title}`, { ...MONO, fontSize: '14px', color: '#ffffff' })
+            .text(16, H / 2, line, { ...MONO, fontSize: def.detail ? '13px' : '14px', color: '#ffffff' })
             .setOrigin(0, 0.5);
         const toast = this.add.container(outX, y, [bg, stripe, text]).setScrollFactor(0).setDepth(1000);
         this.toastActive = { def, toast };

@@ -412,3 +412,97 @@ test('Neon Surge: +20% on multiplied grants for that wave only, flat grants unto
     expect(r.w12).toBe(null);
     expect(r.boss).toBe(null);
 });
+
+// ----- Commit 3: paired upgrade synergies -----
+
+test('synergies: exactly 3 pairs, every member an existing shop / perk / skill id, +10% each', async ({ page }) => {
+    await boot(page);
+    const r = await page.evaluate(async () => {
+        const s = await import('/src/synergies.js');
+        return {
+            n: s.SYNERGIES.length, bonus: s.SYNERGY_BONUS,
+            pairs: s.SYNERGIES.map((x) => [x.id, x.pair.map((id) => `${id}:${s.upgradeSource(id)}`), x.mechanic]),
+            unknown: s.upgradeSource('focus'),
+        };
+    });
+    expect(r.n).toBe(3);
+    expect(r.bonus).toBe(0.1);
+    expect(r.pairs).toEqual([
+        ['razorCraft', ['edge:shop', 'heavyBlade:perk'], 'slash'],
+        ['bloodMirror', ['vampiricParry:perk', 'vampiricEdge:skill'], 'deflect'],
+        ['arcLength', ['arcaneSlash:perk', 'sharpenedSteel:skill'], 'arcane'],
+    ]);
+    expect(r.unknown).toBe(null); // removed slow-mo items are gone
+});
+
+test('RAZOR CRAFT: the second member (shop EDGE after the Heavy Blade perk) activates it at once; slash +10%; the toast fires once', async ({ page }) => {
+    await boot(page);
+    const r = await page.evaluate(async () => {
+        const g = window.__NEON.scene.getScene('Game');
+        const ui = window.__NEON.scene.getScene('UI');
+        const p = g.player;
+        g.applyPerk('heavyBlade');
+        const half = [...g.synergies];
+        g.shopActive = true;
+        g.runShards = 500;
+        g.buyShopUpgrade('edge');
+        const on = [...g.synergies];
+        const withIt = g.slashDamage(p, p.currentSwing());
+        g.synergies.delete('razorCraft');
+        const without = g.slashDamage(p, p.currentSwing());
+        g.synergies.add('razorCraft');
+        g.buyShopUpgrade('edge');  // a second EDGE: still one synergy, no second toast
+        g.applyPerk('heavyBlade');
+        g.shopActive = false;
+        await window.__step(2);
+        const toasts = [...ui.toastLog, ...ui.toastQueue.map((d) => d.title)].filter((t) => t === 'RAZOR CRAFT');
+        const shown = ui.toastActive?.toast?.list?.[2]?.text ?? null;
+        return { half, on, ratio: withIt / without, toasts, shown, final: [...g.synergies] };
+    });
+    expect(r.half).toEqual([]);
+    expect(r.on).toEqual(['razorCraft']);
+    expect(r.ratio).toBeCloseTo(1.1, 9);
+    expect(r.toasts).toEqual(['RAZOR CRAFT']);
+    expect(r.shown).toBe('SYNERGY: RAZOR CRAFT\nSlash damage +10%');
+    expect(r.final).toEqual(['razorCraft']);
+});
+
+test('BLOOD MIRROR and ARC LENGTH: skill + perk pairs; a deflected shot and an arcane wave hit 10% harder', async ({ page }) => {
+    await boot(page);
+    const r = await page.evaluate(async (wipe) => {
+        eval(wipe);
+        const { Bullet } = await import('/src/bullet.js');
+        const { CONFIG } = await import('/src/config.js');
+        const g = window.__NEON.scene.getScene('Game');
+        const p = g.player;
+        g.applySkill('vampiricEdge');
+        const one = [...g.synergies];
+        g.applyPerk('vampiricParry');
+        g.applyPerk('arcaneSlash');
+        g.applySkill('sharpenedSteel');
+        const all = [...g.synergies].sort();
+        // A deflected shot hitting a tough enemy.
+        const e = g.spawnEnemy('rusher', { x: p.sprite.x + 300, y: p.sprite.y }, 1, { eliteMod: null });
+        e.hp = e.maxHp = 1e6;
+        const b = new Bullet(g, e.sprite.x, e.sprite.y, 0, 0, {});
+        b.deflected = true;
+        b.deflectedBy = p;
+        const hp0 = e.hp;
+        g.checkBulletHits(b);
+        b.destroy();
+        const deflectDmg = hp0 - e.hp;
+        const deflectBase = g.playerDamage();
+        // An arcane wave launched right on it, past the enemy's 100 ms hit i-frames.
+        await window.__step(8);
+        const hp1 = e.hp;
+        g.arcaneWaves.push({ g: g.add.graphics({ x: e.sprite.x, y: e.sprite.y }), dir: 1, travelled: 0, hits: new Set() });
+        g.updateArcaneWaves(0);
+        const arcaneDmg = hp1 - e.hp;
+        const arcaneBase = g.bladeDamage() * CONFIG.ARCANE_WAVE_DAMAGE_MULT;
+        return { one, all, deflect: deflectDmg / deflectBase, arcane: arcaneDmg / arcaneBase };
+    }, WIPE);
+    expect(r.one).toEqual([]);
+    expect(r.all).toEqual(['arcLength', 'bloodMirror']);
+    expect(r.deflect).toBeCloseTo(1.1, 6);
+    expect(r.arcane).toBeCloseTo(1.1, 6);
+});
