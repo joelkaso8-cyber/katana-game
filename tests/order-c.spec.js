@@ -563,7 +563,7 @@ test('pact offer: holds the run on its cards; accepting gives x1.35 Shards, x1.2
         const pick = async (i) => { ui.skillArmedAt = 0; ui.pickSkill(i); await Promise.resolve(); };
         // W10: offered, the run pauses on two cards, ACCEPT.
         const w10 = g.offerPact(10);
-        const held = { paused: g.isRunPaused(), cards: ui.skillOffers.map((o) => o.id), title: ui.skillContainer.list[1].text };
+        const held = { paused: g.isRunPaused(), cards: ui.skillOffers.map((o) => o.id), title: ui.skillContainer.list[1].text, pauseMenu: g.togglePause(true) };
         await pick(0);
         const accepted = await w10;
         const after = {
@@ -589,7 +589,7 @@ test('pact offer: holds the run on its cards; accepting gives x1.35 Shards, x1.2
         const pickup = g.runShards - before;
         return { held, after, again, cardsAgain, declined, afterDecline, endless, endlessState, offered: g.pacts.offered, pickup };
     }, WIPE);
-    expect(r.held).toEqual({ paused: true, cards: ['pact_w10', 'decline'], title: 'RISK PACT  ·  WAVE 10' });
+    expect(r.held).toEqual({ paused: true, cards: ['pact_w10', 'decline'], title: 'RISK PACT  ·  WAVE 10', pauseMenu: false });
     expect(r.after.id).toBe('pact_w10');
     expect(r.after.paused).toBe(false);
     expect(r.after.mult).toBeCloseTo(1.35, 9);
@@ -850,4 +850,50 @@ test('Phase 2 audio: boss at <= 50% HP runs the music x1.08; back to x1 above it
     expect(r.gameOver).toBe(1);
     expect(r.restart).toBe(1);
     expect(r.quit).toBe(1);
+});
+
+// ----- Commit 6: Walking Warden hitbox -----
+
+test('Walking Warden (cyber_samurai): hitbox height = the native 64 px sprite, feet aligned; the Chronos Phantom keeps its box', async ({ page }) => {
+    await boot(page);
+    const r = await page.evaluate(async (wipe) => {
+        eval(wipe);
+        const { MAPS } = await import('/src/data/maps.js');
+        const { wardenFor } = await import('/src/systems/BiomeWaves.js');
+        const { CONFIG } = await import('/src/config.js');
+        const g = window.__NEON.scene.getScene('Game');
+        const mapId = Object.keys(MAPS).find((id) => MAPS[id].biomeWarden && MAPS[id].biomeWarden.base === 'phantom');
+        g.spawnBoss(g.wardenOpts(wardenFor({ mapId, cycle: 0 })), 9);
+        const marker = g.children.list.filter((o) => o.type === 'Rectangle' && o.depth === 9).pop();
+        const markerH = marker ? marker.height : null;
+        for (let i = 0; i < 200 && !g.boss; i++) await window.__step(1); // the spawn telegraph
+        const w = g.boss;
+        const y0 = w.sprite.y;
+        for (let i = 0; i < 30; i++) await window.__step(1); // settles on the floor, skin synced
+        const frame = w.skin.sprite.frame;
+        const out = {
+            mapId, kind: w.kind, markerH, spawnBottom: y0 + w.height / 2, groundTop: CONFIG.GROUND_TOP, art: w.skin.sprite.texture.key,
+            h: w.height, rectH: w.sprite.height, bodyH: w.sprite.body.height, frameH: frame.height,
+            feetGap: Math.abs((w.sprite.body.y + w.sprite.body.height) - (w.skin.sprite.y + frame.height * w.skin.sprite.scaleY * (1 - w.skin.sprite.originY))),
+            topGap: Math.abs(w.sprite.body.y - (w.skin.sprite.y - frame.height * w.skin.sprite.scaleY * w.skin.sprite.originY)),
+        };
+        // The campaign's Chronos Phantom (no Warden def) keeps the 1.3x boss box.
+        w.dead = true;
+        eval(wipe);
+        g.boss = null;
+        g.spawnBoss({ kind: 'phantom', name: 'CHRONOS PHANTOM', id: 'CHRONOS_PHANTOM' }, 19);
+        for (let i = 0; i < 200 && !g.boss; i++) await window.__step(1);
+        out.phantomH = g.boss.height;
+        out.expectedPhantomH = Math.round(CONFIG.BOSS_HEIGHT * CONFIG.PHANTOM_SCALE);
+        return out;
+    }, WIPE);
+    expect(r.kind).toBe('phantom');
+    expect(r.art).toBe('nk-enemy-cyber_samurai');
+    expect(r.frameH).toBe(64);
+    expect([r.h, r.rectH, r.bodyH]).toEqual([64, 64, 64]);
+    expect(r.markerH).toBe(64);                                  // the spawn marker matches
+    expect(Math.abs(r.spawnBottom - (r.groundTop - 1))).toBeLessThanOrEqual(1); // spawned standing on the floor
+    expect(r.feetGap).toBeLessThanOrEqual(1);
+    expect(r.topGap).toBeLessThanOrEqual(1);
+    expect(r.phantomH).toBe(r.expectedPhantomH);
 });

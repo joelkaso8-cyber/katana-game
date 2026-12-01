@@ -886,7 +886,9 @@ export class UIScene extends Phaser.Scene {
             c.add([bg, text]);
             return { bg, text };
         });
-        this.pausePanel = { container: c, rows, focus: 0 };
+        // Phaser replays queued key events: an older Enter (e.g. the one that closed the shop)
+        // can reach this panel in the same dispatch as the ESC that opened it. Ignore those.
+        this.pausePanel = { container: c, rows, focus: 0, openedAt: performance.now() };
         this.refreshPausePanel();
     }
 
@@ -918,7 +920,7 @@ export class UIScene extends Phaser.Scene {
 
     onPauseKeyDown(event) {
         const pp = this.pausePanel;
-        if (!pp || !firstKeyEvent(event, 'pause-menu')) return;
+        if (!pp || event.timeStamp < pp.openedAt || !firstKeyEvent(event, 'pause-menu')) return;
         const K = Phaser.Input.Keyboard.KeyCodes;
         const n = pp.rows.length;
         const digit = event.keyCode >= K.ONE && event.keyCode <= K.SEVEN ? event.keyCode - K.ONE : null;

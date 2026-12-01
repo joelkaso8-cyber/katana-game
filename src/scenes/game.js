@@ -42,7 +42,7 @@ import {
     waveParams, waveDifficulty, fitQueue, wardenMapOf, POST_BOSS_HEAL_WAVES, POST_BOSS_HEAL_FRACTION,
     BOSS_MINION_STAGGER_MS, BOSS_MINION_TYPES, isWaveComplete, waveProgressLabel,
 } from '../waves.js';
-import { createWarden } from '../wardens.js';
+import { createWarden, walkingWardenHeight } from '../wardens.js';
 import { Portal } from '../portal.js';
 import { BiomeHazards } from '../biomeHazards.js';
 import { ARCHETYPE_CLASSES } from '../archetypes.js';
@@ -1179,7 +1179,7 @@ export class GameScene extends Phaser.Scene {
     /** A run can pause when nothing else holds it (dialogue, a draft, the shop, the end). */
     canPause() {
         return !this.gameOver && !this.victory && !this.dialogueActive && !this.skillSelectActive
-            && !this.perkSelectActive && !this.shopActive;
+            && !this.perkSelectActive && !this.tacticalSelectActive && !this.pactSelectActive && !this.shopActive;
     }
 
     onPauseKey(event) {
@@ -2265,7 +2265,8 @@ export class GameScene extends Phaser.Scene {
         const grounded = phantom || vance;
         const scale = phantom ? CONFIG.PHANTOM_SCALE : vance ? CONFIG.VANCE_SCALE : 1;
         const w = Math.round(CONFIG.BOSS_WIDTH * scale);
-        const h = Math.round(CONFIG.BOSS_HEIGHT * scale);
+        // A Walking Warden's box is its 64 px sheet (wardens.js); the Phantom keeps PHANTOM_SCALE.
+        const h = phantom && opts.warden ? walkingWardenHeight(this) : Math.round(CONFIG.BOSS_HEIGHT * scale);
         // The Phantom and Dr. Vance stand on the floor; the other bosses hover at top-ledge height.
         const y = grounded ? CONFIG.GROUND_TOP - h / 2 - 1 : CONFIG.BOSS_HOVER_Y;
         const tint = opts.tint ?? (phantom ? CONFIG.PHANTOM_TINT : vance ? CONFIG.VANCE_TINT : CONFIG.BOSS_TINT);

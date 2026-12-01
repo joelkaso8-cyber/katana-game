@@ -49,6 +49,9 @@ async function forceVance(page) {
         null,
         { timeout: 5_000 }
     );
+    // W30 brings boss minions (src/waves.js BOSS_MINION_CAPS); a gunner's shot would land in
+    // the volley count. These tests are about Vance alone.
+    await page.evaluate(() => { window.__NEON.scene.getScene('Game').minionCap = 0; });
 }
 
 test('wave 30 spawns a grounded VanceBoss labelled DR. VANCE with a cyan boss bar', async ({ page }) => {

@@ -92,10 +92,17 @@ async function clearEnemies(page) {
     });
 }
 
-/** Waits until the Game's world clock (runTime) has moved `ms` further. */
+/**
+ * Waits until the Game's world clock (runTime) has moved `ms` further. A kill of a later
+ * wave's spawn can open a level-up card (kill-only XP), which stops the clock: pick it.
+ */
 async function waitRun(page, ms) {
     const t0 = await page.evaluate(() => window.__NEON.scene.getScene('Game').runTime);
-    await page.waitForFunction((t) => window.__NEON.scene.getScene('Game').runTime >= t, t0 + ms, { timeout: 15_000 });
+    await page.waitForFunction((t) => {
+        const g = window.__NEON.scene.getScene('Game');
+        if (g.skillSelectActive && g.skillOffers) g.chooseSkill(g.skillOffers[0].id);
+        return g.runTime >= t;
+    }, t0 + ms, { timeout: 15_000 });
 }
 
 /** Holds a key for a few frames (a bare press can fall between two game frames). */

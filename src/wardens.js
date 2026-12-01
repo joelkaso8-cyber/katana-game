@@ -14,6 +14,7 @@ import { Bullet } from './bullet.js';
 import { WARDEN_RULES } from './data/biomeWaves.js';
 import { audio } from './audio.js';
 import { telegraphMs } from './waves.js';
+import { ENEMY_FRAMES_KEY } from './art/enemySprites.js';
 
 const TELEGRAPH_COLOR = 0xffaa22;
 // Telegraph cue per move (audio.playTelegraph): aimed fans sound like the sniper, the radial
@@ -270,10 +271,24 @@ class GuardianWarden extends BossEnemy {
     }
 }
 
+// The Walking Warden wears the cyber_samurai sheet at scale 1 (GameScene WARDEN_ART):
+// its hitbox is the sheet's native height (64 px), not the Phantom's 1.3x boss box.
+export const WALKING_WARDEN_ART = 'cyber_samurai';
+const WALKING_WARDEN_FALLBACK_H = 64;
+
+/** The Walking Warden's hitbox height: its sheet's native frame height. */
+export function walkingWardenHeight(scene) {
+    const art = scene && scene.cache && scene.cache.json.get(ENEMY_FRAMES_KEY);
+    return (art && art[WALKING_WARDEN_ART] && art[WALKING_WARDEN_ART].h) || WALKING_WARDEN_FALLBACK_H;
+}
+
 /** Walking Warden: stalks like the Chronos Phantom; dashes reuse the Phantom's dash. */
 class PhantomWarden extends PhantomEnemy {
     constructor(scene, x, y, onShot, def) {
         super(scene, x, y, onShot, { name: def.name, hp: def.hp, tint: def.tint });
+        this.height = walkingWardenHeight(scene);
+        this.sprite.setSize(this.width, this.height);
+        this.sprite.body.setSize(this.width, this.height, true);
         this.pattern = new WardenPattern(this, def);
         this.state = 'stalk';
     }

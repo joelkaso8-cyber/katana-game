@@ -112,7 +112,13 @@ test('plasma vents: 1.2 s glow then 0.8 s of plasma; they hit a grounded hero, n
     expect(timing.groundLoss).toBe(15);
     expect(timing.second).toBe(15);
 
+    // The vent hit above starts the 60 ms player hit-stop (CombatResolver.onPlayerHit):
+    // physics holds a jump on the ground until it ends. Sampling isAirborne() right after
+    // a 60 ms tap raced that window (it failed when CDP round-trips were fast, as with
+    // --workers=1), so wait for the hit-stop to end, jump, then wait for lift-off.
+    await page.waitForFunction(() => !window.__NEON.scene.getScene('Game').timeController.isInHitstop());
     await tapKey(page, 'Space');
+    await page.waitForFunction(() => window.__NEON.scene.getScene('Game').player.isAirborne(), null, { timeout: 5_000 });
     const air = await page.evaluate(() => {
         const g = window.__NEON.scene.getScene('Game');
         const p = g.player;
