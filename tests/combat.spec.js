@@ -340,6 +340,7 @@ test('clearing wave 1 plays the wave-2 radio comms before wave 2 spawns', async 
     const comms = await page.evaluate(async () => {
         const { WAVE_COMMS } = await import('/src/story.js');
         const g = window.__NEON.scene.getScene('Game');
+        g.levelUp = () => { g.pendingLevelUps = 0; }; // level-up cards aren't under test (kill XP opens them from the first kills)
         // Clear wave 1 through the normal kill path.
         for (const e of [...g.enemies]) {
             e.invincibleUntil = 0;

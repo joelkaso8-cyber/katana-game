@@ -379,7 +379,6 @@ export const CONFIG = {
     ELITE_HP_MULT: 2,
     ELITE_SPEED_MULT: 1.25,
     ELITE_SHARD_MULT: 3,
-    ELITE_XP_MULT: 2,
     ELITE_TINT: 0xffd966,
     ELITE_AURA: 0xb46aff,
     // Each Elite also rolls one modifier: swift (+30% speed), armored (+50% HP, -20%
@@ -411,10 +410,7 @@ export const CONFIG = {
     MAGNET_RADIUS_MULT: 2,
     MAGNET_SHARD_MULT: 1.25,
 
-    // XP and level-ups. Kills give XP; level L ends at XP_PER_LEVEL * L total XP
-    // (50, 100, 150...), so a full run earns two skills before the boss.
-    XP_REWARDS: { rusher: 10, gunner: 15, drone: 15, turret: 30, boss: 100, stalker: 20, aegis: 25, brute: 35, sniper: 20, swarm: 10 },
-    XP_PER_LEVEL: 50,
+    // XP and level-ups: kill-only XP by tier and the level cost curve live in src/xp.js.
     SKILL_CHOICES: 3,
     SKILL_ARM_MS: 350,           // cards ignore input this long, so a held slash click can't pick one
 

@@ -180,6 +180,7 @@ test('J-M. wave scaling, Elite modifiers (shield soak, EMP strip, regen) and the
     await startRun(page);
     const r = await page.evaluate(() => {
         const g = window.__NEON.scene.getScene('Game');
+        g.levelUp = () => { g.pendingLevelUps = 0; }; // level-up cards aren't under test (kill XP opens them from the first kills)
         const x = g.player.sprite.x + 400;
         const y = g.player.sprite.y;
         // Wave 10 (index 9): HP ceil(2 x waveDifficulty 1.81) = 4, speed x1.18, enemy hits x1.81.

@@ -10,6 +10,7 @@ import { VFXManager } from '../vfx.js';
 import { audio } from '../audio.js';
 import { DialogueRunner, INTRO_DIALOGUE, WAVE_COMMS, OUTRO_TWIST, VANCE_DEFEAT, TRUE_ENDING } from '../dialogue.js';
 import { rollSkillOffers } from '../skills.js';
+import { xpForKill, xpToReach, XP_LEVEL_CAP } from '../xp.js';
 import { createPerkState, rollPerkOffers } from '../perks.js';
 import {
     ACHIEVEMENTS, recordParry, recordShards, unlockChain, getHeatState, recordHeatClear, finishRun, getCharacterState,
@@ -1514,8 +1515,7 @@ export class GameScene extends Phaser.Scene {
             if (!this.biomeRun && this.currentWave >= CONFIG.WAVES.length - 1) this.triggerVictory();
         }
 
-        const xp = (CONFIG.XP_REWARDS[enemy.type] ?? 0) * (enemy.elite ? CONFIG.ELITE_XP_MULT : 1);
-        this.gainXp(xp);
+        this.gainXp(xpForKill(enemy)); // kills are the only XP source (src/xp.js)
     }
 
     // ----- Combo rank -----
@@ -1852,8 +1852,9 @@ export class GameScene extends Phaser.Scene {
 
     // ----- XP and skills -----
 
+    /** Total XP at which the next level begins (Infinity at the level cap). */
     xpForNextLevel() {
-        return CONFIG.XP_PER_LEVEL * this.level;
+        return this.level >= XP_LEVEL_CAP ? Infinity : xpToReach(this.level + 1);
     }
 
     gainXp(amount) {

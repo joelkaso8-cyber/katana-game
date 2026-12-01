@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { CONFIG } from '../config.js';
+import { xpToReach } from '../xp.js';
 import { audio } from '../audio.js';
 import { PERKS } from '../perks.js';
 import { achievementList } from '../save.js';
@@ -1047,14 +1048,15 @@ export class UIScene extends Phaser.Scene {
         events.off('boss-enrage', this.onBossEnrage, this);
     }
 
-    // Level L runs from XP_PER_LEVEL * (L - 1) to XP_PER_LEVEL * L total XP.
+    // Level L runs from xpToReach(L) to xpToReach(L + 1) total XP (src/xp.js); full at the cap.
     updateXpHUD() {
         const g = this.gameScene;
         if (typeof g.level !== 'number') return;
-        const floor = CONFIG.XP_PER_LEVEL * (g.level - 1);
-        const next = CONFIG.XP_PER_LEVEL * g.level;
-        this.xpFill.scaleX = Math.max(0, Math.min(1, (g.xp - floor) / (next - floor)));
-        this.levelText.setText(`LV ${g.level}   XP ${g.xp} / ${next}`);
+        const floor = xpToReach(g.level);
+        const next = g.xpForNextLevel();
+        const maxed = !Number.isFinite(next);
+        this.xpFill.scaleX = maxed ? 1 : Math.max(0, Math.min(1, (g.xp - floor) / (next - floor)));
+        this.levelText.setText(maxed ? `LV ${g.level}   MAX` : `LV ${g.level}   XP ${g.xp} / ${next}`);
     }
 
     // =====================================================================

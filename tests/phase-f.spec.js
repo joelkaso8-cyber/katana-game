@@ -112,6 +112,8 @@ test('edge radar marks off-screen enemies and clears the markers when the wave e
     const errors = trackErrors(page);
     await startGameplay(page);
     await waitWaveActive(page);
+    // Level-up cards aren't under test here (kill XP opens them from the first kills).
+    await page.evaluate(() => { const g = window.__NEON.scene.getScene('Game'); g.levelUp = () => { g.pendingLevelUps = 0; }; });
 
     // Throw one enemy to the far end of the arena (the camera starts at x 0).
     await page.evaluate(() => {
@@ -160,6 +162,8 @@ test('wave 1 has no bounty; wave 2 shows one and completing it pays 25 shards', 
     const errors = trackErrors(page);
     await startGameplay(page);
     await waitWaveActive(page);
+    // Level-up cards aren't under test here (kill XP opens them from the first kills).
+    await page.evaluate(() => { const g = window.__NEON.scene.getScene('Game'); g.levelUp = () => { g.pendingLevelUps = 0; }; });
 
     const wave1 = await page.evaluate(() => ({
         bounty: window.__NEON.scene.getScene('Game').bounty,

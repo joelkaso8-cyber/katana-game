@@ -84,6 +84,7 @@ test('bestiary: a spawn records the encounter, a kill counts; the 30 s flush wri
     await boot(page, makeUnlockedSave({ selectedBiome: 'NEON_ROOFTOPS' }));
     const r = await page.evaluate(async () => {
         const g = window.__NEON.scene.getScene('Game');
+        g.levelUp = () => { g.pendingLevelUps = 0; }; // level-up cards aren't under test (kill XP opens them from the first kills)
         const read = () => JSON.parse(localStorage.getItem('neon_katana_save_v2')).bestiary;
         const turret = g.spawnEnemy('turret', { x: g.player.sprite.x + 500, y: 600 }, 3, { eliteMod: null });
         const before = read();

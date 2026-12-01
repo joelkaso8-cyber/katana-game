@@ -127,6 +127,7 @@ test('AFTERIMAGE (Vex): a dash through an enemy leaves a trail that cuts once, f
     // Two rushers: one in the dash path (with less HP than the trail deals), one far away.
     await page.evaluate(() => {
         const g = window.__NEON.scene.getScene('Game');
+        g.levelUp = () => { g.pendingLevelUps = 0; }; // level-up cards aren't under test (kill XP opens them from the first kills)
         const p = g.player;
         p.facing = 1;
         const [a, b] = g.enemies;
