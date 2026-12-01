@@ -197,8 +197,8 @@ test('3a. damage numbers: white, gold for crits, never 0, BLOCKED on a shield', 
         const shown = [];
         const real = g.vfx.floatText.bind(g.vfx);
         g.vfx.floatText = (x, y, text, color, size) => { shown.push([text, color]); return real(x, y, text, color, size); };
-        // Wave 13 (index 12): HP ceil(2 x 2.08) = 5, so 1.4 + 2.6 leaves it standing.
-        const e = g.spawnEnemy('rusher', { x: p.sprite.x + 300, y: p.sprite.y }, 12, { eliteMod: null });
+        // Wave 14 (index 13): HP ceil(2 x 2.05) = 5, so 1.4 + 2.6 leaves it standing.
+        const e = g.spawnEnemy('rusher', { x: p.sprite.x + 300, y: p.sprite.y }, 13, { eliteMod: null });
         g.hitEnemy(p, e, 1.4, { source: 'ability' });
         e.invincibleUntil = 0;
         g.hitEnemy(p, e, 2.6, { source: 'ability', crit: true });

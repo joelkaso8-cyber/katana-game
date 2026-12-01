@@ -174,9 +174,14 @@ export class UIScene extends Phaser.Scene {
             })
             .setOrigin(0.5, 0);
 
+        // Enemies left this wave, or the transition cue between waves (GameScene.waveProgress).
+        this.waveProgressText = this.add
+            .text(CONFIG.ARENA_WIDTH / 2, 45, '', { ...MONO, fontSize: '11px', fontStyle: 'bold', color: '#8fd8ff' })
+            .setOrigin(0.5, 0);
+
         // Phase T: the district hazard of this wave, if any.
         this.hazardText = this.add
-            .text(CONFIG.ARENA_WIDTH / 2, 46, '', { ...MONO, fontSize: '11px', fontStyle: 'bold', color: '#ffb050' })
+            .text(CONFIG.ARENA_WIDTH / 2, 60, '', { ...MONO, fontSize: '11px', fontStyle: 'bold', color: '#ffb050' })
             .setOrigin(0.5, 0);
 
         this.buildBossBar();
@@ -336,6 +341,7 @@ export class UIScene extends Phaser.Scene {
             const heat = g.heat > 0 ? `  ·  HEAT ${g.heat}` : '';
             const wave = typeof g.waveLabel === 'function' ? g.waveLabel() : `WAVE ${g.currentWave + 1} / ${CONFIG.WAVES.length}`;
             this.waveText.setText(`${wave}${stage}${heat}`);
+            this.waveProgressText.setText(typeof g.waveProgress === 'function' ? g.waveProgress() : '');
             const hz = g.hazards && g.hazards.label;
             this.hazardText.setText(hz ? `HAZARD · ${hz}` : '');
             this.timerText.setText(formatTime(g.runTime));
@@ -982,14 +988,14 @@ export class UIScene extends Phaser.Scene {
         const cx = CONFIG.ARENA_WIDTH / 2;
         this.bossBarWidth = 360;
         this.bossName = this.add
-            .text(cx, 52, '', { ...MONO, fontSize: '11px', color: '#ff8a8a', fontStyle: 'bold' })
+            .text(cx, 60, '', { ...MONO, fontSize: '11px', color: '#ff8a8a', fontStyle: 'bold' })
             .setOrigin(0.5, 0);
         this.bossBarBg = this.add
-            .rectangle(cx - this.bossBarWidth / 2, 72, this.bossBarWidth, 6, 0x2a1a1f)
+            .rectangle(cx - this.bossBarWidth / 2, 79, this.bossBarWidth, 6, 0x2a1a1f)
             .setOrigin(0, 0.5)
             .setStrokeStyle(1, 0x5a2a33);
         this.bossBarFill = this.add
-            .rectangle(cx - this.bossBarWidth / 2, 72, this.bossBarWidth, 6, 0xff3344)
+            .rectangle(cx - this.bossBarWidth / 2, 79, this.bossBarWidth, 6, 0xff3344)
             .setOrigin(0, 0.5);
         this.bossBarParts = [this.bossName, this.bossBarBg, this.bossBarFill];
         this.hideBossBar();

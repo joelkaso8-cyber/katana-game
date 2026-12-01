@@ -388,11 +388,8 @@ export const CONFIG = {
     ELITE_SHIELD_FRAC: 0.3,
     ELITE_SHIELD_REGEN_MS: 5000,
 
-    // Per-wave scaling of regular enemies (bosses and Wardens keep their own numbers):
-    // HP and damage follow src/waves.js waveDifficulty(wave) (+9% per wave; HP x0.6 on
-    // the onboarding waves 1-4, rounded up so no enemy loses a hit to rounding), speed
-    // x (1 + 0.02n) with n = waveIndex.
-    WAVE_SCALING: { speed: 0.02 },
+    // Per-wave scaling of regular enemies (HP, damage, speed, attack cooldowns, caps)
+    // lives in src/waves.js WAVE_TIERS; bosses and Wardens keep their own numbers.
 
     // Splitter mini-boss (campaign waves 4, 7, 10, ...; biome waves that list it): a
     // heavy rusher that splits into two clones on death. Clones never split again.

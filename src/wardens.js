@@ -13,6 +13,7 @@ import { BossEnemy, PhantomEnemy } from './enemy.js';
 import { Bullet } from './bullet.js';
 import { WARDEN_RULES } from './data/biomeWaves.js';
 import { audio } from './audio.js';
+import { telegraphMs } from './waves.js';
 
 const TELEGRAPH_COLOR = 0xffaa22;
 // Telegraph cue per move (audio.playTelegraph): aimed fans sound like the sniper, the radial
@@ -219,7 +220,7 @@ export class WardenPattern {
             this.index++;
             this.phase = 'telegraph';
             audio.playTelegraph(MOVE_CUES[this.step.move]);
-            this.timer = (this.step.telegraphMs ?? 0) * this.telegraphMult;
+            this.timer = this.step.telegraphMs ? telegraphMs(this.step.telegraphMs * this.telegraphMult) : 0;
             const m = MOVES[this.step.move];
             if (m.telegraph) m.telegraph(this.w, this.step, target, this.fx);
         } else if (this.phase === 'telegraph') {

@@ -263,6 +263,7 @@ test('parry pulse: a parried shot sets off a white ring and a camera flash', asy
     const problems = watch(page);
     await seed(page);
     await startBiome(page);
+    await waitWaveBreakDone(page); // a wave clear wipes enemy shots, so fire once the next wave is live
     await page.evaluate(async () => {
         const { Bullet } = await import('/src/bullet.js');
         const { CONFIG } = await import('/src/config.js');

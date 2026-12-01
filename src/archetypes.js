@@ -14,6 +14,7 @@ import Phaser from 'phaser';
 import { CONFIG } from './config.js';
 import { Bullet } from './bullet.js';
 import { audio } from './audio.js';
+import { attackCooldownMs } from './waves.js';
 
 const TELEGRAPH = 0xffaa22; // the skin pulses this colour (sprites.js)
 const FLASH = 0xffffff;
@@ -59,7 +60,7 @@ class Archetype {
     setState(state, ms) {
         if (state === 'telegraph' && this.state !== 'telegraph') audio.playTelegraph(TELEGRAPH_CUES[this.type]);
         this.state = state;
-        this.stateTimer = ms;
+        this.stateTimer = state === 'recover' ? attackCooldownMs(ms, this.cooldownMult) : ms;
     }
 
     paint() {

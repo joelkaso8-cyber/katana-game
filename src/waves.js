@@ -13,8 +13,24 @@ import { MAPS, MAP_ORDER } from './data/maps.js';
 export const WAVE_COUNT = 30;
 export const BOSS_WAVES = Object.freeze([5, 15, 20, 25, 30]);
 export const W10_WARDEN_WAVE = 10;
-export const DIFFICULTY_GROWTH = 0.09;
 export const BASE_DIFFICULTY = 1.0;
+
+// Three tiers: waves 1-10 teach, 11-20 build, 21-30 peak. Each wave adds its tier's
+// growth (HP and damage) and speedGrowth, so later tiers climb slower and W30 stays
+// fair. Higher tiers shorten attack cooldowns a step (never below
+// ATTACK_COOLDOWN_FLOOR_MS) and allow a few more enemies and enemy shots at once.
+// Past wave 30 (Endless) everything holds at the W30 values.
+export const WAVE_TIERS = Object.freeze([
+    Object.freeze({ lastWave: 10, growth: 0.09, speedGrowth: 0.02, cooldownMult: 1, maxConcurrent: 8, maxProjectiles: 8 }),
+    Object.freeze({ lastWave: 20, growth: 0.06, speedGrowth: 0.012, cooldownMult: 0.9, maxConcurrent: 10, maxProjectiles: 10 }),
+    Object.freeze({ lastWave: 30, growth: 0.03, speedGrowth: 0.006, cooldownMult: 0.8, maxConcurrent: 12, maxProjectiles: 12 }),
+]);
+export const DIFFICULTY_GROWTH = WAVE_TIERS[0].growth;
+
+// Readability floors: no attack cooldown and no wind-up gets shorter than these at
+// any wave, so every attack still reads and can be parried.
+export const ATTACK_COOLDOWN_FLOOR_MS = 400;
+export const TELEGRAPH_FLOOR_MS = 300;
 export const POST_BOSS_HEAL_FRACTION = 0.27;
 // Every boss wave but the last heals on clear (the last one ends the stage).
 export const POST_BOSS_HEAL_WAVES = Object.freeze(BOSS_WAVES.slice(0, -1));
@@ -42,10 +58,35 @@ export const BOSS_MINION_TYPES = Object.freeze(['rusher', 'gunner']);
 // W30 fallback HP when a stage repeats its W20 boss (see buildCadence).
 export const W30_REUSE_HP_MULT = 1.5;
 
-/** Non-boss difficulty multiplier: 1 on wave 1, +DIFFICULTY_GROWTH per wave after it. */
-export function waveDifficulty(wave) {
-    return BASE_DIFFICULTY * (1 + DIFFICULTY_GROWTH * (wave - 1));
+const clampWave = (wave) => Math.min(WAVE_COUNT, Math.max(1, wave));
+
+/** The WAVE_TIERS entry for a 1-based wave (waves past 30 use the last tier). */
+export const waveTier = (wave) => WAVE_TIERS.find((t) => clampWave(wave) <= t.lastWave);
+
+/** Sum of a tier field over waves 2..wave: every wave adds its own tier's step. */
+function tieredGrowth(wave, key) {
+    let total = 0;
+    for (let w = 2; w <= clampWave(wave); w++) total += waveTier(w)[key];
+    return total;
 }
+
+/** Non-boss HP and damage multiplier: 1 on wave 1, 1.81 on W10, 2.41 on W20, 2.71 on W30. */
+export function waveDifficulty(wave) {
+    return BASE_DIFFICULTY * (1 + tieredGrowth(wave, 'growth'));
+}
+
+/** Regular-enemy speed multiplier: 1.18 on W10, 1.30 on W20, 1.36 on W30. */
+export function waveSpeedMult(wave) {
+    return 1 + tieredGrowth(wave, 'speedGrowth');
+}
+
+/** An attack cooldown scaled by a tier's cooldownMult, never below ATTACK_COOLDOWN_FLOOR_MS. */
+export function attackCooldownMs(baseMs, mult = 1) {
+    return Math.max(ATTACK_COOLDOWN_FLOOR_MS, baseMs * mult);
+}
+
+/** A wind-up after any scaling (Endless Wardens, enraged bosses): never below TELEGRAPH_FLOOR_MS. */
+export const telegraphMs = (ms) => Math.max(TELEGRAPH_FLOOR_MS, ms);
 
 /** 'boss' | 'warden' | 'fight' for a 1-based wave of a 30-wave stage. */
 export function waveKind(wave) {
@@ -57,19 +98,23 @@ export function waveKind(wave) {
 export const isOnboardingWave = (wave) => wave >= 1 && wave <= ONBOARDING.lastWave;
 
 /**
- * Spawn rules for a wave. Onboarding waves carry their caps; later fights are as
- * authored (null = no cap) and only scale through `difficulty`.
+ * Spawn rules for a wave. Onboarding waves carry their own caps; later fights keep
+ * their authored size (no budget) under their tier's concurrency and shot caps.
  */
 export function waveParams(wave) {
     const onboarding = isOnboardingWave(wave);
+    const tier = waveTier(wave);
     return {
         wave,
         kind: waveKind(wave),
         difficulty: waveDifficulty(wave),
+        speedMult: waveSpeedMult(wave),
+        cooldownMult: tier.cooldownMult,
+        maxProjectiles: tier.maxProjectiles,
         onboarding,
         hpScale: onboarding ? ONBOARDING.hpScale : 1,
         enemyBudget: onboarding ? ONBOARDING.enemyBudget : null,
-        maxConcurrent: onboarding ? ONBOARDING.maxConcurrent : null,
+        maxConcurrent: onboarding ? ONBOARDING.maxConcurrent : tier.maxConcurrent,
         maxElites: onboarding ? ONBOARDING.maxElites : null,
         swarmEvents: !onboarding,
         intermissionMs: onboarding ? ONBOARDING.intermissionMs : null,
@@ -95,6 +140,34 @@ export function fitQueue(queue, wave) {
         while (queue.length > 0 && budgetCost(queue.length, elites(queue.length)) > p.enemyBudget) queue.pop();
     }
     return queue;
+}
+
+// ---------------------------------------------------------------- wave state
+
+// GameScene.waveState: 'spawning' (telegraphs landing) -> 'active' -> 'intermission'
+// (cleared: perks, shop, comms) -> the next wave; or 'portal' (a biome gate holds the
+// run) or 'complete' (the stage is won: input released, nothing advances again).
+// Counts: scheduledCount (every enemy the wave has planned, incl. backlog, boss
+// minions and Splitter clones), spawnedCount (of those, live so far) and
+// aliveWaveEnemies (on the field now).
+
+/** A wave is done only when every scheduled enemy has spawned and none is alive. */
+export const isWaveComplete = ({ scheduledCount, spawnedCount, aliveWaveEnemies }) =>
+    spawnedCount === scheduledCount && aliveWaveEnemies === 0;
+
+/** Enemies still to beat this wave: not yet spawned plus alive. */
+export const waveRemaining = ({ scheduledCount, spawnedCount, aliveWaveEnemies }) =>
+    scheduledCount - spawnedCount + aliveWaveEnemies;
+
+/** The HUD line under "WAVE n / 30": progress while fighting, a cue between waves. */
+export function waveProgressLabel(s) {
+    if (s.waveState === 'spawning' || s.waveState === 'active') {
+        return s.scheduledCount > 0 ? `ENEMIES LEFT ${waveRemaining(s)} / ${s.scheduledCount}` : '';
+    }
+    if (s.waveState === 'intermission') return 'WAVE CLEARED';
+    if (s.waveState === 'portal') return 'ENTER THE PORTAL';
+    if (s.waveState === 'complete') return `ALL ${WAVE_COUNT} WAVES CLEARED`;
+    return '';
 }
 
 // ---------------------------------------------------------------- bosses

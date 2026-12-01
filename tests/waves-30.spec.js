@@ -32,22 +32,23 @@ test('shared constants: 30 waves, bosses on 5/15/20/25/30, the Warden on 10, gro
     expect(kinds.filter((k) => k === 'fight')).toHaveLength(24);
 });
 
-test('waveDifficulty(wave) = baseDifficulty x (1 + 0.09 x (wave - 1))', () => {
+test('waveDifficulty(wave): +0.09 per wave through W10, then +0.06 to W20 and +0.03 to W30', () => {
     expect(waveDifficulty(1)).toBe(1);
     expect(waveDifficulty(2)).toBeCloseTo(1.09, 12);
-    expect(waveDifficulty(11)).toBeCloseTo(1.9, 12);
-    expect(waveDifficulty(30)).toBeCloseTo(3.61, 12);
-    for (let w = 1; w <= 30; w++) expect(waveDifficulty(w)).toBeCloseTo(BASE_DIFFICULTY * (1 + DIFFICULTY_GROWTH * (w - 1)), 12);
+    for (let w = 1; w <= 10; w++) expect(waveDifficulty(w)).toBeCloseTo(BASE_DIFFICULTY * (1 + DIFFICULTY_GROWTH * (w - 1)), 12);
+    expect(waveDifficulty(11)).toBeCloseTo(1.87, 12);
+    expect(waveDifficulty(20)).toBeCloseTo(2.41, 12);
+    expect(waveDifficulty(30)).toBeCloseTo(2.71, 12);
     expect(waveParams(17).difficulty).toBe(waveDifficulty(17));
 });
 
-test('onboarding waves 1-4: hpScale 0.6, budget 8, 6 at once, 1 Elite, no swarm; wave 5+ uncapped', () => {
+test('onboarding waves 1-4: hpScale 0.6, budget 8, 6 at once, 1 Elite, no swarm; wave 5+ on its tier caps', () => {
     expect(ONBOARDING).toMatchObject({ lastWave: 4, hpScale: 0.6, enemyBudget: 8, maxConcurrent: 6, maxElites: 1, swarmEvents: false });
     for (let w = 1; w <= 4; w++) {
         expect(waveParams(w)).toMatchObject({ onboarding: true, hpScale: 0.6, enemyBudget: 8, maxConcurrent: 6, maxElites: 1, swarmEvents: false });
         expect(waveParams(w).intermissionMs).toBeLessThan(CONFIG.WAVE_INTERMISSION_MS); // snappy cadence
     }
-    expect(waveParams(5)).toMatchObject({ onboarding: false, hpScale: 1, enemyBudget: null, maxConcurrent: null, maxElites: null, swarmEvents: true, intermissionMs: null });
+    expect(waveParams(5)).toMatchObject({ onboarding: false, hpScale: 1, enemyBudget: null, maxConcurrent: 8, maxElites: null, swarmEvents: true, intermissionMs: null });
     // Budget: grunts cost 1, Elites 3. Nine grunts on wave 2 trim to 6 (+ room for its one Elite = 8).
     expect(budgetCost(6, 1)).toBe(8);
     const q = fitQueue(Array(9).fill('rusher'), 2);

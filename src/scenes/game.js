@@ -38,7 +38,7 @@ import { WARDEN_RULES } from '../data/biomeWaves.js';
 import { isBiomeRun, waveAt, wardenFor } from '../systems/BiomeWaves.js';
 import {
     waveParams, waveDifficulty, fitQueue, wardenMapOf, POST_BOSS_HEAL_WAVES, POST_BOSS_HEAL_FRACTION,
-    BOSS_MINION_STAGGER_MS, BOSS_MINION_TYPES,
+    BOSS_MINION_STAGGER_MS, BOSS_MINION_TYPES, isWaveComplete, waveProgressLabel,
 } from '../waves.js';
 import { createWarden } from '../wardens.js';
 import { Portal } from '../portal.js';
@@ -212,10 +212,11 @@ export class GameScene extends Phaser.Scene {
         this.combo = 0;
         this.maxCombo = 0;
         this.currentWave = 0;
-        this.waveState = 'spawning';
-        this.waveBacklog = [];      // queued enemies over the wave's maxConcurrent cap
-        this.spawnsPending = 0;     // telegraphed spawns not live yet
-        this.waveElites = 0;        // Elites rolled this wave (onboarding caps them)
+        this.waveState = 'spawning'; // src/waves.js "wave state": spawning, active, intermission, portal, complete
+        this.waveBacklog = [];      // scheduled enemies over the wave's maxConcurrent cap
+        this.scheduledCount = 0;    // enemies this wave has planned (see beginWave)
+        this.spawnedCount = 0;      // ...of which have spawned
+        this.waveElites = 0;       // Elites rolled this wave (onboarding caps them)
         this.waveEliteCap = null;
         this.minionCap = 0;         // boss-wave minions alive at once (src/waves.js BOSS_MINION_CAPS)
         this.minionTimer = 0;
@@ -1205,6 +1206,7 @@ export class GameScene extends Phaser.Scene {
                 continue;
             }
             e.update(time, delta, this.enemyTarget(e.sprite.x, e.sprite.y));
+            this.keepInArena(e);
         }
         this.updateTrails();
         this.hazards.update(delta);
@@ -2059,6 +2061,7 @@ export class GameScene extends Phaser.Scene {
 
     spawnBoss(opts = {}, waveIndex = this.currentWave) {
         this.waveDamageMult = 1; // bosses and Wardens keep their own damage
+        this.scheduledCount++;
         // Appears on screen, on the roomier side of the player.
         const px = this.focusX();
         const x = Phaser.Math.Clamp(
@@ -2123,6 +2126,7 @@ export class GameScene extends Phaser.Scene {
             });
             this.skins.push(boss.skin);
             this.enemies.push(boss);
+            this.spawnedCount++;
             this.boss = boss;
             this.applyHeat(boss);
             if (vance) {
@@ -2150,6 +2154,43 @@ export class GameScene extends Phaser.Scene {
         return `WAVE ${n} / ${w ? w.total : '?'}`;
     }
 
+    /** HUD line under the wave label: enemies left, or the transition cue (src/waves.js). */
+    waveProgress() {
+        return waveProgressLabel(this);
+    }
+
+    /** Enemies on the field now (the dead stay in this.enemies until the end of the frame). */
+    get aliveWaveEnemies() {
+        return this.enemies.reduce((n, e) => n + (e.dead ? 0 : 1), 0);
+    }
+
+    /** Telegraphed spawns not live yet: scheduled, not spawned, not waiting in the backlog. */
+    get spawnsPending() {
+        return this.scheduledCount - this.spawnedCount - this.waveBacklog.length;
+    }
+
+    /** A new wave starts from zero: nothing scheduled, nothing spawned, telegraphs next. */
+    beginWave() {
+        this.waveState = 'spawning';
+        this.scheduledCount = 0;
+        this.spawnedCount = 0;
+        this.waveBacklog = [];
+    }
+
+    /**
+     * An enemy knocked, teleported or tunnelled out of the arena (or below the floor)
+     * re-enters at the nearest safe spot, so a wave never waits on one nobody can reach.
+     */
+    keepInArena(e) {
+        const s = e.sprite;
+        if (e.dead || !s.body) return;
+        const ok = Number.isFinite(s.x) && Number.isFinite(s.y)
+            && s.x >= 0 && s.x <= CONFIG.WORLD_WIDTH && s.y >= 0 && s.y <= CONFIG.GROUND_TOP;
+        if (ok) return;
+        const x = Phaser.Math.Clamp(Number.isFinite(s.x) ? s.x : this.focusX(), CONFIG.SPAWN_MIN_X, CONFIG.WORLD_WIDTH - CONFIG.SPAWN_MIN_X);
+        s.body.reset(x, e.hovers ? CONFIG.DRONE_HOVER_Y : CONFIG.GROUND_TOP - e.height / 2 - 1);
+    }
+
     /** Swaps in another biome mid-run (Endless Rotation): ledges, palette, gravity, banner. */
     enterBiome(mapId) {
         const map = MAPS[mapId];
@@ -2166,7 +2207,7 @@ export class GameScene extends Phaser.Scene {
      * mixing (biome waves name their archetypes), a Warden instead of stage bosses.
      */
     spawnBiomeWave(waveIndex) {
-        this.waveState = 'spawning';
+        this.beginWave();
         const wave = waveAt(this.runConfig, waveIndex);
         const prevMap = this.biomeMap ? this.biomeMap.id : null;
         this.biomeWave = wave;
@@ -2197,7 +2238,7 @@ export class GameScene extends Phaser.Scene {
             this.spawnBiomeWave(waveIndex);
             return;
         }
-        this.waveState = 'spawning';
+        this.beginWave();
         const wave = CONFIG.WAVES[waveIndex];
 
         // A new stage every WAVES_PER_THEME waves: new tints and platform layout.
@@ -2246,6 +2287,7 @@ export class GameScene extends Phaser.Scene {
     spawnQueue(queue, waveIndex) {
         const p = waveParams(waveIndex + 1);
         fitQueue(queue, waveIndex + 1);
+        this.scheduledCount += queue.length;
         this.waveElites = 0;
         this.waveEliteCap = p.maxElites;
         const cap = p.maxConcurrent ?? Infinity;
@@ -2276,13 +2318,16 @@ export class GameScene extends Phaser.Scene {
         const alive = this.enemies.filter((e) => e.bossMinion && !e.dead).length + this.spawnsPending;
         if (alive >= this.minionCap) return;
         const type = BOSS_MINION_TYPES[Math.floor(rand() * BOSS_MINION_TYPES.length)];
+        this.scheduledCount++;
         this.spawnTelegraphed([type], this.currentWave, { bossMinion: true });
     }
 
-    /** The telegraph marker, then the enemy; waveState turns 'active' when the last one lands. */
+    /**
+     * The telegraph marker, then the enemy; waveState turns 'active' when the last one
+     * lands. The caller has already counted `queue` in scheduledCount.
+     */
     spawnTelegraphed(queue, waveIndex, { bossMinion = false } = {}) {
         const taken = [];
-        this.spawnsPending += queue.length;
         queue.forEach((type, i) => {
             const pos = this.spawnPosFor(type, i, waveIndex, taken);
             const def = ENEMY_TYPES[type];
@@ -2301,9 +2346,8 @@ export class GameScene extends Phaser.Scene {
 
             this.time.delayedCall(CONFIG.WAVE_SPAWN_TELEGRAPH_MS, () => {
                 marker.destroy();
-                this.spawnsPending = Math.max(0, this.spawnsPending - 1);
                 if (this.gameOver || this.victory) return;
-                const enemy = this.spawnEnemy(type, pos, waveIndex);
+                const enemy = this.spawnEnemy(type, pos, waveIndex, { scheduled: true });
                 if (bossMinion) enemy.bossMinion = true;
                 else if (this.spawnsPending === 0) this.waveState = 'active';
             });
@@ -2314,10 +2358,13 @@ export class GameScene extends Phaser.Scene {
      * One regular enemy, live now: the Elite roll (0 before wave 4, rising from wave 16)
      * and its modifier, Heat, wave scaling, colliders and skin. opts.eliteMod: undefined
      * rolls, null means no Elite, a modifier id forces one (Splitter clones inherit).
+     * opts.scheduled: already in scheduledCount; any other spawn (clones) counts itself.
      */
-    spawnEnemy(type, pos, waveIndex, { clone = false, eliteMod } = {}) {
+    spawnEnemy(type, pos, waveIndex, { clone = false, eliteMod, scheduled = false } = {}) {
+        if (!scheduled) this.scheduledCount++;
+        this.spawnedCount++;
         const def = ENEMY_TYPES[type];
-        const enemy = def.create(this, pos.x, pos.y, (b) => this.bullets.push(b));
+        const enemy = def.create(this, pos.x, pos.y, (b) => this.addEnemyShot(b));
         const sizeMult = def.setup ? def.setup(enemy, { clone }) : 1;
         const mods = CONFIG.ELITE_MODIFIERS;
         const capped = this.waveEliteCap !== null && this.waveElites >= this.waveEliteCap;
@@ -2351,6 +2398,16 @@ export class GameScene extends Phaser.Scene {
         if (mod) this.addEliteAura(enemy);
         this.enemies.push(enemy);
         return enemy;
+    }
+
+    /**
+     * A regular enemy's shot joins play only under the wave tier's maxProjectiles
+     * (src/waves.js): past it the shot fizzles. Boss shots are not capped.
+     */
+    addEnemyShot(b) {
+        const live = this.bullets.reduce((n, x) => n + (!x.deflected && !x.fromBoss && x.sprite.active ? 1 : 0), 0);
+        if (live >= waveParams(this.currentWave + 1).maxProjectiles) b.destroy();
+        else this.bullets.push(b);
     }
 
     /**
@@ -2455,10 +2512,12 @@ export class GameScene extends Phaser.Scene {
     updateWaves() {
         if (this.waveState !== 'active') return;
         this.drainBacklog();
-        if (this.enemies.length > 0 || this.waveBacklog.length > 0 || this.spawnsPending > 0) return;
+        if (!isWaveComplete(this)) return;
 
         this.waveState = 'intermission';
         this.minionCap = 0;
+        // The arena resets for the next wave: no stray enemy shot carries over into it.
+        for (const b of this.bullets) if (!b.deflected) b.destroy();
         this.endBounty();
         this.postBossHeal(this.currentWave + 1);
         if (this.biomeRun) {
@@ -2684,6 +2743,12 @@ export class GameScene extends Phaser.Scene {
         // Set first: runTime stops and the world stays frozen through the outro.
         this.endBounty(); // an UNTOUCHED final wave still pays before shards are banked
         this.victory = true;
+        // GameComplete: the run never advances again, and no held key or stick carries
+        // over into the victory screen or the next run.
+        this.waveState = 'complete';
+        this.minionCap = 0;
+        this.input.keyboard.resetKeys();
+        for (const pl of this.players) pl.sprite.body.setVelocity(0, 0);
         this.settleCacheReveal();
         this.awardShards(true);
         this.bankRetention(true);

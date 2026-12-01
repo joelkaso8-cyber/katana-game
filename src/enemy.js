@@ -1,7 +1,7 @@
 import { rand } from './systems/Rng.js';
 import Phaser from 'phaser';
 import { CONFIG } from './config.js';
-import { waveDifficulty, waveParams } from './waves.js';
+import { waveParams, attackCooldownMs, telegraphMs } from './waves.js';
 import { Bullet } from './bullet.js';
 import { audio } from './audio.js';
 
@@ -126,7 +126,7 @@ export class RusherEnemy {
                 }
                 if (this.stateTimer <= 0) {
                     this.state = 'recover';
-                    this.stateTimer = CONFIG.RUSHER_RECOVER_MS;
+                    this.stateTimer = attackCooldownMs(CONFIG.RUSHER_RECOVER_MS, this.cooldownMult);
                     body.setVelocityX(0);
                 }
                 break;
@@ -241,7 +241,7 @@ export class GunnerEnemy {
                     this.fire();
                     this.destroyLaser();
                     this.state = 'recover';
-                    this.stateTimer = CONFIG.GUNNER_RECOVER_MS;
+                    this.stateTimer = attackCooldownMs(CONFIG.GUNNER_RECOVER_MS, this.cooldownMult);
                 }
                 break;
             }
@@ -740,7 +740,7 @@ export class VanceBoss extends BossEnemy {
                 body.setVelocityX(Math.abs(dx) > 110 ? this.facing * CONFIG.VANCE_STALK_SPEED * this.moveMult() : 0);
                 if (this.stateTimer <= 0) {
                     this.state = 'telegraph';
-                    this.stateTimer = CONFIG.VANCE_TELEGRAPH_MS * this.timeMult();
+                    this.stateTimer = telegraphMs(CONFIG.VANCE_TELEGRAPH_MS * this.timeMult());
                 }
                 break;
             }
@@ -1033,7 +1033,7 @@ export class DroneEnemy {
                 body.setVelocity(body.velocity.x * 0.9, -CONFIG.DRONE_RISE_SPEED * this.speedMult);
                 if (this.sprite.y <= CONFIG.DRONE_HOVER_Y + 8) {
                     this.state = 'hover';
-                    this.diveTimer = randomDiveCooldown();
+                    this.diveTimer = attackCooldownMs(randomDiveCooldown(), this.cooldownMult);
                 }
                 break;
             }
@@ -1157,7 +1157,7 @@ export class TurretEnemy {
 
         if (this.fireTimer <= 0) {
             this.fire(player);
-            this.fireTimer += CONFIG.TURRET_FIRE_INTERVAL_MS;
+            this.fireTimer += attackCooldownMs(CONFIG.TURRET_FIRE_INTERVAL_MS, this.cooldownMult);
             this.state = 'advance';
         }
     }
@@ -1275,14 +1275,17 @@ export function waveHpMult(n) {
 const scaleHp = (hp, mult) => Math.max(1, Math.ceil(hp * mult - 1e-9));
 
 /**
- * Wave scaling for a regular enemy, n = waveIndex: HP by waveHpMult (src/waves.js
- * waveDifficulty, x0.6 on waves 1-4), speed by CONFIG.WAVE_SCALING.speed. Returns
- * the damage multiplier (waveDifficulty).
+ * Wave scaling for a regular enemy, n = waveIndex (src/waves.js tiers): HP by
+ * waveHpMult (x0.6 on waves 1-4), speed by waveSpeedMult and attack cooldowns by the
+ * tier's cooldownMult (attackCooldownMs keeps the floor). Returns the damage
+ * multiplier (waveDifficulty).
  */
 export function scaleForWave(enemy, n) {
+    const p = waveParams(n + 1);
     const mult = waveHpMult(n);
     enemy.hp = scaleHp(enemy.hp, mult);
     if (typeof enemy.maxHp === 'number') enemy.maxHp = scaleHp(enemy.maxHp, mult);
-    if (typeof enemy.speedMult === 'number') enemy.speedMult *= 1 + n * CONFIG.WAVE_SCALING.speed;
-    return waveDifficulty(n + 1);
+    if (typeof enemy.speedMult === 'number') enemy.speedMult *= p.speedMult;
+    enemy.cooldownMult = p.cooldownMult;
+    return p.difficulty;
 }
