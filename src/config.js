@@ -495,6 +495,12 @@ export const CONFIG = {
     COOP_P2_TINT: 0xffb050,
     COOP_LEASH: 1080,            // max x gap (the view is 1280 wide)
     COOP_REVIVE_PCT: 0.5,
+    COOP_REVIVE_MS: 10000,       // a fallen hero can be revived for this long, then is out for the run
+    COOP_REVIVE_HOLD: 1500,      // a standing hero must stay this long within COOP_REVIVE_RANGE
+    COOP_REVIVE_RANGE: 90,
+    COOP_ENEMY_HP_MULT: 2.25,     // two heroes: tougher and faster enemies than solo
+    COOP_ENEMY_SPEED_MULT: 1.4,
+    COOP_DAMAGE_MULT: 1.5,       // damage heroes take from enemies in co-op
     COOP_REVIVE_IFRAMES: 1500,
 
     // Enemy archetypes (Phase T, archetypes.js). From wave 11 (index 10) a share of each

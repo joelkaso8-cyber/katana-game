@@ -309,7 +309,6 @@ export class UIScene extends Phaser.Scene {
         this.events.once('shutdown', this.unbindAchievementEvents, this);
         if (this.gameScene) {
             this.bindPauseMenu();
-            this.bindShop();
         }
         this.applyFooterSetting();
         this.dialogueReady = true;
@@ -707,124 +706,10 @@ export class UIScene extends Phaser.Scene {
             }
             return;
         }
-        if (this.handleShopPads(any)) return;
         if (this.handlePausePads(any)) return;
         if (this.endCardShown && (any('a') || any('start')) && performance.now() >= (this.endCardAt || 0) + END_CARD_ARM_MS) {
             this.gameScene.handleRestart();
         }
-    }
-
-    // ----- Between-wave shard shop (GameScene.offerShop) -----
-
-    bindShop() {
-        this.shopPanel = null;
-        const g = this.gameScene;
-        this.onShopOpen = (s) => this.openShopPanel(s);
-        this.onShopUpdate = (s) => this.refreshShopPanel(s);
-        this.onShopClose = () => this.closeShopPanel();
-        g.events.on('shop-open', this.onShopOpen);
-        g.events.on('shop-update', this.onShopUpdate);
-        g.events.on('shop-close', this.onShopClose);
-        this.input.keyboard.on('keydown', this.onShopKeyDown, this);
-        this.events.once('shutdown', () => {
-            g.events.off('shop-open', this.onShopOpen);
-            g.events.off('shop-update', this.onShopUpdate);
-            g.events.off('shop-close', this.onShopClose);
-            this.input.keyboard.off('keydown', this.onShopKeyDown, this);
-            this.closeShopPanel();
-        });
-    }
-
-    openShopPanel(state) {
-        this.closeShopPanel();
-        const W = 620;
-        const H = 380;
-        const cx = CONFIG.ARENA_WIDTH / 2;
-        const cy = CONFIG.ARENA_HEIGHT / 2;
-        const c = this.add.container(0, 0).setDepth(90);
-        const shade = this.add.rectangle(cx, cy, CONFIG.ARENA_WIDTH, CONFIG.ARENA_HEIGHT, 0x05060a, 0.62).setInteractive();
-        const box = this.add.rectangle(cx, cy, W, H, 0x0d1118, 0.96).setStrokeStyle(2, 0xffdd66);
-        const title = this.add.text(cx, cy - H / 2 + 32, 'SHARD SHOP', { ...MONO, fontSize: '26px', fontStyle: 'bold', color: '#ffdd66' }).setOrigin(0.5);
-        const sub = this.add.text(cx, cy - H / 2 + 62, 'This run only. Spent shards are not banked.', { ...MONO, fontSize: '12px', color: '#8899aa' }).setOrigin(0.5);
-        const purse = this.add.text(cx + W / 2 - 22, cy - H / 2 + 32, '', { ...MONO, fontSize: '16px', fontStyle: 'bold', color: '#66e0ff' }).setOrigin(1, 0.5);
-        const hint = this.add.text(cx, cy + H / 2 - 20, '1-4 or click to buy  ·  ENTER / ESC continue  ·  controller: ↑ ↓, A buy, B continue', {
-            ...MONO, fontSize: '11px', color: '#7a8496',
-        }).setOrigin(0.5);
-        c.add([shade, box, title, sub, purse, hint]);
-        const rows = state.offers.map((o, i) => {
-            const y = cy - H / 2 + 108 + i * 50;
-            const bg = this.add.rectangle(cx, y, W - 60, 42, 0x11151d).setStrokeStyle(1, 0x2a3242).setInteractive({ useHandCursor: true });
-            const name = this.add.text(cx - W / 2 + 46, y, '', { ...MONO, fontSize: '16px', fontStyle: 'bold', color: '#e0e6f0' }).setOrigin(0, 0.5);
-            const desc = this.add.text(cx - W / 2 + 230, y, '', { ...MONO, fontSize: '12px', color: '#aab0bf' }).setOrigin(0, 0.5);
-            const price = this.add.text(cx + W / 2 - 46, y, '', { ...MONO, fontSize: '15px', fontStyle: 'bold' }).setOrigin(1, 0.5);
-            bg.on('pointerover', () => { this.shopPanel.focus = i; this.refreshShopPanel(); });
-            bg.on('pointerdown', (p) => { if (!p.rightButtonDown()) this.buyShopRow(i); });
-            c.add([bg, name, desc, price]);
-            return { bg, name, desc, price };
-        });
-        const cont = this.add.rectangle(cx, cy + H / 2 - 54, 220, 34, 0x11151d).setStrokeStyle(2, 0x66ffaa).setInteractive({ useHandCursor: true });
-        const contText = this.add.text(cx, cy + H / 2 - 54, 'CONTINUE', { ...MONO, fontSize: '16px', fontStyle: 'bold', color: '#66ffaa' }).setOrigin(0.5);
-        cont.on('pointerdown', (p) => { if (!p.rightButtonDown()) this.gameScene.closeShop(); });
-        c.add([cont, contText]);
-        this.shopPanel = { container: c, rows, purse, focus: 0, state, msg: null };
-        this.refreshShopPanel(state);
-    }
-
-    refreshShopPanel(state) {
-        const sp = this.shopPanel;
-        if (!sp) return;
-        if (state) sp.state = state;
-        const { offers, shards } = sp.state;
-        sp.purse.setText(`◆ ${shards}`);
-        offers.forEach((o, i) => {
-            const r = sp.rows[i];
-            const afford = shards >= o.price;
-            const focused = i === sp.focus;
-            r.name.setText(`${i + 1}  ${o.name}${o.owned ? `  x${o.owned}` : ''}`);
-            r.desc.setText(o.desc);
-            r.price.setText(`◆ ${o.price}`).setColor(afford ? '#ffdd66' : '#5a6272');
-            r.bg.setStrokeStyle(focused ? 2 : 1, focused ? 0xffdd66 : 0x2a3242).setFillStyle(focused ? 0x1a2230 : 0x11151d);
-        });
-    }
-
-    buyShopRow(i) {
-        const sp = this.shopPanel;
-        if (!sp || !sp.state.offers[i]) return;
-        const res = this.gameScene.buyShopUpgrade(sp.state.offers[i].id);
-        if (res === 'bought') audio.playUiClick();
-        else audio.playHurt();
-    }
-
-    closeShopPanel() {
-        const sp = this.shopPanel;
-        if (!sp) return;
-        this.shopPanel = null;
-        sp.container.destroy();
-    }
-
-    onShopKeyDown(event) {
-        const sp = this.shopPanel;
-        if (!sp || !firstKeyEvent(event, 'shop')) return;
-        const K = Phaser.Input.Keyboard.KeyCodes;
-        const n = sp.rows.length;
-        const digit = event.keyCode >= K.ONE && event.keyCode <= K.NINE ? event.keyCode - K.ONE : null;
-        if (digit !== null && digit < n) this.buyShopRow(digit);
-        else if (event.keyCode === K.UP) { sp.focus = (sp.focus + n - 1) % n; this.refreshShopPanel(); }
-        else if (event.keyCode === K.DOWN) { sp.focus = (sp.focus + 1) % n; this.refreshShopPanel(); }
-        else if (event.keyCode === K.ENTER || event.keyCode === K.SPACE || event.keyCode === K.ESC) this.gameScene.closeShop();
-    }
-
-    /** Pads while the shop is open. True when it took the input. */
-    handleShopPads(any) {
-        const sp = this.shopPanel;
-        if (!sp) return false;
-        const n = sp.rows.length;
-        if (any('b') || any('start')) this.gameScene.closeShop();
-        else if (any('up')) { sp.focus = (sp.focus + n - 1) % n; this.refreshShopPanel(); }
-        else if (any('down')) { sp.focus = (sp.focus + 1) % n; this.refreshShopPanel(); }
-        else if (any('a')) this.buyShopRow(sp.focus);
-        this.holdPadButtons();
-        return true;
     }
 
     // ----- Pause menu (ESC / Start) -----
@@ -1015,7 +900,7 @@ export class UIScene extends Phaser.Scene {
         this.p2HpFill.setFillStyle(hpPct <= 0.3 ? 0xff4466 : CONFIG.COOP_P2_TINT);
         const dashPct = 1 - Math.max(0, p2.dashCooldownTimer / p2.dashCooldown());
         this.p2DashFill.scaleX = p2.downed ? 0 : dashPct;
-        this.p2Status.setText(p2.downed ? 'DOWN · back next wave' : '');
+        this.p2Status.setText(!p2.downed ? '' : p2.eliminated ? 'OUT FOR THIS RUN' : `DOWN · revive ${Math.ceil((p2.reviveLeft || 0) / 1000)}s`);
     }
 
     // =====================================================================
@@ -1111,9 +996,9 @@ export class UIScene extends Phaser.Scene {
         events.on('pact-select', this.showPactSelect, this);
     }
 
-    showSkillSelect({ level, offers }) {
+    showSkillSelect({ level, offers, owner = 0 }) {
         this.showCardSelect({
-            title: `LEVEL ${level}`,
+            title: `LEVEL ${level}${owner ? `  ·  PLAYER ${owner}` : ''}`,
             titleColor: '#ffdd66',
             subtitle: 'Chronos adapts. Choose one.',
             offers,

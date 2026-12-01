@@ -19,12 +19,12 @@ import {
 } from '../save.js';
 import { heatModifiers } from '../heat.js';
 import { touchControlsEnabled } from '../touch.js';
-import { pads, padsForPlayer } from '../gamepad.js';
+import { pads, padsForPlayer, emptyPadState } from '../gamepad.js';
+import { coopNet } from '../net/coopNet.js';
 import { firstKeyEvent } from '../keyonce.js';
 import { CHARACTERS, PASSIVES, resolveCharacter, characterMaxHp } from '../characters.js';
 import { CHARACTERS as CHARACTER_DATA } from '../data/characters.js';
 import { settings } from '../settings.js';
-import { SHOP_UPGRADES } from '../data/shop.js';
 import { HookBus } from '../systems/HookBus.js';
 import { AbilityController } from '../systems/AbilitySystem.js';
 import { rand, shuffle, seedGameRng, createRng } from '../systems/Rng.js';
@@ -152,6 +152,12 @@ function enemyRect(e) {
     return { x: e.sprite.x - e.width / 2, y: e.sprite.y - e.height / 2, w: e.width, h: e.height };
 }
 
+// VFXManager effects the Host forwards to the Guest (all take plain numbers and colors).
+const VFX_MIRRORED = [
+    'slashArc', 'slashBurst', 'parryImpact', 'hitSpark', 'defeatBurst', 'damageNumber', 'floatText', 'shardBurst',
+    'explosion', 'shockwave', 'jumpRing', 'landShock', 'dustPuff', 'dash', 'deflect', 'sparkBurst',
+];
+
 export class GameScene extends Phaser.Scene {
     constructor() {
         super({ key: 'Game' });
@@ -165,7 +171,11 @@ export class GameScene extends Phaser.Scene {
     create(data) {
         // RunConfig (Phase 2): from LoadoutScene (start data, kept in the registry so
         // R-restarts reuse it), else the saved loadout. Locked picks fall back to defaults.
-        const fromStart = data && data.runConfig;
+        // 2-phone co-op (net/coopNet.js): the Host simulates, the Guest only renders snapshots.
+        const net = this.registry.get('coop');
+        this.netRole = net && net.remote ? net.remote : null;
+        this.snap = null;
+        const fromStart = (data && data.runConfig) || (this.netRole === 'guest' && net.runConfig) || null;
         if (fromStart) this.registry.set('runConfig', fromStart);
         // A Daily Run (menu DAILY RUN) stays daily through R-restarts; a normal start clears it.
         if (fromStart) this.registry.set('dailyRun', data.daily === true);
@@ -173,6 +183,8 @@ export class GameScene extends Phaser.Scene {
         this.runConfig = resolveRunConfig(picked ? {
             character: picked.characterId, weapon: picked.weaponId, ability: picked.abilityId, biome: picked.biomeId,
         } : getLoadout());
+        // The Guest runs the Host's resolved run as is: its own save may not own that stage or hero.
+        if (this.netRole === 'guest' && net.runConfig) this.runConfig = net.runConfig;
         this.biomeMap = this.runConfig.mapId ? MAPS[this.runConfig.mapId] : null;
         // Biome runs read their waves from data/biomeWaves.js (systems/BiomeWaves.js).
         this.biomeRun = isBiomeRun(this.runConfig);
@@ -282,8 +294,6 @@ export class GameScene extends Phaser.Scene {
             this.announceAchievements(recordShards(this.shards + this.runShards));
         };
         economy.bindShardSink(this.shardSink);
-        this.shopActive = false;     // between-wave shard shop open
-        this.shopResolve = null;
         this.shopBought = {};        // upgrade id -> times bought this run
         this.shopDamageMult = 1;     // shard shop EDGE
         this.shardFraction = 0;      // remainder from multiplied kill drops
@@ -320,6 +330,8 @@ export class GameScene extends Phaser.Scene {
 
         this.timeController = new TimeController(this);
         this.vfx = new VFXManager(this);
+        this.netFx = [];
+        if (this.netRole === 'host') this.mirrorVfx();
         this.cameras.main.resetFX(); // no shake/flash carried over from a previous run
         // Cyber Arena: the parry -> i-frames -> damage order for hits on the heroes,
         // and the neon bloom (WebGL; G toggles it).
@@ -328,8 +340,8 @@ export class GameScene extends Phaser.Scene {
 
         // Local co-op (Phase O): the menu's CO-OP lobby sets registry 'coop' = { p2Pad }.
         // Player 2 plays on that controller; Player 1 keeps keyboard, mouse and other pads.
-        const coop = this.registry.get('coop');
-        this.coop = !!(coop && Number.isInteger(coop.p2Pad));
+        const coop = net;
+        this.coop = !!(coop && (Number.isInteger(coop.p2Pad) || coop.remote));
         this.p2Pad = this.coop ? coop.p2Pad : null;
         // Character (Phase S): picked in the menu. Co-op: Player 2 runs the same hero
         // unless the lobby gave it its own (registry coop.p2Character).
@@ -355,10 +367,14 @@ export class GameScene extends Phaser.Scene {
             }));
         }
         this.player2 = this.players[1] || null;
+        if (this.netRole === 'host') {
+            // Phone 2's buttons arrive over the wire in the same shape as a controller.
+            this.player2.readPad = () => ({ ...emptyPadState(), ...coopNet.remoteInput });
+        }
         // Phones and tablets (or ?touch=1): the UI scene draws on-screen buttons (Player 1).
         this.touchMode = touchControlsEnabled();
         for (const pl of this.players) {
-            pl.damageTakenMult = this.heatMods.enemyDamageMult;
+            pl.damageTakenMult = this.heatMods.enemyDamageMult * (this.coop ? CONFIG.COOP_DAMAGE_MULT : 1);
             pl.touchMode = pl.slot === 1 && this.touchMode;
             // The sprite shows facing itself, so the white facing pip is no longer needed.
             pl.facingIndicator.setVisible(false);
@@ -442,10 +458,45 @@ export class GameScene extends Phaser.Scene {
         });
 
         // Biome runs (Phase 3) have no story: no intro, no radio, no outro.
-        this.time.delayedCall(0, () => {
-            if (this.biomeRun) this.spawnWave(0);
-            else this.playIntro().then(() => this.spawnWave(0));
-        });
+        this.netAcc = 0;
+        this.netEndSent = false;
+        this.netEnemies = [];
+        this.netBullets = [];
+        this.netSprites = [];
+        this.cardWaitMs = 0;
+        this.netWait = this.netRole
+            ? this.add.text(CONFIG.ARENA_WIDTH / 2, 110, '', { fontFamily: CONFIG.UI_FONT, fontSize: '22px', fontStyle: 'bold', color: '#ffdd66', backgroundColor: '#0a0c11', padding: { x: 10, y: 4 } })
+                .setOrigin(0.5).setScrollFactor(0).setDepth(500).setVisible(false)
+            : null;
+        this.netHaz = this.netRole === 'guest' ? this.add.graphics().setDepth(8) : null;
+        this.netGfx = this.netRole === 'guest' ? this.add.graphics().setDepth(11) : null;
+        if (this.netRole === 'guest') {
+            // No wave, enemy or physics simulation here: positions come from the Host.
+            this.physics.world.pause();
+            coopNet.on('snapshot', (d) => {
+                this.snap = d;
+                for (const [name, ...args] of d.fx || []) if (this.netFx.length < 120) this.netFx.push([name, args]);
+            });
+            coopNet.on('card', ({ level, offers }) => {
+                this.skillSelectActive = true;
+                this.skillOffers = offers;
+                this.events.emit('skill-select', { level, offers, owner: 2 });
+            });
+            coopNet.on('rewind', () => { this.scene.stop('UI'); this.scene.restart(); });
+            coopNet.on('disconnected', () => { this.scene.stop('UI'); this.scene.start('MenuScene'); });
+        } else {
+            if (this.netRole === 'host') {
+                coopNet.on('pick', (id) => { if (this.skillOwner && this.skillOwner.slot === 2) this.chooseSkill(id); });
+                // Phone 2 left mid-card: take the first offer so the run never hangs.
+                coopNet.on('disconnected', () => {
+                    if (this.skillSelectActive && this.skillOwner && this.skillOwner.slot === 2) this.chooseSkill(this.skillOffers[0].id);
+                });
+            }
+            this.time.delayedCall(0, () => {
+                if (this.biomeRun) this.spawnWave(0);
+                else this.playIntro().then(() => this.spawnWave(0));
+            });
+        }
 
         // Skins follow hitboxes after Arcade's own post-update, so they never lag a frame.
         this.events.on('postupdate', this.syncSkins, this);
@@ -498,6 +549,8 @@ export class GameScene extends Phaser.Scene {
             if (this.portal) this.portal.destroy();
             this.portal = null;
             this.decoys = [];
+            for (const ev of ['snapshot', 'card', 'pick', 'disconnected']) coopNet.on(ev, null);
+            coopNet.on('rewind', null);
             this.input.keyboard.off('keydown-R', this.handleRestart, this);
             this.input.keyboard.off('keydown-M', this.toggleMute, this);
             this.input.keyboard.off('keydown-ESC', this.onPauseKey, this);
@@ -523,8 +576,6 @@ export class GameScene extends Phaser.Scene {
             this.events.off('tactical-chosen');
             this.events.off('pact-chosen');
             this.tacticalSelectActive = false;
-            this.shopActive = false;
-            this.shopResolve = null; // nor the old run's shop promise
             this.skillSelectActive = false;
             this.skillOffers = null;
             this.pendingLevelUps = 0;
@@ -540,16 +591,19 @@ export class GameScene extends Phaser.Scene {
         for (const e of this.enemies) {
             if (!e.dead && e.clampToArena && e.sprite.active) e.clampToArena();
         }
-        if (this.coop) this.leashPlayers();
+        if (this.coop && this.netRole !== 'guest') this.leashPlayers();
         for (const skin of this.skins) skin.sync(time);
         for (const e of this.enemies) {
             if (e.aura && e.sprite.active) e.aura.setPosition(e.sprite.x, e.sprite.y);
         }
         if (this.coop) {
-            for (const pl of this.players) if (pl.downed && pl.skin) pl.skin.sprite.setVisible(false);
+            for (const pl of this.players) if (pl.skin) pl.skin.sprite.setVisible(!pl.downed); // the Guest never runs reviveOne, so show again here
             this.playerTags.forEach((tag, i) => {
                 const pl = this.players[i];
-                tag.setVisible(!pl.downed).setPosition(pl.sprite.x, pl.sprite.y - CONFIG.PLAYER_HEIGHT / 2 - 34);
+                const secs = Math.ceil((pl.reviveLeft || 0) / 1000);
+                tag.setText(!pl.downed ? `P${pl.slot}` : pl.eliminated ? `P${pl.slot} OUT`
+                    : `P${pl.slot} DOWN ${secs}s${pl.reviveProg > 0 ? ` ${Math.round(100 * pl.reviveProg / CONFIG.COOP_REVIVE_HOLD)}%` : ' · stand close'}`);
+                tag.setVisible(true).setPosition(pl.sprite.x, pl.sprite.y - CONFIG.PLAYER_HEIGHT / 2 - 34);
             });
             if (this.camFocus) this.camFocus.setPosition(this.focusX(), this.player.sprite.y);
         }
@@ -1037,6 +1091,9 @@ export class GameScene extends Phaser.Scene {
     downPlayer(pl) {
         if (pl.downed) return;
         pl.downed = true;
+        pl.reviveLeft = CONFIG.COOP_REVIVE_MS; // 10 s for a standing hero to reach and revive
+        pl.reviveProg = 0;
+        pl.eliminated = false;
         pl.hp = 0;
         pl.justDamaged = false;
         pl.slashState = 'idle';
@@ -1048,22 +1105,44 @@ export class GameScene extends Phaser.Scene {
         this.events.emit('player-down', pl.slot);
     }
 
-    /** Next wave: downed heroes come back beside a standing one with COOP_REVIVE_PCT HP. */
+    /** Next wave: downed heroes still inside their revive window come back beside a standing one. */
     revivePlayers() {
         const live = this.livePlayers();
         if (!live.length) return;
         const anchor = live[0];
         for (const pl of this.players) {
-            if (!pl.downed) continue;
-            pl.downed = false;
-            pl.hp = Math.ceil(pl.maxHp * CONFIG.COOP_REVIVE_PCT);
-            const x = Phaser.Math.Clamp(anchor.sprite.x + (pl.slot === 2 ? 60 : -60), 60, CONFIG.WORLD_WIDTH - 60);
-            pl.sprite.body.enable = true;
-            pl.sprite.body.reset(x, anchor.sprite.y - 20);
-            pl.invincibleUntil = performance.now() + CONFIG.COOP_REVIVE_IFRAMES;
-            if (pl.skin) pl.skin.sprite.setVisible(true);
-            this.vfx.shardBurst(x, anchor.sprite.y - 20, pl.slot === 2 ? CONFIG.COOP_P2_TINT : CONFIG.PLAYER_COLOR, 16);
-            this.events.emit('player-revived', pl.slot);
+            if (!pl.downed || pl.eliminated) continue;
+            this.reviveOne(pl, anchor.sprite.y - 20, Phaser.Math.Clamp(anchor.sprite.x + (pl.slot === 2 ? 60 : -60), 60, CONFIG.WORLD_WIDTH - 60));
+        }
+    }
+
+    reviveOne(pl, y, x) {
+        pl.downed = false;
+        pl.reviveLeft = pl.reviveProg = 0;
+        pl.hp = Math.ceil(pl.maxHp * CONFIG.COOP_REVIVE_PCT);
+        pl.sprite.body.enable = true;
+        pl.sprite.body.reset(x, y);
+        pl.invincibleUntil = performance.now() + CONFIG.COOP_REVIVE_IFRAMES;
+        if (pl.skin) pl.skin.sprite.setVisible(true);
+        this.vfx.shardBurst(x, y, pl.slot === 2 ? CONFIG.COOP_P2_TINT : CONFIG.PLAYER_COLOR, 16);
+        this.events.emit('player-revived', pl.slot);
+    }
+
+    /** Runs the 10 s window of each fallen hero: a standing hero staying close revives them. */
+    updateRevives(delta) {
+        const live = this.livePlayers();
+        for (const pl of this.players) {
+            if (!pl.downed || pl.eliminated) continue;
+            pl.reviveLeft -= delta;
+            if (pl.reviveLeft <= 0) {
+                pl.eliminated = true; // out for the rest of the run
+                pl.reviveLeft = pl.reviveProg = 0;
+                continue;
+            }
+            const helper = live.find((o) => Math.abs(o.sprite.x - pl.sprite.x) <= CONFIG.COOP_REVIVE_RANGE
+                && Math.abs(o.sprite.y - pl.sprite.y) <= 120);
+            pl.reviveProg = helper ? pl.reviveProg + delta : Math.max(0, pl.reviveProg - delta);
+            if (pl.reviveProg >= CONFIG.COOP_REVIVE_HOLD) this.reviveOne(pl, pl.sprite.y - 20, pl.sprite.x);
         }
     }
 
@@ -1071,12 +1150,18 @@ export class GameScene extends Phaser.Scene {
     // shards, except under Playwright, where tests expect a direct restart.
     handleRestart(event) {
         if (!firstKeyEvent(event, 'restart')) return; // Phaser replayed this R press
+        if (this.netRole === 'guest') return; // only the Host rewinds; the Guest follows
         const runOver = this.gameOver || this.victory;
         // A run quit midway still banks its kills toward weapon Mastery (not archived).
         if (!runOver && this.kills > 0) this.finalizeRun('abandoned');
         this.flushProgress();
         this.dialogueRunner.destroy();
         this.scene.stop('UI');
+        if (this.netRole === 'host' && coopNet.connected) {
+            coopNet.sendRewind(); // both phones rewind together, even after death
+            this.scene.restart();
+            return;
+        }
         if (runOver && !isAutomatedBrowser()) {
             this.scene.start('MenuScene');
             return;
@@ -1171,7 +1256,7 @@ export class GameScene extends Phaser.Scene {
     // Dialogue, the skill screen and the perk cards freeze the run the same way.
     isRunPaused() {
         return this.dialogueActive || this.skillSelectActive || this.perkSelectActive || this.tacticalSelectActive
-            || this.pactSelectActive || this.pauseMenuActive || !!this.shopActive;
+            || this.pactSelectActive || this.pauseMenuActive;
     }
 
     // ----- Pause menu -----
@@ -1179,7 +1264,7 @@ export class GameScene extends Phaser.Scene {
     /** A run can pause when nothing else holds it (dialogue, a draft, the shop, the end). */
     canPause() {
         return !this.gameOver && !this.victory && !this.dialogueActive && !this.skillSelectActive
-            && !this.perkSelectActive && !this.tacticalSelectActive && !this.pactSelectActive && !this.shopActive;
+            && !this.perkSelectActive && !this.tacticalSelectActive && !this.pactSelectActive;
     }
 
     onPauseKey(event) {
@@ -1222,10 +1307,19 @@ export class GameScene extends Phaser.Scene {
 
     update(time, delta) {
         delta = Math.min(delta, 50);
+        if (this.netRole === 'guest') {
+            this.updateGuest(delta);
+            return;
+        }
         const paused = this.isRunPaused();
         this.timeController.update(delta, paused || this.gameOver || this.victory);
-        if (paused) return;
+        if (paused) {
+            if (this.netRole === 'host') this.holdForGuest(delta);
+            return;
+        }
+        if (this.netWait && this.netRole === 'host' && this.netWait.visible) this.netWait.setVisible(false);
         if (this.gameOver || this.victory) {
+            if (this.netRole === 'host' && !this.netEndSent) { this.netEndSent = true; this.netAcc = 50; this.sendSnapshot(0); }
             if (this.threatGfx) this.threatGfx.clear();
             return;
         }
@@ -1319,7 +1413,202 @@ export class GameScene extends Phaser.Scene {
             return;
         }
         for (const pl of this.players) if (pl.hp <= 0 && !pl.downed) this.downPlayer(pl);
+        this.updateRevives(delta);
         if (this.livePlayers().length === 0) this.triggerGameOver();
+        if (this.netRole === 'host') this.sendSnapshot(delta);
+    }
+
+    /**
+     * Host while a dialogue, card, shop or pause is open: keep the link alive so the Guest sees why
+     * the run is still, and never wait forever for Phone 2's level-up pick.
+     */
+    holdForGuest(delta) {
+        const owner = this.skillOwner;
+        const waitingOnGuest = this.skillSelectActive && owner && owner.slot === 2;
+        if (waitingOnGuest) {
+            this.cardWaitMs += delta;
+            if (this.cardWaitMs > 12000) this.chooseSkill(this.skillOffers[0].id);
+        }
+        // The Host sees why the run is still: Phone 2 has to pick on its own window.
+        this.netWait.setText(waitingOnGuest ? `WAITING FOR PLAYER 2 TO PICK A LEVEL-UP  ·  auto in ${Math.max(0, Math.ceil((12000 - this.cardWaitMs) / 1000))}s` : '')
+            .setVisible(waitingOnGuest);
+        this.sendSnapshot(delta, waitingOnGuest ? '' : this.dialogueActive ? 'HOST IS IN A DIALOGUE' : this.pauseMenuActive ? 'HOST PAUSED' : 'HOST IS CHOOSING');
+    }
+
+    /** Host: ~20 snapshots a second of everything the Guest needs to draw the same run. */
+    sendSnapshot(delta, wait = '') {
+        this.netAcc += delta;
+        if (this.netAcc < 50) return;
+        this.netAcc = 0;
+        const pl = (p) => ({
+            x: p.sprite.x, y: p.sprite.y, f: p.facing, hp: p.hp, mh: p.maxHp, d: p.downed,
+            rl: Math.round(p.reviveLeft || 0), rp: Math.round(p.reviveProg || 0), el: p.eliminated ? 1 : 0,
+            ss: p.slashState, dt: p.dashActiveTimer > 0 ? 1 : 0, vx: p.sprite.body.velocity.x, vy: p.sprite.body.velocity.y,
+            g: p.sprite.body.blocked.down || p.sprite.body.touching.down ? 1 : 0, // the skin picks its pose from these
+        });
+        coopNet.sendSnapshot({
+            w: this.currentWave, th: this.arena.themeIndex, t: this.runTime, go: this.gameOver || this.victory,
+            p: this.players.map(pl),
+            e: this.enemies.filter((e) => !e.dead && e.sprite.active).map((e) => {
+                const d = { x: e.sprite.x, y: e.sprite.y, w: e.sprite.width, h: e.sprite.height, c: e.sprite.fillColor };
+                const k = e.skin && e.skin.sprite;
+                if (k && k.active && k.texture.key !== '__MISSING') {
+                    // The skin's current frame: the Guest shows the same art without simulating animations.
+                    d.s = {
+                        x: k.x, y: k.y, k: k.texture.key, f: k.frame.name, fx: k.flipX ? 1 : 0, sc: k.scaleX, a: k.alpha,
+                        t: k.tintFill || k.isTinted ? k.tintTopLeft : -1, tf: k.tintFill ? 1 : 0,
+                    };
+                }
+                return d;
+            }),
+            pz: wait,
+            wl: this.waveLabel(), wp: this.waveProgress(),
+            z: this.dangerShapes(),
+            fx: this.netFx.splice(0),
+            b: this.bullets.filter((b) => b.sprite && b.sprite.active)
+                .map((b) => ({ x: b.sprite.x, y: b.sprite.y, r: b.sprite.radius, c: b.sprite.fillColor })),
+        });
+    }
+
+    /**
+     * Host: records each visual effect (slash arcs and bursts, dash, sparks, hits...) so the Guest
+     * can replay it. Only the outermost call is kept: the Guest's own call makes the inner ones.
+     */
+    mirrorVfx() {
+        let inside = false;
+        for (const name of VFX_MIRRORED) {
+            const orig = this.vfx[name];
+            if (typeof orig !== 'function') continue;
+            this.vfx[name] = (...args) => {
+                if (!inside) {
+                    inside = true;
+                    try {
+                        if (this.netFx.length < 80) this.netFx.push([name, ...args]);
+                        return orig.apply(this.vfx, args);
+                    } finally { inside = false; }
+                }
+                return orig.apply(this.vfx, args);
+            };
+        }
+    }
+
+    /**
+     * Host: every visible hazard, telegraph and danger rectangle / ellipse / aim line, as plain
+     * shapes. Their hosts (Hazards, BiomeHazards, enemy fx, Arcane waves) never run on the Guest.
+     */
+    dangerShapes() {
+        const out = [];
+        const r = Math.round;
+        const add = (o) => {
+            if (!o || !o.active || !o.visible || (o.type !== 'Rectangle' && o.type !== 'Ellipse')) return;
+            const a = o.fillAlpha * o.alpha;
+            const sa = o.isStroked ? o.strokeAlpha * o.alpha : 0;
+            if (a < 0.01 && sa < 0.01) return;
+            out.push({
+                t: o.type === 'Ellipse' ? 1 : 0, x: r(o.x), y: r(o.y), w: r(o.displayWidth), h: r(o.displayHeight),
+                c: o.fillColor, a, sc: o.strokeColor, sa, sw: o.lineWidth, d: o.depth,
+            });
+        };
+        const hz = this.hazards;
+        for (const p of hz.pads) { add(p.g); add(p.glow); }
+        for (const b of hz.barriers) add(b.rect);
+        for (const v of hz.vents) { add(v.base); add(v.glow); add(v.plasma); }
+        for (const it of this.biomeHazards.items) add(it.g);
+        for (const w of this.arcaneWaves) add(w.g);
+        for (const k of this.kunais) add(k.g);
+        for (const e of this.enemies) {
+            if (e.dead) continue;
+            for (const o of e.fx || []) add(o);
+            if (e.laserLine && e.aimDir) {
+                out.push({ l: [r(e.sprite.x), r(e.sprite.y), r(e.sprite.x + e.aimDir.x * 900), r(e.sprite.y + e.aimDir.y * 900)], c: 0xff3344, a: 0.65, sw: 1.5 });
+            } else if (e.laser && e.aim && e.laser.commandBuffer.length) {
+                const m = e.muzzle();
+                out.push({ l: [r(m.x), r(m.y), r(e.aim.x), r(e.aim.y)], c: 0xff3355, a: 0.8, sw: 2 });
+            }
+        }
+        return out;
+    }
+
+    /** Guest: send this phone's buttons to the Host, draw the Host's last snapshot. */
+    updateGuest(delta) {
+        const me = this.player; // its keyboard, touch buttons and pad are this phone's controls
+        const k = me.keys;
+        const t = me.touch;
+        const g = me.readPad();
+        coopNet.sendInput({
+            left: !!(k.A.isDown || k.LEFT.isDown || t.left || g.left),
+            right: !!(k.D.isDown || k.RIGHT.isDown || t.right || g.right),
+            down: !!(k.S.isDown || k.DOWN.isDown || t.down || g.down),
+            jump: !!(k.SPACE.isDown || k.W.isDown || t.jump || g.jump),
+            slash: !!(k.J.isDown || t.slash || g.slash || (me.usesMouse() && this.input.activePointer.leftButtonDown())),
+            dash: !!(k.SHIFT.isDown || t.dash || g.dash),
+        });
+        this.timeController.update(delta, true);
+        const s = this.snap;
+        if (!s) return;
+        this.currentWave = s.w;
+        this.waveLabel = () => s.wl; // the Host's own wave text (biome runs count differently)
+        this.waveProgress = () => s.wp;
+        this.runTime = s.t;
+        if (s.th !== undefined && s.th !== this.arena.themeIndex && this.arena.applyTheme(s.th)) {
+            this.events.emit('stage-start', { index: s.th, name: this.arena.theme.name }); // HUD banner
+        }
+        this.players.forEach((pl, i) => {
+            const d = s.p[i];
+            if (!d) return;
+            pl.sprite.setPosition(d.x, d.y);
+            pl.facing = d.f;
+            pl.hp = d.hp;
+            pl.maxHp = d.mh;
+            pl.downed = d.d;
+            pl.reviveLeft = d.rl;
+            pl.reviveProg = d.rp;
+            pl.eliminated = !!d.el;
+            pl.slashState = d.ss;
+            pl.dashActiveTimer = d.dt;
+            const body = pl.sprite.body;
+            body.velocity.set(d.vx, d.vy);
+            body.blocked.down = body.touching.down = !!d.g;
+        });
+        for (const [name, args] of this.netFx.splice(0)) if (this.vfx[name]) this.vfx[name](...args);
+        // The skinned hitboxes are invisible on the Host, so the Guest paints them itself.
+        this.netEnemies = s.e;
+        this.netBullets = s.b;
+        const gfx = this.netGfx;
+        const low = this.netHaz;
+        gfx.clear();
+        low.clear();
+        for (const z of s.z || []) {
+            const g2 = z.d >= 10 ? gfx : low; // under the sprites unless it was drawn over them
+            if (z.l) { g2.lineStyle(z.sw, z.c, z.a).lineBetween(z.l[0], z.l[1], z.l[2], z.l[3]); continue; }
+            if (z.a >= 0.01) {
+                g2.fillStyle(z.c, z.a);
+                if (z.t) g2.fillEllipse(z.x, z.y, z.w, z.h); else g2.fillRect(z.x - z.w / 2, z.y - z.h / 2, z.w, z.h);
+            }
+            if (z.sa >= 0.01) {
+                g2.lineStyle(z.sw, z.sc, z.sa);
+                if (z.t) g2.strokeEllipse(z.x, z.y, z.w, z.h); else g2.strokeRect(z.x - z.w / 2, z.y - z.h / 2, z.w, z.h);
+            }
+        }
+        const pool = this.netSprites;
+        let used = 0;
+        for (const d of this.netEnemies) {
+            if (d.s) {
+                const o = pool[used] || (pool[used] = this.add.sprite(0, 0, d.s.k).setOrigin(0.5, 1).setDepth(10));
+                used++;
+                o.setTexture(d.s.k, d.s.f).setPosition(d.s.x, d.s.y).setFlipX(!!d.s.fx).setScale(d.s.sc).setAlpha(d.s.a).setVisible(true);
+                if (d.s.t < 0) o.clearTint();
+                else if (d.s.tf) o.setTintFill(d.s.t);
+                else o.setTint(d.s.t);
+                continue;
+            }
+            gfx.fillStyle(d.c, 1).fillRect(d.x - d.w / 2, d.y - d.h / 2, d.w, d.h);
+            gfx.lineStyle(2, 0xffffff, 0.8).strokeRect(d.x - d.w / 2, d.y - d.h / 2, d.w, d.h);
+        }
+        for (let i = used; i < pool.length; i++) pool[i].setVisible(false);
+        for (const d of this.netBullets) gfx.fillStyle(d.c, 1).fillCircle(d.x, d.y, d.r);
+        this.netWait.setText(s.pz || '').setVisible(!!s.pz && !this.skillSelectActive);
+        this.gameOver = !!s.go; // the Host restarts both phones with R
     }
 
     checkSlashHits() {
@@ -1981,6 +2270,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     gainXp(amount) {
+        if (this.netRole === 'guest') return; // the Host owns XP, level-ups and every pick card
         this.xp += amount;
         // No level-ups once the run is decided (the boss kill gives XP but ends the run).
         if (!this.gameOver && !this.victory) {
@@ -1999,9 +2289,13 @@ export class GameScene extends Phaser.Scene {
      * Without a ready UI scene it picks the first offer at once and never pauses.
      */
     levelUp() {
+        if (this.netRole === 'guest') { this.pendingLevelUps = 0; return; }
         while (this.pendingLevelUps > 0) {
+            // Co-op: odd levels upgrade Player 1, even levels Player 2.
+            const cardLevel = this.level - this.pendingLevelUps + 1;
+            const owner = this.coop && cardLevel % 2 === 0 ? this.players[1] : this.player;
             this.pendingLevelUps--;
-            const offers = rollSkillOffers(this.player.skills, CONFIG.SKILL_CHOICES);
+            const offers = rollSkillOffers(owner.skills, CONFIG.SKILL_CHOICES);
             if (offers.length === 0) {
                 this.pendingLevelUps = 0; // every skill taken: nothing to offer
                 return;
@@ -2009,17 +2303,22 @@ export class GameScene extends Phaser.Scene {
 
             const ui = this.scene.get('UI');
             const uiReady = ui && ui.skillUIReady && this.scene.isActive('UI');
-            if (!uiReady) {
-                this.applySkill(offers[0].id);
+            // Phone 2 picks its own card on its own screen; the Host only waits.
+            const remote = this.netRole === 'host' && owner.slot === 2 && coopNet.connected;
+            if (!remote && !uiReady) {
+                this.applySkill(offers[0].id, owner);
                 continue;
             }
 
             this.skillSelectActive = true;
             this.skillOffers = offers;
+            this.skillOwner = owner;
+            this.cardWaitMs = 0;
             if (!this.physics.world.isPaused) this.physics.world.pause();
             this.time.paused = true;
             audio.playLevelUp();
-            this.events.emit('skill-select', { level: this.level, offers });
+            if (remote) coopNet.sendCard({ level: cardLevel, offers });
+            else this.events.emit('skill-select', { level: cardLevel, offers, owner: this.coop ? owner.slot : 0 });
             return;
         }
     }
@@ -2027,10 +2326,17 @@ export class GameScene extends Phaser.Scene {
     chooseSkill(id) {
         if (!this.skillSelectActive || !this.skillOffers) return;
         if (!this.skillOffers.some((o) => o.id === id)) return;
-        this.applySkill(id);
+        if (this.netRole === 'guest') { // the Host applies it and resumes the run
+            coopNet.sendPick(id);
+            this.skillSelectActive = false;
+            this.skillOffers = null;
+            return;
+        }
+        this.applySkill(id, this.skillOwner);
 
         this.skillSelectActive = false;
         this.skillOffers = null;
+        this.skillOwner = null;
         this.time.paused = false;
         // The pick key/click/button must not also jump, dash or slash on the first frame back.
         for (const p of this.players) p.prevJ = p.prevLeftClick = p.prevSpace = p.prevW = p.prevShift = p.prevRightClick = true;
@@ -2040,16 +2346,16 @@ export class GameScene extends Phaser.Scene {
         if (this.pendingLevelUps > 0) this.levelUp();
     }
 
-    applySkill(id) {
-        if (!(id in this.player.skills)) return;
-        for (const pl of this.players) pl.skills[id] = true; // co-op: the team shares skills
+    applySkill(id, owner = this.player) {
+        if (!(id in owner.skills)) return;
+        owner.skills[id] = true;
         this.events.emit('skill-applied', id);
         this.checkSynergies();
     }
 
     /** Owns an upgrade this run: bought in the shard shop, drafted as a perk or picked as a skill. */
     ownsUpgrade(id) {
-        return (this.shopBought[id] || 0) > 0 || this.perks[id] === true || this.player.skills[id] === true;
+        return (this.shopBought[id] || 0) > 0 || this.perks[id] === true || this.players.some((p) => p.skills[id] === true);
     }
 
     /** Activates every synergy whose pair is now complete; its toast fires once per run. */
@@ -2151,68 +2457,6 @@ export class GameScene extends Phaser.Scene {
         economy.setShardBonus(pact.id, pactMult([pact], 'shards'));
         this.events.emit('pact-accepted', pact);
         return pact;
-    }
-
-    // ----- Between-wave shard shop -----
-    // After the perk draft, if the run holds enough shards for something: run-only
-    // upgrades bought with this run's shards (what is spent is not banked at the end).
-    // Prices rise 50% per purchase. Skipped under automation (shouldAutoSkip), the same
-    // way the perk draft is, so wave-progression tests never stall here.
-
-    shopPrice(id) {
-        const u = SHOP_UPGRADES.find((x) => x.id === id);
-        return Math.round(u.cost * Math.pow(1.5, this.shopBought[id] || 0));
-    }
-
-    shopOffers() {
-        return SHOP_UPGRADES.map((u) => ({ id: u.id, name: u.name, desc: u.desc, price: this.shopPrice(u.id), owned: this.shopBought[u.id] || 0 }));
-    }
-
-    /** Resolves when the player leaves the shop (at once when skipped or nothing is affordable). */
-    offerShop() {
-        if (shouldAutoSkip()) return Promise.resolve();
-        const ui = this.scene.get('UI');
-        const cheapest = Math.min(...SHOP_UPGRADES.map((u) => this.shopPrice(u.id)));
-        if (!ui || !this.scene.isActive('UI') || this.runShards < cheapest) return Promise.resolve();
-        return new Promise((resolve) => {
-            this.shopActive = true;
-            this.shopResolve = resolve;
-            if (!this.physics.world.isPaused) this.physics.world.pause();
-            this.time.paused = true;
-            this.events.emit('shop-open', { offers: this.shopOffers(), shards: this.runShards });
-        });
-    }
-
-    /** Buys one upgrade: 'bought', 'poor' or 'unknown'. */
-    buyShopUpgrade(id) {
-        const u = SHOP_UPGRADES.find((x) => x.id === id);
-        if (!u || !this.shopActive) return 'unknown';
-        const price = this.shopPrice(id);
-        if (this.runShards < price) return 'poor';
-        this.runShards -= price;
-        this.shopBought[id] = (this.shopBought[id] || 0) + 1;
-        if (id === 'vitality') {
-            for (const pl of this.players) { pl.maxHp += 10; pl.hp = Math.min(pl.maxHp, pl.hp + 10); }
-        } else if (id === 'quickstep') {
-            for (const pl of this.players) pl.dashCooldownMult *= 0.9;
-        } else if (id === 'edge') {
-            this.shopDamageMult += 0.15;
-        }
-        this.checkSynergies();
-        this.events.emit('shop-update', { offers: this.shopOffers(), shards: this.runShards });
-        return 'bought';
-    }
-
-    closeShop() {
-        if (!this.shopActive) return;
-        this.shopActive = false;
-        this.time.paused = false;
-        for (const p of this.players) p.prevJ = p.prevLeftClick = p.prevSpace = p.prevW = p.prevShift = p.prevRightClick = true;
-        if (!this.gameOver && !this.victory && this.physics.world.isPaused) this.physics.world.resume();
-        this.events.emit('shop-close');
-        const resolve = this.shopResolve;
-        this.shopResolve = null;
-        if (resolve) resolve();
     }
 
     choosePerk(id) {
@@ -2670,6 +2914,10 @@ export class GameScene extends Phaser.Scene {
     /** Heat ARMORED and OVERCLOCK on a freshly spawned enemy or boss (Heat 0 changes nothing). */
     applyHeat(enemy) {
         const m = this.heatMods;
+        if (this.coop) { // two heroes: tougher, faster enemies than solo
+            if (typeof enemy.maxHp === 'number') enemy.hp = enemy.maxHp = Math.round(enemy.maxHp * CONFIG.COOP_ENEMY_HP_MULT);
+            if (enemy.type !== 'boss' && typeof enemy.speedMult === 'number') enemy.speedMult *= CONFIG.COOP_ENEMY_SPEED_MULT;
+        }
         if (m.enemyHpMult !== 1) {
             enemy.hp *= m.enemyHpMult;
             if (typeof enemy.maxHp === 'number') {
@@ -2762,7 +3010,6 @@ export class GameScene extends Phaser.Scene {
             const nextWaveIndex = this.currentWave + 1;
             this.offerPact(nextWaveIndex) // nextWaveIndex is the cleared wave's 1-based number
                 .then(() => (live() ? this.offerPerks() : null))
-                .then(() => (live() ? this.offerShop() : null))
                 .then(() => (live() ? this.playWaveComms(nextWaveIndex) : null))
                 .then(() => {
                     if (!live()) return;
@@ -2806,7 +3053,6 @@ export class GameScene extends Phaser.Scene {
             if (!live()) return;
             let chain = this.offerPact(this.currentWave + 1);
             for (let i = 0; i < drafts; i++) chain = chain.then(() => (live() ? this.offerPerks() : null));
-            chain = chain.then(() => (live() ? this.offerShop() : null));
             chain.then(() => {
                 if (!live()) return;
                 this.currentWave += 1;

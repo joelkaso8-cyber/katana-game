@@ -11,7 +11,7 @@ import {
     getHeatState, setSelectedHeat, achievementList, getArchive, getCareer, getMastery,
     getAssist, setAssist, getHeroMastery, getDaily,
 } from '../save.js';
-import { getLoadout } from '../loadout.js';
+import { getLoadout, resolveRunConfig } from '../loadout.js';
 import { startNewRun, discardRun } from '../runState.js';
 import { dayId, MASTERY_NAMES, assistActive } from '../retention.js';
 import { heatModifiers } from '../heat.js';
@@ -20,7 +20,7 @@ import { pads } from '../gamepad.js';
 import { firstKeyEvent } from '../keyonce.js';
 import { CHARACTERS, CHARACTER_ORDER, characterStatLines } from '../characters.js';
 import { getCharacterState, ownsCharacter, acquireCharacter, selectCharacter, syncCharacterUnlocks, characterEarned, unlockLabel } from '../save.js';
-
+import { coopNet } from '../net/coopNet.js';
 const MONO = { fontFamily: CONFIG.UI_FONT };
 
 /** Stops a Phaser pointer event from reaching anything under it. */
@@ -1547,70 +1547,147 @@ export class MenuScene extends Phaser.Scene {
     // Player 2: the controller that presses A here. Same panel guard as the others.
     // =====================================================================
 
-    buildCoop() {
+   buildCoop() {
         this.coopP2 = null;
-        this.coopP2Hero = null; // null: Player 2 runs Player 1's hero
+        this.coopP2Hero = null;
+        this.coopNetStatus = '';
         const accent = hex(COOP_ACCENT);
-        const c = this.buildPanel(COOP_W, COOP_H, COOP_ACCENT, () => this.closeCoop());
+        const c = this.buildPanel(COOP_W, COOP_H + 56, COOP_ACCENT, () => this.closeCoop());
+        const top = COOP_TOP - 28;
+
         const parts = [
-            this.add.text(CX, COOP_TOP + 32, 'LOCAL CO-OP', { ...MONO, fontSize: '30px', fontStyle: 'bold', color: accent }).setOrigin(0.5),
-            this.add.text(CX, COOP_TOP + 66, 'Two heroes, one screen. Level, skills, perks and shards are shared.', {
+            this.add.text(CX, top + 30, 'CO-OP LOBBY', { ...MONO, fontSize: '30px', fontStyle: 'bold', color: accent }).setOrigin(0.5),
+            this.add.text(CX, top + 62, 'Controller (same screen) OR 2 Phones (same Wi-Fi / Online).', {
                 ...MONO, fontSize: '13px', color: '#aab0bf',
             }).setOrigin(0.5),
-            this.add.text(CX, COOP_TOP + COOP_H - 22, 'A on a controller joins  ·  START / SPACE begins  ·  ESC, B or click outside closes', {
+            this.add.text(CX, top + COOP_H + 34, 'A on controller joins  ·  or HOST / JOIN with 2 phones  ·  ESC closes', {
                 ...MONO, fontSize: '13px', color: '#7a8496',
             }).setOrigin(0.5),
         ];
+
         const slot = (x, color, title) => {
-            const bg = this.add.rectangle(x, COOP_TOP + 100, 360, 170, 0x11151d).setOrigin(0).setStrokeStyle(2, color);
-            const head = this.add.text(x + 20, COOP_TOP + 118, title, { ...MONO, fontSize: '20px', fontStyle: 'bold', color: hex(color) });
-            const line = this.add.text(x + 20, COOP_TOP + 158, '', {
+            const bg = this.add.rectangle(x, top + 92, 360, 160, 0x11151d).setOrigin(0).setStrokeStyle(2, color);
+            const head = this.add.text(x + 20, top + 108, title, { ...MONO, fontSize: '20px', fontStyle: 'bold', color: hex(color) });
+            const line = this.add.text(x + 20, top + 146, '', {
                 ...MONO, fontSize: '15px', color: '#e0e6f0', wordWrap: { width: 320, useAdvancedWrap: true },
             });
-            const sub = this.add.text(x + 20, COOP_TOP + 222, '', { ...MONO, fontSize: '13px', color: '#8899aa' });
+            const sub = this.add.text(x + 20, top + 208, '', { ...MONO, fontSize: '13px', color: '#8899aa' });
             parts.push(bg, head, line, sub);
             return { bg, line, sub };
         };
         const p1 = slot(CX - 380, 0x66e0ff, 'PLAYER 1');
         const p2 = slot(CX + 20, COOP_ACCENT, 'PLAYER 2');
 
+        // 2-Phone Wi-Fi / Online buttons
+        const netY = top + 286;
+        const hostBtn = this.add.rectangle(CX - 170, netY, 300, 42, 0x11151d)
+            .setStrokeStyle(2, 0x66e0ff).setInteractive({ useHandCursor: true });
+        const hostLbl = this.add.text(CX - 170, netY, 'HOST ROOM (2 PHONES)', {
+            ...MONO, fontSize: '15px', fontStyle: 'bold', color: '#66e0ff',
+        }).setOrigin(0.5);
+        hostBtn.on('pointerdown', (ptr, _x, _y, event) => {
+            stopEvent(event);
+            if (ptr.rightButtonDown()) return;
+            coopNet.host();
+            this.coopNetStatus = "Opening room...";
+            this.refreshCoop();
+        });
+
+        const joinBtn = this.add.rectangle(CX + 170, netY, 300, 42, 0x11151d)
+            .setStrokeStyle(2, 0x66ffaa).setInteractive({ useHandCursor: true });
+        const joinLbl = this.add.text(CX + 170, netY, 'JOIN ROOM (2 PHONES)', {
+            ...MONO, fontSize: '15px', fontStyle: 'bold', color: '#66ffaa',
+        }).setOrigin(0.5);
+        joinBtn.on('pointerdown', (ptr, _x, _y, event) => {
+            stopEvent(event);
+            if (ptr.rightButtonDown()) return;
+            const code = window.prompt('Enter 4-character Room Code:');
+            if (!code) return;
+            this.coopNetStatus = `Joining ${code.toUpperCase()}...`;
+            coopNet.join(code);
+            this.refreshCoop();
+        });
+
+        const netInfo = this.add.text(CX, netY + 38, '', {
+            ...MONO, fontSize: '16px', fontStyle: 'bold', color: '#ffdd66',
+        }).setOrigin(0.5);
+
+        // PeerJS events
+        coopNet.on('ready', ({ code }) => {
+            this.coopNetStatus = `ROOM CODE: ${code}  ·  Enter this on Phone 2`;
+            this.refreshCoop();
+        });
+        coopNet.on('connected', ({ role, code }) => {
+            audio.playSpawn();
+            this.coopNetStatus = role === 'host'
+                ? `PHONE 2 CONNECTED (${code}) ✓  ·  Press START CO-OP`
+                : `CONNECTED TO HOST (${code}) ✓  ·  Waiting for Host to start...`;
+            this.refreshCoop();
+        });
+        coopNet.on('start', (d) => {
+            if (coopNet.role === 'guest' && !this.starting) {
+                // The Host's loadout and P2 hero, so both phones build the same run.
+                this.registry.set('coop', { remote: 'guest', roomCode: coopNet.roomCode, runConfig: d.runConfig, p2Character: d.p2Character });
+                this.startMission(true);
+            }
+        });
+        coopNet.on('error', (msg) => {
+            this.coopNetStatus = `Error: ${msg}`;
+            this.refreshCoop();
+        });
+        coopNet.on('disconnected', () => {
+            this.coopNetStatus = 'Phone disconnected.';
+            this.refreshCoop();
+        });
+
         const startBtn = this.add
-            .rectangle(CX, COOP_TOP + 330, 300, 48, 0x11151d)
+            .rectangle(CX, top + 384, 300, 48, 0x11151d)
             .setStrokeStyle(2, COOP_ACCENT)
             .setInteractive({ useHandCursor: true });
-        const startLabel = this.add.text(CX, COOP_TOP + 330, 'START CO-OP', { ...MONO, fontSize: '20px', fontStyle: 'bold' }).setOrigin(0.5);
+        const startLabel = this.add.text(CX, top + 384, 'START CO-OP', { ...MONO, fontSize: '20px', fontStyle: 'bold' }).setOrigin(0.5);
         startBtn.on('pointerdown', (ptr, _x, _y, event) => {
             stopEvent(event);
             if (!ptr.rightButtonDown()) this.startCoop();
         });
-        parts.push(startBtn, startLabel);
+        parts.push(hostBtn, hostLbl, joinBtn, joinLbl, netInfo, startBtn, startLabel);
 
         c.add(parts);
-        this.coopPanel = { container: c, p1, p2, startBtn, startLabel };
+        this.coopPanel = { container: c, p1, p2, netInfo, startBtn, startLabel };
         this.refreshCoop();
     }
 
-    /** Redraws the lobby from the live controller list (pads can come and go). */
+    /** Redraws the lobby from live controllers or 2-phone WebRTC connection. */
     refreshCoop() {
         const cp = this.coopPanel;
         if (!cp) return;
-        if (this.coopP2 !== null && !pads.indices().includes(this.coopP2)) this.coopP2 = null; // unplugged
+        if (this.coopP2 !== null && !pads.indices().includes(this.coopP2)) this.coopP2 = null;
         const others = pads.indices().filter((i) => i !== this.coopP2).map((i) => pads.label(i));
-        cp.p1.line.setText('Keyboard & mouse');
+        cp.p1.line.setText(coopNet.role === 'host' ? 'Host (This Device)' : 'Keyboard / Touch');
         cp.p1.sub.setText(others.length ? `+ ${others.join(', ')}` : 'or a controller');
-        const joined = this.coopP2 !== null;
-        if (joined) {
+
+        const remoteReady = coopNet.connected && coopNet.role === 'host';
+        const joined = this.coopP2 !== null || remoteReady;
+
+        if (remoteReady) {
+            cp.p2.line.setText('PHONE 2 (Wi-Fi / Online)  ✓').setColor('#66ffaa');
+            cp.p2.sub.setText(`ROOM ${coopNet.roomCode}  ·  Ready`);
+        } else if (this.coopP2 !== null) {
             cp.p2.line.setText(`${pads.label(this.coopP2)}  ✓`).setColor('#66ffaa');
             const hero = this.coopP2Hero ? CHARACTERS[this.coopP2Hero].name : `${CHARACTERS[getCharacterState().selected].name} (same as P1)`;
             cp.p2.sub.setText(`HERO  ◀ ${hero} ▶   ·   B on it to leave`);
+        } else if (coopNet.connected && coopNet.role === 'guest') {
+            cp.p2.line.setText('THIS PHONE (Guest)  ✓').setColor('#66ffaa');
+            cp.p2.sub.setText('Waiting for Host to press START');
         } else if (pads.count() === 0) {
-            cp.p2.line.setText('No controller found. Plug one in and press any button.').setColor('#ff6677');
+            cp.p2.line.setText('Tap HOST or JOIN below for 2 phones, or plug a controller.').setColor('#aab0bf');
             cp.p2.sub.setText('');
         } else {
             const blink = Math.floor(performance.now() / 450) % 2 === 0;
-            cp.p2.line.setText('Press A on a controller to join').setColor(blink ? '#ffdd66' : '#aab0bf');
+            cp.p2.line.setText('Press A on controller, or use 2-Phone buttons below').setColor(blink ? '#ffdd66' : '#aab0bf');
             cp.p2.sub.setText('');
         }
+
+        if (cp.netInfo) cp.netInfo.setText(this.coopNetStatus || '');
         cp.startLabel.setColor(joined ? hex(COOP_ACCENT) : '#5a6272');
         cp.startBtn.setStrokeStyle(2, joined ? COOP_ACCENT : 0x2a3242);
     }
@@ -1626,9 +1703,16 @@ export class MenuScene extends Phaser.Scene {
         this.refreshCoop();
     }
 
-    /** Starts the co-op run once Player 2 has joined. */
+    /** Starts the co-op run once Player 2 has joined (controller or 2nd phone). */
     startCoop() {
-        if (this.coopP2 === null || this.starting) return false;
+        if (this.starting) return false;
+        if (coopNet.connected && coopNet.role === 'host') {
+            this.registry.set('coop', { remote: 'host', roomCode: coopNet.roomCode, p2Character: this.coopP2Hero || undefined });
+            coopNet.sendStart({ runConfig: resolveRunConfig(getLoadout()), p2Character: this.coopP2Hero || undefined });
+            this.startMission(true);
+            return true;
+        }
+        if (this.coopP2 === null) return false;
         this.registry.set('coop', this.coopP2Hero ? { p2Pad: this.coopP2, p2Character: this.coopP2Hero } : { p2Pad: this.coopP2 });
         this.startMission(true);
         return true;
@@ -1637,6 +1721,7 @@ export class MenuScene extends Phaser.Scene {
     closeCoop() {
         const cp = this.coopPanel;
         if (!cp) return;
+        if (!this.starting) coopNet.disconnect();
         this.coopPanel = null;
         this.tweens.killTweensOf(cp.container);
         cp.container.destroy();
