@@ -726,6 +726,8 @@ test('Junkyard: a toxic puddle poisons (ticks without knockback, lingers after l
     // and the cuts run in one synchronous step (no frame for another shot to land).
     await page.evaluate(() => { window.__NEON.scene.getScene('Game').player.invincibleUntil = Infinity; });
     await clearEnemies(page);
+    // A wave clear wipes enemy shots: fire once the clear has happened (wave break started).
+    await page.waitForFunction(() => window.__NEON.scene.getScene('Game').waveState === 'intermission');
     const cover = await page.evaluate(async () => {
         const { Bullet } = await import('/src/bullet.js');
         const { CONFIG } = await import('/src/config.js');
