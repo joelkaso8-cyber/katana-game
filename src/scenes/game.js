@@ -84,7 +84,7 @@ const BOSS_ART = {
     'VAULT GUARDIAN': 'vault_guardian', 'CHRONOS PHANTOM': 'chronos_phantom', 'WARDEN PRIME': 'warden_prime', 'DR. VANCE': 'dr_vance',
 };
 const SAVE_FLUSH_EVERY_MS = 30_000; // save v3 persistence policy: flush at least every 30 s of a run
-const BOSS_PHASE2_PCT = 0.5;
+const BOSS_PHASE2_PCT = CONFIG.BOSS_PHASE2_PCT;
 const inPhase2 = (boss) => (boss.kind === 'vance' ? boss.enraged : boss.hp <= boss.maxHp * BOSS_PHASE2_PCT);
 
 const ENEMY_TYPES = {
@@ -2294,6 +2294,7 @@ export class GameScene extends Phaser.Scene {
                 boss = new BossEnemy(this, x, y, onShot, opts);
             }
             // A stage that reuses its W20 boss on W30 brings it back with more HP (src/waves.js).
+            boss.canPhase2 = !opts.warden; // campaign bosses enrage below half HP; Wardens keep their own moves
             if (opts.hpMult && opts.hpMult !== 1) {
                 boss.maxHp = Math.round(boss.maxHp * opts.hpMult);
                 boss.hp = boss.maxHp;

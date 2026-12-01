@@ -205,6 +205,14 @@ export const CONFIG = {
     BOSS_SHOT_SIZE: 14,
     BOSS_SHOT_COLOR: 0xff3366,
     BOSS_SHOT_DAMAGE: 36,        // heavy: two boss hits kill a fresh 70 HP hero
+    // Phase 2 (campaign bosses W5/15/20/25, once, at <= BOSS_PHASE2_PCT of max HP; Dr. Vance
+    // has his own enrage below): attack cooldowns x0.78, recoveries x0.75, plus a longer
+    // chain (hover bosses: every 2nd shot is a 3-shot fan; the Phantom: a 5-step cycle, 5-shot spread).
+    BOSS_PHASE2_PCT: 0.5,
+    BOSS_P2_COOLDOWN_MULT: 0.78,
+    BOSS_P2_RECOVER_MULT: 0.75,
+    BOSS_P2_FAN_ANGLE: 0.2,      // radians between the shots of a phase-2 fan
+    BOSS_P2_TINT: 0xff4d6d,
 
     // Chronos Phantom (wave 20): a grounded boss that cycles dash -> 3-shot spread ->
     // teleport behind the player. HP = PHANTOM_BASE_HP * (wave number / 10).

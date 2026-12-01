@@ -77,3 +77,106 @@ test('W10+ compositions pair rushdown with ranged threats, so corner camping is 
         expect(w.gunners + w.turrets, `W${n} ranged`).toBeGreaterThan(0);
     }
 });
+
+// ---------------------------------------------------------------- live: boss phase 2
+
+const INTRO_SEEN = 'neon_katana_intro_seen';
+
+async function startGameplay(page) {
+    await page.addInitScript((key) => localStorage.setItem(key, '1'), INTRO_SEEN);
+    await page.goto('/');
+    await page.waitForFunction(() => window.__NEON?.scene?.getScene('UI')?.dialogueVisible === true, null, { timeout: 10_000 });
+    await page.keyboard.press('Tab');
+    await page.waitForFunction(() => {
+        const g = window.__NEON.scene.getScene('Game');
+        return g.dialogueActive === false && g.runTime > 0 && g.waveState === 'active';
+    }, null, { timeout: 10_000 });
+    await page.evaluate(() => { window.__NEON.scene.getScene('Game').player.invincibleUntil = Infinity; });
+}
+
+async function forceWave(page, waveIndex) {
+    await page.evaluate((idx) => {
+        const g = window.__NEON.scene.getScene('Game');
+        for (const e of g.enemies) {
+            e.dead = true;
+            e.cleanup();
+            if (e.skin) { e.skin.destroy(); g.skins = g.skins.filter((s) => s !== e.skin); }
+            if (e.aura) e.aura.destroy();
+        }
+        g.enemies = [];
+        g.boss = null;
+        for (const b of g.bullets) b.destroy();
+        g.bullets = [];
+        g.currentWave = idx;
+        g.spawnWave(idx);
+    }, waveIndex);
+    await page.waitForFunction(
+        () => { const g = window.__NEON.scene.getScene('Game'); return !!g.boss && g.waveState === 'active'; },
+        null, { timeout: 5_000 }
+    );
+    await page.evaluate(() => { window.__NEON.scene.getScene('Game').minionCap = 0; });
+}
+
+// [wave index, boss name, base fire interval or null]
+const CAMPAIGN_BOSS_WAVES = [
+    [4, 'SLUM ENFORCER', 2000], [14, 'VAULT GUARDIAN', 1400], [19, 'CHRONOS PHANTOM', null],
+    [24, 'WARDEN PRIME', 1100], [29, 'DR. VANCE', null],
+];
+
+for (const [idx, name, fireMs] of CAMPAIGN_BOSS_WAVES) {
+    test(`c. ${name}: phase 2 starts exactly once at <= 50% HP and tightens its attacks`, async ({ page }) => {
+        await startGameplay(page);
+        await forceWave(page, idx);
+        const r = await page.evaluate(async () => {
+            const { CONFIG } = await import('/src/config.js');
+            const g = window.__NEON.scene.getScene('Game');
+            const b = g.boss;
+            let cues = 0;
+            g.events.on('boss-enrage', () => { cues++; });
+            const hit = (d) => { b.invincibleUntil = 0; return b.takeHit(b.sprite.x, 1, d); };
+            const before = { name: b.name, phase2: b.phase2, fireInterval: b.fireInterval };
+            hit(b.maxHp * 2 / 5);                       // 60% left: no phase 2
+            const at60 = b.phase2;
+            hit(b.maxHp / 10);                          // exactly 50%: phase 2
+            const at50 = { phase2: b.phase2, fireInterval: b.fireInterval, cues, hp: b.hp, maxHp: b.maxHp };
+            if (b.state === 'enrage') b.stateTimer = 0; // let Vance's roar end
+            hit(1); hit(1);                             // more hits never retrigger it
+            // Phantom spread / hover fan sizes after phase 2.
+            let shots = 0;
+            const push = g.bullets.push.bind(g.bullets);
+            g.bullets.push = (...x) => { shots += x.length; return push(...x); };
+            let spread = null;
+            if (b.kind === 'phantom') { b.fireSpread(g.player); spread = shots; }
+            let fan = null;
+            if (b.kind === 'guardian') { shots = 0; b.fireChain = 0; b.fire(g.player); const first = shots; shots = 0; b.fire(g.player); fan = [first, shots]; }
+            return { before, at60, at50, cuesAfter: cues, spread, fan, floor: CONFIG.BOSS_P2_COOLDOWN_MULT };
+        });
+        expect(r.before.name).toBe(name);
+        expect(r.before.phase2).toBe(false);
+        expect(r.at60).toBe(false);
+        expect(r.at50.phase2).toBe(true);
+        expect(r.at50.hp).toBe(r.at50.maxHp / 2);
+        expect(r.at50.cues).toBe(1);
+        expect(r.cuesAfter).toBe(1); // exactly once
+        if (fireMs) {
+            expect(r.before.fireInterval).toBe(fireMs);
+            expect(r.at50.fireInterval).toBe(Math.max(400, fireMs * r.floor)); // the cooldown cut: 20-25%
+            expect(r.at50.fireInterval).toBeLessThanOrEqual(fireMs * 0.8);
+            expect(r.at50.fireInterval).toBeGreaterThanOrEqual(fireMs * 0.75);
+            expect(r.fan).toEqual([1, 3]); // a single shot, then a 3-shot fan
+        }
+        if (name === 'CHRONOS PHANTOM') expect(r.spread).toBe(5);
+    });
+}
+
+test('c. Wardens keep their own moves: no phase 2 at 10% HP', async ({ page }) => {
+    await startGameplay(page);
+    await forceWave(page, 9); // wave 10: the Neon Sentinel Warden
+    const r = await page.evaluate(() => {
+        const b = window.__NEON.scene.getScene('Game').boss;
+        b.invincibleUntil = 0;
+        b.takeHit(b.sprite.x, 1, b.maxHp * 0.9);
+        return { canPhase2: b.canPhase2, phase2: b.phase2 };
+    });
+    expect(r).toEqual({ canPhase2: false, phase2: false });
+});

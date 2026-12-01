@@ -344,6 +344,9 @@ export class BossEnemy {
         this.dead = false;
         this.speedMult = 1; // elites move faster
         this.hovers = true;
+        this.canPhase2 = false; // the GameScene turns it on for campaign bosses
+        this.phase2 = false;
+        this.fireChain = 0;
 
         this.state = 'patrol'; // 'patrol' | 'charge'
         this.dir = rand() < 0.5 ? -1 : 1;
@@ -416,20 +419,50 @@ export class BossEnemy {
     }
 
     fire(player) {
-        const dx = player.sprite.x - this.sprite.x;
-        const dy = player.sprite.y - this.sprite.y;
-        const len = Math.hypot(dx, dy) || 1;
-        const nx = dx / len;
-        const ny = dy / len;
-        const shot = new Bullet(
-            this.scene,
-            this.sprite.x + nx * 34,
-            this.sprite.y + ny * 34,
-            nx * CONFIG.BOSS_SHOT_SPEED,
-            ny * CONFIG.BOSS_SHOT_SPEED,
-            { size: CONFIG.BOSS_SHOT_SIZE, color: CONFIG.BOSS_SHOT_COLOR, fromBoss: true, damage: CONFIG.BOSS_SHOT_DAMAGE, owner: this }
-        );
-        this.onShotFired?.(shot);
+        const aim = Math.atan2(player.sprite.y - this.sprite.y, player.sprite.x - this.sprite.x);
+        // Phase 2: every second shot is a 3-shot fan (all parryable).
+        const fan = this.phase2 && this.fireChain++ % 2 === 1;
+        for (const k of fan ? [-1, 0, 1] : [0]) {
+            const nx = Math.cos(aim + k * CONFIG.BOSS_P2_FAN_ANGLE);
+            const ny = Math.sin(aim + k * CONFIG.BOSS_P2_FAN_ANGLE);
+            const shot = new Bullet(
+                this.scene,
+                this.sprite.x + nx * 34,
+                this.sprite.y + ny * 34,
+                nx * CONFIG.BOSS_SHOT_SPEED,
+                ny * CONFIG.BOSS_SHOT_SPEED,
+                { size: CONFIG.BOSS_SHOT_SIZE, color: CONFIG.BOSS_SHOT_COLOR, fromBoss: true, damage: CONFIG.BOSS_SHOT_DAMAGE, owner: this }
+            );
+            this.onShotFired?.(shot);
+        }
+    }
+
+    /** HP fraction at or under which phase 2 starts (Dr. Vance overrides it). */
+    get phasePct() { return CONFIG.BOSS_PHASE2_PCT; }
+
+    /** Starts phase 2 once, the first time a surviving hit leaves the boss at or under phasePct. */
+    checkPhase2() {
+        if (this.canPhase2 && !this.phase2 && this.hp > 0 && this.hp <= this.maxHp * this.phasePct) this.enterPhase2();
+    }
+
+    /** Hover bosses: attacks come 22% sooner (never under the cooldown floor). */
+    enterPhase2() {
+        this.phase2 = true;
+        this.fireInterval = attackCooldownMs(this.fireInterval, CONFIG.BOSS_P2_COOLDOWN_MULT);
+        this.fireTimer = Math.min(this.fireTimer, this.fireInterval);
+        this.phase2Cue(CONFIG.BOSS_P2_TINT);
+    }
+
+    /** The shared phase-2 cue: tint, glow, shockwave, shake, roar and the boss-bar colour. */
+    phase2Cue(color, shakeMs = 160, shakeIntensity = 0.005) {
+        const scene = this.scene;
+        this.color = color;
+        if (this.skin && !this.skin.phase2) this.skin.baseTint = color; // a _p2 sheet replaces the tint
+        this.skin?.sprite?.preFX?.addGlow(color, 4); // WebGL only; the guard skips it on canvas
+        scene.vfx?.shockwave(this.sprite.x, this.sprite.y);
+        scene.cameras?.main?.shake(shakeMs, shakeIntensity);
+        audio.playBossEnrage();
+        scene.events.emit('boss-enrage', { name: this.name, color });
     }
 
     takeHit(_fromX, _direction, damage = 1) {
@@ -447,6 +480,7 @@ export class BossEnemy {
             this.dead = true;
             return 'kill';
         }
+        this.checkPhase2();
         return 'hit';
     }
 
@@ -456,6 +490,8 @@ export class BossEnemy {
 }
 
 const PHANTOM_ACTIONS = ['dash', 'spread', 'teleport'];
+// Phase 2: a five-step chain (two dashes, two spreads, one blink).
+const PHANTOM_ACTIONS_P2 = ['dash', 'spread', 'dash', 'teleport', 'spread'];
 
 /**
  * Chronos Phantom (wave 20). Extends BossEnemy so it shares the boss health
@@ -545,15 +581,23 @@ export class PhantomEnemy extends BossEnemy {
                 body.setVelocityX(0);
                 if (this.stateTimer <= 0) {
                     this.state = 'stalk';
-                    this.stateTimer = CONFIG.PHANTOM_STALK_MS;
+                    this.stateTimer = CONFIG.PHANTOM_STALK_MS * (this.phase2 ? CONFIG.BOSS_P2_COOLDOWN_MULT : 1);
                 }
                 break;
             }
         }
     }
 
+    /** Phase 2: the chain restarts from the dash; stalk 1100 -> 858 ms, recover 600 -> 450 ms. */
+    enterPhase2() {
+        this.phase2 = true;
+        this.actionIndex = 0;
+        this.phase2Cue(CONFIG.BOSS_P2_TINT);
+    }
+
     performAction(player) {
-        const action = PHANTOM_ACTIONS[this.actionIndex % PHANTOM_ACTIONS.length];
+        const list = this.phase2 ? PHANTOM_ACTIONS_P2 : PHANTOM_ACTIONS;
+        const action = list[this.actionIndex % list.length];
         this.actionIndex++;
         this.actionLog.push(action);
         if (action === 'dash') {
@@ -571,7 +615,7 @@ export class PhantomEnemy extends BossEnemy {
 
     startRecover() {
         this.state = 'recover';
-        this.stateTimer = CONFIG.PHANTOM_RECOVER_MS;
+        this.stateTimer = attackCooldownMs(CONFIG.PHANTOM_RECOVER_MS, this.phase2 ? CONFIG.BOSS_P2_RECOVER_MULT : 1);
         this.sprite.body.setVelocityX(0);
     }
 
@@ -584,12 +628,12 @@ export class PhantomEnemy extends BossEnemy {
         };
     }
 
-    /** Three shots fanned around the player's position; parries send them back. */
+    /** Three shots (five in phase 2) fanned around the player's position; parries send them back. */
     fireSpread(player) {
         const ox = this.sprite.x;
         const oy = this.sprite.y - this.height * 0.15;
         const base = Math.atan2(player.sprite.y - oy, player.sprite.x - ox);
-        for (const k of [-1, 0, 1]) {
+        for (const k of this.phase2 ? [-2, -1, 0, 1, 2] : [-1, 0, 1]) {
             const a = base + k * CONFIG.PHANTOM_SPREAD_ANGLE;
             const shot = new Bullet(
                 this.scene,
@@ -664,6 +708,8 @@ export class PhantomEnemy extends BossEnemy {
 }
 
 const VANCE_ACTIONS = ['lunge', 'volley', 'teleport'];
+// Enraged: a five-step chain, the lunge and the volley each twice.
+const VANCE_ACTIONS_P2 = ['lunge', 'volley', 'teleport', 'lunge', 'volley'];
 
 /**
  * Dr. Vance (wave 30, the final boss). Extends BossEnemy like the Phantom, so it
@@ -699,6 +745,7 @@ export class VanceBoss extends BossEnemy {
         s.body.setMaxVelocity(2000, 2000);
 
         this.enraged = false;
+        this.canPhase2 = true;
         this.state = 'stalk';
         this.stateTimer = CONFIG.VANCE_STALK_MS;
         this.actionIndex = 0;
@@ -711,7 +758,7 @@ export class VanceBoss extends BossEnemy {
 
     /** Phase 1: lunge, volley. Enraged: lunge, volley, teleport. */
     actions() {
-        return this.enraged ? VANCE_ACTIONS : VANCE_ACTIONS.slice(0, 2);
+        return this.enraged ? VANCE_ACTIONS_P2 : VANCE_ACTIONS.slice(0, 2);
     }
 
     timeMult() {
@@ -810,29 +857,27 @@ export class VanceBoss extends BossEnemy {
         this.sprite.body.setVelocityX(0);
     }
 
+    get phasePct() { return CONFIG.VANCE_ENRAGE_PCT; }
+
+    enterPhase2() { this.startEnrage(); }
+
     /** Once, at VANCE_ENRAGE_PCT HP: a short invulnerable roar, then phase 2. */
     startEnrage() {
         if (this.enraged) return;
         this.enraged = true;
+        this.phase2 = true;
         this.actionIndex = 0; // phase 2 starts its cycle from the lunge
         this.actionLog.push('enrage');
-        this.color = CONFIG.VANCE_ENRAGE_TINT;
-        if (this.skin && !this.skin.phase2) this.skin.baseTint = CONFIG.VANCE_ENRAGE_TINT; // a _p2 sheet replaces the tint
         this.startRecover(CONFIG.VANCE_ENRAGE_MS, 'enrage');
-        const scene = this.scene;
-        if (scene.vfx) scene.vfx.shockwave(this.sprite.x, this.sprite.y);
-        if (scene.cameras && scene.cameras.main) scene.cameras.main.shake(220, 0.006);
-        audio.playTeleport();
-        scene.events.emit('boss-enrage', { name: this.name, color: CONFIG.VANCE_ENRAGE_TINT });
+        this.phase2Cue(CONFIG.VANCE_ENRAGE_TINT, 220, 0.006);
     }
 
     takeHit(fromX, direction, damage = 1) {
         if (this.dead || this.state === 'enrage') return null;
         const wasLunging = this.state === 'lunge';
-        const res = super.takeHit(fromX, direction, damage);
+        const res = super.takeHit(fromX, direction, damage); // may start the enrage (BossEnemy.checkPhase2)
         if (res !== 'hit') return res;
-        if (wasLunging) this.startRecover(CONFIG.VANCE_STAGGER_MS, 'stagger'); // parried
-        if (!this.enraged && this.hp <= this.maxHp * CONFIG.VANCE_ENRAGE_PCT) this.startEnrage();
+        if (wasLunging && this.state !== 'enrage') this.startRecover(CONFIG.VANCE_STAGGER_MS, 'stagger'); // parried
         return res;
     }
 

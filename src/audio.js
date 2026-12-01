@@ -315,6 +315,11 @@ export class SoundFX {
         this.tone({ freq: 220, freqEnd: 620, dur: 0.15, type: 'triangle', vol: 0.2 });
     }
 
+    playBossEnrage() {
+        this.tone({ freq: 150, freqEnd: 55, dur: 0.45, type: 'sawtooth', vol: 0.3 });
+        this.noise({ dur: 0.3, vol: 0.3, highpass: 300 });
+    }
+
     playTeleport() {
         this.tone({ freq: 1400, freqEnd: 180, dur: 0.18, type: 'sine', vol: 0.25 });
         this.sweep({ from: 400, to: 4000, dur: 0.2, vol: 0.18 });
