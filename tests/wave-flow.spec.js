@@ -6,7 +6,7 @@
 import { test, expect } from '@playwright/test';
 import {
     WAVE_TIERS, ONBOARDING, ATTACK_COOLDOWN_FLOOR_MS, TELEGRAPH_FLOOR_MS,
-    waveTier, waveDifficulty, waveSpeedMult, waveParams, attackCooldownMs, telegraphMs,
+    waveTier, waveDifficulty, waveCooldownMult, waveSpeedMult, waveParams, attackCooldownMs, telegraphMs,
     isWaveComplete, waveRemaining, waveProgressLabel,
 } from '../src/waves.js';
 import { CONFIG } from '../src/config.js';
@@ -14,7 +14,7 @@ import { MAPS, MAP_ORDER } from '../src/data/maps.js';
 
 // ---------------------------------------------------------------- pure (Node)
 
-test('tiers: waves 1-10, 11-20, 21-30; each tier climbs slower; Endless holds at W30', () => {
+test('tiers: waves 1-10, 11-20, 21-30; each tier climbs slower; Endless HP keeps rising, speed holds at W30', () => {
     expect(WAVE_TIERS.map((t) => t.lastWave)).toEqual([10, 20, 30]);
     for (let w = 1; w <= 30; w++) expect(waveTier(w), `wave ${w}`).toBe(WAVE_TIERS[Math.floor((w - 1) / 10)]);
     expect(waveTier(45)).toBe(WAVE_TIERS[2]);
@@ -28,7 +28,7 @@ test('tiers: waves 1-10, 11-20, 21-30; each tier climbs slower; Endless holds at
     expect(waveSpeedMult(10)).toBeCloseTo(1.18, 12);
     expect(waveSpeedMult(20)).toBeCloseTo(1.3, 12);
     expect(waveSpeedMult(30)).toBeCloseTo(1.36, 12);
-    expect(waveDifficulty(99)).toBe(waveDifficulty(30));
+    expect(waveDifficulty(99)).toBeGreaterThan(waveDifficulty(30));
     expect(waveSpeedMult(99)).toBe(waveSpeedMult(30));
 });
 
@@ -38,7 +38,7 @@ test('caps: 6 / 8 / 10 / 12 enemies at once and 8 / 10 / 12 enemy shots by tier'
         const tier = Math.floor((w - 1) / 10);
         expect(p.maxConcurrent, `wave ${w}`).toBe(w <= ONBOARDING.lastWave ? ONBOARDING.maxConcurrent : [8, 10, 12][tier]);
         expect(p.maxProjectiles, `wave ${w}`).toBe([8, 10, 12][tier]);
-        expect(p.cooldownMult, `wave ${w}`).toBe([1, 0.9, 0.8][tier]);
+        expect(p.cooldownMult, `wave ${w}`).toBe(waveCooldownMult(w));
     }
 });
 
@@ -241,7 +241,7 @@ test.describe('live', () => {
         expect(r).toEqual({ w29: 12, w4: 8 });
     });
 
-    test('W30 regulars: full wind-up, tier-3 cooldown on the 400 ms floor, and a parry still gets its hit-stop', async ({ page }) => {
+    test('W30 regulars: full wind-up, band-3 cooldown on the 400 ms floor, and a parry still gets its hit-stop', async ({ page }) => {
         await boot(page);
         const r = await page.evaluate(async () => {
             const { CONFIG } = await import('/src/config.js');
@@ -269,9 +269,9 @@ test.describe('live', () => {
                 deflected: shot.deflected, hitstopMs, base: { tele: CONFIG.RUSHER_TELEGRAPH_MS, hitstop: CONFIG.DEFLECT_HITSTOP },
             };
         });
-        expect(r.cooldownMult).toBe(0.8);
+        expect(r.cooldownMult).toBeCloseTo(0.675, 9);
         expect(r.telegraph).toBe(r.base.tele);  // never shortened by the wave
-        expect(r.recover).toBe(400);            // 500 x 0.8, at the floor
+        expect(r.recover).toBe(400);            // 500 x 0.675 = 337, held at the floor
         expect(r.deflected).toBe(true);
         expect(r.hitstopMs).toBeCloseTo(r.base.hitstop, 6);
     });

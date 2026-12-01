@@ -178,6 +178,7 @@ export class GunnerEnemy {
         this.hp = CONFIG.GUNNER_HP;
         this.dead = false;
         this.speedMult = 1; // elites move faster
+        this.projSpeedMult = 1; // wave scaling (scaleForWave) speeds its shots up
 
         this.state = 'idle';
         this.stateTimer = 0;
@@ -288,8 +289,8 @@ export class GunnerEnemy {
             this.scene,
             this.sprite.x + this.aimDir.x * 20,
             this.sprite.y + this.aimDir.y * 20,
-            this.aimDir.x * CONFIG.BULLET_SPEED,
-            this.aimDir.y * CONFIG.BULLET_SPEED,
+            this.aimDir.x * CONFIG.BULLET_SPEED * this.projSpeedMult,
+            this.aimDir.y * CONFIG.BULLET_SPEED * this.projSpeedMult,
             { owner: this }
         );
         this.onBulletFired?.(bullet);
@@ -1115,6 +1116,7 @@ export class TurretEnemy {
         this.hp = CONFIG.TURRET_HP;
         this.dead = false;
         this.speedMult = 1; // elites move faster
+        this.projSpeedMult = 1;
 
         this.state = 'advance'; // 'advance' | 'charge'
         this.fireTimer = CONFIG.TURRET_FIRE_INTERVAL_MS;
@@ -1169,7 +1171,7 @@ export class TurretEnemy {
         const dx = player.sprite.x - ox;
         const dy = player.sprite.y - oy;
         const len = Math.hypot(dx, dy) || 1;
-        const speed = CONFIG.BULLET_SPEED * CONFIG.TURRET_SHOT_SPEED_MULT;
+        const speed = CONFIG.BULLET_SPEED * CONFIG.TURRET_SHOT_SPEED_MULT * this.projSpeedMult;
         const shot = new Bullet(this.scene, ox, oy, (dx / len) * speed, (dy / len) * speed, {
             size: CONFIG.BULLET_SIZE * CONFIG.TURRET_SHOT_SIZE_MULT,
             color: CONFIG.TURRET_SHOT_COLOR,
@@ -1277,8 +1279,8 @@ const scaleHp = (hp, mult) => Math.max(1, Math.ceil(hp * mult - 1e-9));
 /**
  * Wave scaling for a regular enemy, n = waveIndex (src/waves.js tiers): HP by
  * waveHpMult (x0.6 on waves 1-4), speed by waveSpeedMult and attack cooldowns by the
- * tier's cooldownMult (attackCooldownMs keeps the floor). Returns the damage
- * multiplier (waveDifficulty).
+ * band's cooldownMult (attackCooldownMs keeps the floor) and shot speed by
+ * projectileMult. Returns the damage multiplier (waveDamageMult).
  */
 export function scaleForWave(enemy, n) {
     const p = waveParams(n + 1);
@@ -1287,5 +1289,6 @@ export function scaleForWave(enemy, n) {
     if (typeof enemy.maxHp === 'number') enemy.maxHp = scaleHp(enemy.maxHp, mult);
     if (typeof enemy.speedMult === 'number') enemy.speedMult *= p.speedMult;
     enemy.cooldownMult = p.cooldownMult;
-    return p.difficulty;
+    enemy.projSpeedMult = p.projectileMult;
+    return p.damageMult;
 }

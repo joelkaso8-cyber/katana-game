@@ -39,7 +39,7 @@ import { MAPS } from '../data/maps.js';
 import { WARDEN_RULES } from '../data/biomeWaves.js';
 import { isBiomeRun, waveAt, wardenFor } from '../systems/BiomeWaves.js';
 import {
-    waveParams, waveDifficulty, fitQueue, wardenMapOf, POST_BOSS_HEAL_WAVES, POST_BOSS_HEAL_FRACTION,
+    waveParams, fitQueue, wardenMapOf, POST_BOSS_HEAL_WAVES, POST_BOSS_HEAL_FRACTION,
     BOSS_MINION_STAGGER_MS, BOSS_MINION_TYPES, isWaveComplete, waveProgressLabel,
 } from '../waves.js';
 import { createWarden, walkingWardenHeight } from '../wardens.js';
@@ -2509,7 +2509,7 @@ export class GameScene extends Phaser.Scene {
         this.waveBacklog = queue.slice(cap);
         this.spawnTelegraphed(queue.slice(0, cap), waveIndex);
         // Regular waves hit harder as the run goes on (Player.takeDamage applies it).
-        this.waveDamageMult = waveDifficulty(waveIndex + 1);
+        this.waveDamageMult = p.damageMult;
     }
 
     /** Backlogged enemies join one by one while the wave is under its maxConcurrent cap. */

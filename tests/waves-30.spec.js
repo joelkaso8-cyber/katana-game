@@ -249,7 +249,7 @@ test.describe('live', () => {
         expect(r.turret6).toBe(Math.ceil(r.base * (1 + 0.09 * 5))); // wave 6: 6 x 1.45 -> 9
         expect(r.spawned).toBe(4);
         expect(r.elites).toBe(1);
-        expect(r.dmg).toBeCloseTo(1.27, 9);
+        expect(r.dmg).toBeCloseTo(1.045, 9); // waveDamageMult(4)
     });
 
     test('boss minions: W15 brings at most 4, staggered; W20 none; caps 6 and 8 on W25 and W30', async ({ page }) => {

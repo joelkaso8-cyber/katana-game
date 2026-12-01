@@ -16,16 +16,26 @@ export const W10_WARDEN_WAVE = 10;
 export const BASE_DIFFICULTY = 1.0;
 
 // Three tiers: waves 1-10 teach, 11-20 build, 21-30 peak. Each wave adds its tier's
-// growth (HP and damage) and speedGrowth, so later tiers climb slower and W30 stays
-// fair. Higher tiers shorten attack cooldowns a step (never below
-// ATTACK_COOLDOWN_FLOOR_MS) and allow a few more enemies and enemy shots at once.
-// Past wave 30 (Endless) everything holds at the W30 values.
+// growth (enemy HP only) and speedGrowth, so later tiers climb slower: HP never turns
+// into a sponge. Tiers also allow a few more enemies and enemy shots at once.
+// Pressure comes from aggression instead (see the three bands below): attack
+// cadence, projectile speed and a small damage step. Past wave 30 (Endless) HP
+// keeps climbing by ENDLESS_GROWTH per wave and the rest holds at the W30 values.
 export const WAVE_TIERS = Object.freeze([
-    Object.freeze({ lastWave: 10, growth: 0.09, speedGrowth: 0.02, cooldownMult: 1, maxConcurrent: 8, maxProjectiles: 8 }),
-    Object.freeze({ lastWave: 20, growth: 0.06, speedGrowth: 0.012, cooldownMult: 0.9, maxConcurrent: 10, maxProjectiles: 10 }),
-    Object.freeze({ lastWave: 30, growth: 0.03, speedGrowth: 0.006, cooldownMult: 0.8, maxConcurrent: 12, maxProjectiles: 12 }),
+    Object.freeze({ lastWave: 10, growth: 0.09, speedGrowth: 0.02, maxConcurrent: 8, maxProjectiles: 8 }),
+    Object.freeze({ lastWave: 20, growth: 0.06, speedGrowth: 0.012, maxConcurrent: 10, maxProjectiles: 10 }),
+    Object.freeze({ lastWave: 30, growth: 0.03, speedGrowth: 0.006, maxConcurrent: 12, maxProjectiles: 12 }),
 ]);
 export const DIFFICULTY_GROWTH = WAVE_TIERS[0].growth;
+export const ENDLESS_GROWTH = 0.02;
+
+// Aggression bands: W1-5 fair onboarding, W6-15 the step change, W16-30 high pressure.
+// Per wave inside a band: damage (+ of base hit), attack cooldown (- of base), projectile speed (+).
+export const AGGRESSION_BANDS = Object.freeze([
+    Object.freeze({ lastWave: 5, damage: 0.015, cooldown: 0, projectile: 0 }),
+    Object.freeze({ lastWave: 15, damage: 0.01, cooldown: 0.025, projectile: 0.02 }),
+    Object.freeze({ lastWave: 30, damage: 0.005, cooldown: 0.005, projectile: 0.005 }),
+]);
 
 // Readability floors: no attack cooldown and no wind-up gets shorter than these at
 // any wave, so every attack still reads and can be parried.
@@ -70,17 +80,36 @@ function tieredGrowth(wave, key) {
     return total;
 }
 
-/** Non-boss HP and damage multiplier: 1 on wave 1, 1.81 on W10, 2.41 on W20, 2.71 on W30. */
+/**
+ * Non-boss HP multiplier: 1 on wave 1, 1.81 on W10, 2.41 on W20, 2.71 on W30, then
+ * +ENDLESS_GROWTH per wave (Endless and recycled bosses ask past W30): strictly rising.
+ */
 export function waveDifficulty(wave) {
-    return BASE_DIFFICULTY * (1 + tieredGrowth(wave, 'growth'));
+    return BASE_DIFFICULTY * (1 + tieredGrowth(wave, 'growth') + ENDLESS_GROWTH * Math.max(0, wave - WAVE_COUNT));
 }
+
+/** Sum of an AGGRESSION_BANDS field over waves 2..wave (holds at W30). */
+function bandSum(wave, key) {
+    let total = 0;
+    for (let w = 2; w <= clampWave(wave); w++) total += AGGRESSION_BANDS.find((b) => w <= b.lastWave)[key];
+    return total;
+}
+
+/** Damage multiplier on a regular enemy's hit: 1 on W1, 1.06 on W5, 1.16 on W15, 1.235 on W30. */
+export const waveDamageMult = (wave) => 1 + bandSum(wave, 'damage');
+
+/** Attack-cooldown multiplier: 1 through W5, 0.75 on W15, 0.70 on W25, 0.675 on W30 (the 400 ms floor still applies). */
+export const waveCooldownMult = (wave) => 1 - bandSum(wave, 'cooldown');
+
+/** Enemy projectile speed multiplier: 1 through W5, 1.2 on W15, 1.275 on W30. */
+export const waveProjectileMult = (wave) => 1 + bandSum(wave, 'projectile');
 
 /** Regular-enemy speed multiplier: 1.18 on W10, 1.30 on W20, 1.36 on W30. */
 export function waveSpeedMult(wave) {
     return 1 + tieredGrowth(wave, 'speedGrowth');
 }
 
-/** An attack cooldown scaled by a tier's cooldownMult, never below ATTACK_COOLDOWN_FLOOR_MS. */
+/** An attack cooldown scaled by waveCooldownMult, never below ATTACK_COOLDOWN_FLOOR_MS. */
 export function attackCooldownMs(baseMs, mult = 1) {
     return Math.max(ATTACK_COOLDOWN_FLOOR_MS, baseMs * mult);
 }
@@ -109,7 +138,9 @@ export function waveParams(wave) {
         kind: waveKind(wave),
         difficulty: waveDifficulty(wave),
         speedMult: waveSpeedMult(wave),
-        cooldownMult: tier.cooldownMult,
+        cooldownMult: waveCooldownMult(wave),
+        damageMult: waveDamageMult(wave),
+        projectileMult: waveProjectileMult(wave),
         maxProjectiles: tier.maxProjectiles,
         onboarding,
         hpScale: onboarding ? ONBOARDING.hpScale : 1,
