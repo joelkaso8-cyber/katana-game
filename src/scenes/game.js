@@ -48,6 +48,7 @@ import { BiomeHazards } from '../biomeHazards.js';
 import { ARCHETYPE_CLASSES } from '../archetypes.js';
 import { Hazards } from '../hazards.js';
 import { Arena } from '../arena.js';
+import * as economy from '../economy.js';
 import { Props } from '../props.js';
 import {
     loadUpgrades, effectiveStats, addShards, getShards, isAutomatedBrowser, shouldAutoSkip, getEquippedWeapon,
@@ -268,6 +269,13 @@ export class GameScene extends Phaser.Scene {
         this.shardsEarned = 0;
         this.shardsAwarded = false;
         this.runShards = 0;          // shards picked up / dropped this run, banked at the end
+        // Every in-run grant goes through economy.awardShards (src/economy.js) into this total.
+        this.shardSink = (n) => {
+            this.runShards += n;
+            // shardHoarder tracks the peak balance: banked shards plus this run's haul.
+            this.announceAchievements(recordShards(this.shards + this.runShards));
+        };
+        economy.bindShardSink(this.shardSink);
         this.shopActive = false;     // between-wave shard shop open
         this.shopResolve = null;
         this.shopBought = {};        // upgrade id -> times bought this run
@@ -463,6 +471,7 @@ export class GameScene extends Phaser.Scene {
         for (const pl of this.players) this.physics.add.collider(pl.sprite, this.hazards.barrierGroup);
         this.trails = [];        // VEX Afterimage trails
         this.events.once('shutdown', () => {
+            economy.unbindShardSink(this.shardSink);
             for (const pl of this.players) if (pl.abilityCtl) pl.abilityCtl.destroy();
             this.hooks.off('onDamaged', this.onHookDamaged, this);
             this.hooks.off('onParry', this.onHookParry, this);
@@ -1563,7 +1572,7 @@ export class GameScene extends Phaser.Scene {
         if (!b || b.done) return;
         b.done = true;
         b.progress = b.goal;
-        this.addRunShards(CONFIG.BOUNTY_REWARD);
+        this.addRunShards(CONFIG.BOUNTY_REWARD, { flat: true });
         audio.playShard();
         const ps = this.nearestPlayer(this.focusX(), this.player.sprite.y).sprite;
         this.vfx.floatText(ps.x, ps.y - 56, `+${CONFIG.BOUNTY_REWARD} BOUNTY`, '#66ffaa', 16);
@@ -1615,10 +1624,9 @@ export class GameScene extends Phaser.Scene {
         return CONFIG.SHARD_PICKUP_RADIUS * (this.perks.shardMagnet ? CONFIG.MAGNET_RADIUS_MULT : 1);
     }
 
-    addRunShards(n) {
-        this.runShards += n;
-        // shardHoarder tracks the peak balance: banked shards plus this run's haul.
-        this.announceAchievements(recordShards(this.shards + this.runShards));
+    /** One in-run Shard grant through the economy pipeline; returns what was credited. */
+    addRunShards(n, opts) {
+        return economy.awardShards(n, opts);
     }
 
     // ----- Achievements (save.js) -----
@@ -1667,22 +1675,22 @@ export class GameScene extends Phaser.Scene {
         const whole = Math.floor(amount + 1e-9);
         this.shardFraction = Math.max(0, amount - whole);
         if (whole <= 0) return;
-        this.addRunShards(whole);
-        this.vfx.floatText(enemy.sprite.x, enemy.sprite.y - enemy.height / 2 - 8, `+${whole}`, '#66e0ff', 15);
+        const got = this.addRunShards(whole);
+        if (got > 0) this.vfx.floatText(enemy.sprite.x, enemy.sprite.y - enemy.height / 2 - 8, `+${got}`, '#66e0ff', 15);
     }
 
     // Called by Props when the player touches a shard pickup.
     collectShard(x, y, value) {
-        this.addRunShards(value);
+        const got = this.addRunShards(value);
         this.vfx.shardBurst(x, y);
-        this.vfx.floatText(x, y - 12, `+${value}`, '#66e0ff', 14);
+        this.vfx.floatText(x, y - 12, `+${got}`, '#66e0ff', 14);
         audio.playShard();
     }
 
     // Called by Props when a chest is cut or touched: shards plus a heal or Overdrive.
     openChest(x, y) {
         const shards = randInt(CONFIG.CHEST_SHARDS_MIN, CONFIG.CHEST_SHARDS_MAX);
-        this.addRunShards(shards);
+        const got = this.addRunShards(shards);
         // Data-Cache tier, rolled per cache from the run seed: its bonus shards land after
         // a CACHE_REVEAL_MS beat (Space / Enter / click skips it, see skipCacheReveal).
         this.settleCacheReveal();
@@ -1690,7 +1698,7 @@ export class GameScene extends Phaser.Scene {
         this.lastCacheTier = tier.id;
         this.cacheReveal = { endsAt: this.runTime + CACHE_REVEAL_MS, tier, bonus: shards * (tier.shardMult - 1), x, y };
         this.vfx.shardBurst(x, y, 0xffd966, 18);
-        this.vfx.floatText(x, y - 16, `+${shards} SHARDS`, '#ffd966', 16);
+        this.vfx.floatText(x, y - 16, `+${got} SHARDS`, '#ffd966', 16);
         audio.playChest();
 
         const p = this.nearestPlayer(x, y); // co-op: the hero who opened it
@@ -1708,10 +1716,10 @@ export class GameScene extends Phaser.Scene {
         const r = this.cacheReveal;
         if (!r) return;
         this.cacheReveal = null;
-        if (r.bonus > 0) this.addRunShards(r.bonus);
+        const got = r.bonus > 0 ? this.addRunShards(r.bonus) : 0;
         const hex = `#${r.tier.flashColor.toString(16).padStart(6, '0')}`;
         this.vfx.shardBurst(r.x, r.y, r.tier.flashColor, 10 + 6 * r.tier.shardMult);
-        this.vfx.floatText(r.x, r.y - 40, `${r.tier.name} CACHE${r.bonus ? `  +${r.bonus}` : ''}`, hex, 18);
+        this.vfx.floatText(r.x, r.y - 40, `${r.tier.name} CACHE${got ? `  +${got}` : ''}`, hex, 18);
         if (audio[r.tier.sound]) audio[r.tier.sound]();
     }
 
@@ -2624,7 +2632,7 @@ export class GameScene extends Phaser.Scene {
                 if (!live()) return;
                 if (id === 'heal') {
                     for (const pl of this.livePlayers()) pl.hp = Math.min(pl.maxHp, pl.hp + Math.round(pl.maxHp * 0.4));
-                } else if (id === 'shards') this.addRunShards(40);
+                } else if (id === 'shards') this.addRunShards(40, { flat: true });
                 else if (id === 'draft') drafts += 1;
                 openNext();
             });
