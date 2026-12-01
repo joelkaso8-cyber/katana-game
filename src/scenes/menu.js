@@ -61,7 +61,6 @@ const GUIDE_CONTROLS = [
     ['Drop through', 'S / ↓'],
     ['Dash', 'SHIFT / right click'],
     ['Slash · parry', 'J / left click'],
-    ['Slow-mo (hold)', 'E'],
     ['Ability', 'Q  ·  controller Y'],
     ['Restart', 'R'],
     ['Mute', 'M'],
@@ -1545,7 +1544,7 @@ export class MenuScene extends Phaser.Scene {
         const c = this.buildPanel(COOP_W, COOP_H, COOP_ACCENT, () => this.closeCoop());
         const parts = [
             this.add.text(CX, COOP_TOP + 32, 'LOCAL CO-OP', { ...MONO, fontSize: '30px', fontStyle: 'bold', color: accent }).setOrigin(0.5),
-            this.add.text(CX, COOP_TOP + 66, 'Two heroes, one screen. Level, skills, perks, slow-mo and shards are shared.', {
+            this.add.text(CX, COOP_TOP + 66, 'Two heroes, one screen. Level, skills, perks and shards are shared.', {
                 ...MONO, fontSize: '13px', color: '#aab0bf',
             }).setOrigin(0.5),
             this.add.text(CX, COOP_TOP + COOP_H - 22, 'A on a controller joins  ·  START / SPACE begins  ·  ESC, B or click outside closes', {

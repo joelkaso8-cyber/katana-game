@@ -109,7 +109,6 @@ export class UIScene extends Phaser.Scene {
 
     init(data) {
         this.player = data.player;
-        this.timeController = data.timeController;
         this.gameScene = data.gameScene;
     }
 
@@ -130,12 +129,6 @@ export class UIScene extends Phaser.Scene {
             .rectangle(36, 94, BAR_W, BAR_H, 0x66e0ff)
             .setOrigin(0, 0.5);
 
-        this.add.text(36, 120, 'FOCUS', { ...MONO, fontSize: '12px', color: '#8899aa' });
-        this.add.rectangle(36, 144, BAR_W, BAR_H, 0x222831).setOrigin(0, 0.5);
-        this.focusFill = this.add
-            .rectangle(36, 144, BAR_W, BAR_H, 0x66ff88)
-            .setOrigin(0, 0.5);
-
         // Co-op: Player 2's HP and dash bars beside Player 1's (amber).
         this.player2 = this.gameScene && this.gameScene.player2 ? this.gameScene.player2 : null;
         if (this.player2) {
@@ -152,19 +145,19 @@ export class UIScene extends Phaser.Scene {
         this.buildAbilityRing();
 
         // Level + XP toward the next level
-        this.levelText = this.add.text(36, 170, 'LV 1', { ...MONO, fontSize: '12px', color: '#8899aa' });
-        this.add.rectangle(36, 194, BAR_W, 6, 0x222831).setOrigin(0, 0.5);
-        this.xpFill = this.add.rectangle(36, 194, BAR_W, 6, 0xffdd66).setOrigin(0, 0.5);
+        this.levelText = this.add.text(36, 120, 'LV 1', { ...MONO, fontSize: '12px', color: '#8899aa' });
+        this.add.rectangle(36, 144, BAR_W, 6, 0x222831).setOrigin(0, 0.5);
+        this.xpFill = this.add.rectangle(36, 144, BAR_W, 6, 0xffdd66).setOrigin(0, 0.5);
         this.xpFill.scaleX = 0;
 
-        this.fpsText = this.add.text(36, 212, 'FPS: --', {
+        this.fpsText = this.add.text(36, 162, 'FPS: --', {
             ...MONO,
             fontSize: '12px',
             color: '#7a8496',
         });
 
         // Perks picked this run, one per line.
-        this.perkText = this.add.text(36, 236, '', {
+        this.perkText = this.add.text(36, 186, '', {
             ...MONO,
             fontSize: '11px',
             color: '#8899aa',
@@ -245,7 +238,7 @@ export class UIScene extends Phaser.Scene {
             .text(
                 CONFIG.ARENA_WIDTH / 2,
                 CONFIG.ARENA_HEIGHT - 12,
-                'A/D Move  ·  SPACE Jump/Wall-Jump  ·  S Drop  ·  SHIFT/RMB Dash  ·  J/LMB Slash/Parry  ·  E Slow-Mo  ·  Q Ability  ·  R Restart',
+                'A/D Move  ·  SPACE Jump/Wall-Jump  ·  S Drop  ·  SHIFT/RMB Dash  ·  J/LMB Slash/Parry  ·  Q Ability  ·  R Restart',
                 { ...MONO, fontSize: '12px', color: '#7a8496' }
             )
             .setOrigin(0.5, 1);
@@ -332,12 +325,6 @@ export class UIScene extends Phaser.Scene {
         this.dashFill.setFillStyle(dashPct >= 1 ? 0x66e0ff : 0x4a5262);
 
         this.updateAbilityRing();
-
-        const focusPct = this.timeController.slowmoEnergy / (this.timeController.maxEnergy || 100);
-        this.focusFill.scaleX = focusPct;
-        this.focusFill.setFillStyle(
-            this.timeController.slowmoActive ? 0xaaffcc : 0x66ff88
-        );
 
         this.fpsText.setText(
             `FPS: ${Math.round(this.game.loop.actualFps)}  ·  ${this.game.loop.delta.toFixed(1)} ms`

@@ -412,7 +412,6 @@ export class GameScene extends Phaser.Scene {
         if (this.scene.isActive('UI')) this.scene.stop('UI');
         this.scene.launch('UI', {
             player: this.player,
-            timeController: this.timeController,
             gameScene: this,
         });
 
