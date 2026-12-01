@@ -58,6 +58,18 @@ async function startBiome(page, { hero = 'KAZE', map = 'NEON_ROOFTOPS', ability 
     });
 }
 
+/**
+ * startBiome clears wave 1; its wave break also calls offerShop. A test that forces the
+ * shop open (window.__NK_FORCE_MODAL__) first waits until a wave is live with enemies
+ * (no break pending), so the shop it opens is the only one.
+ */
+async function waitWaveBreakDone(page) {
+    await page.waitForFunction(() => {
+        const g = window.__NEON.scene.getScene('Game');
+        return g.waveState === 'active' && g.enemies.length > 0;
+    }, null, { timeout: 10_000 });
+}
+
 async function tap(page, key) {
     await page.keyboard.down(key);
     await page.waitForTimeout(60);
@@ -118,6 +130,7 @@ test('pause menu: ESC freezes the run, 4-7 flip saved toggles, ESC resumes; refu
     expect(await G(page, (g) => g.runTime)).toBeGreaterThan(open.t); // running again
 
     // Over an open shop the pause menu is refused.
+    await waitWaveBreakDone(page);
     await page.evaluate(() => {
         window.__NK_FORCE_MODAL__ = true;
         const g = window.__NEON.scene.getScene('Game');
@@ -358,6 +371,7 @@ test('shard shop: skipped under automation; forced open it sells run-only upgrad
     });
     expect(skipped).toEqual({ active: false, shards: 200 });
     // Forced: the panel opens and the run pauses.
+    await waitWaveBreakDone(page);
     await page.evaluate(() => {
         window.__NK_FORCE_MODAL__ = true;
         const g = window.__NEON.scene.getScene('Game');
@@ -395,6 +409,7 @@ test('shard shop: skipped under automation; forced open it sells run-only upgrad
 const settingsAll = (page) => page.evaluate(async () => (await import('/src/settings.js')).settings.all());
 
 async function openForcedShop(page, shards) {
+    await waitWaveBreakDone(page);
     await page.evaluate((n) => {
         window.__NK_FORCE_MODAL__ = true;
         const g = window.__NEON.scene.getScene('Game');
