@@ -407,8 +407,6 @@ export const CONFIG = {
     ARCANE_WAVE_RANGE: 280,
     ARCANE_WAVE_DAMAGE_MULT: 0.6,
     VAMPIRIC_PARRY_HEAL: 5,
-    VAMPIRIC_PARRY_FOCUS_PCT: 0.25,
-    CHRONOS_SIPHON_FOCUS_PCT: 0.15,
     SERVOS_SPEED_MULT: 1.2,
     SERVOS_DASH_COOLDOWN_MULT: 0.75,
     HEAVY_BLADE_DAMAGE_MULT: 1.25,
@@ -424,7 +422,6 @@ export const CONFIG = {
     SKILL_ARM_MS: 350,           // cards ignore input this long, so a held slash click can't pick one
 
     // Skill effects
-    CHRONOS_OVERFLOW_DRAIN_MULT: 0.5,
     SHARPENED_STEEL_RANGE_MULT: 1.2,
     VAMPIRIC_EDGE_HEAL_PCT: 0.1,
     DASH_MASTER_COOLDOWN_MULT: 0.5,
@@ -456,7 +453,6 @@ export const CONFIG = {
         SHARDS: 'neon_katana_shards',
         UPG_MAX_HP: 'neon_katana_upg_max_hp',
         UPG_DAMAGE: 'neon_katana_upg_damage',
-        UPG_SLOWMO: 'neon_katana_upg_slowmo',
         SOUND_MUTED: 'neon_katana_sound_muted',   // 1 = muted (M key)
         WEAPON_HEAVY_CLAYMORE: 'neon_katana_weapon_heavy_claymore', // 1 = unlocked
         WEAPON_TWIN_DAGGERS: 'neon_katana_weapon_twin_daggers',     // 1 = unlocked
@@ -544,7 +540,6 @@ export const CONFIG = {
     UPGRADE_MAX_LEVEL: 5,
     UPGRADE_HP_PER_LEVEL: 10,
     UPGRADE_DAMAGE_PER_LEVEL: 1,
-    UPGRADE_SLOWMO_PER_LEVEL: 0.2,
 };
 
 /** Chance that a normal enemy in wave `waveIndex` (0-based) spawns as an Elite. */

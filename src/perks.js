@@ -12,14 +12,8 @@ export const PERKS = [
     {
         id: 'vampiricParry',
         name: 'VAMPIRIC PARRY',
-        description: 'Parrying a shot heals 5 HP and refunds 25% focus.',
+        description: 'Parrying a shot heals 5 HP.',
         color: 0xff5566,
-    },
-    {
-        id: 'chronosSiphon',
-        name: 'CHRONOS SIPHON',
-        description: 'Kills restore 15% focus.',
-        color: 0x66ff88,
     },
     {
         id: 'overclockedServos',

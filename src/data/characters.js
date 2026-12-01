@@ -101,10 +101,9 @@ export const CHARACTERS = {
         passive: {
             id: 'OVERCLOCK',
             name: 'OVERCLOCK',
-            description: 'Any parry cuts ability cooldown by 1.5 s and refunds slow-mo energy.',
+            description: 'Any parry cuts ability cooldown by 1.5 s.',
             hooks: ['onParry'],
-            // focusRefund is a fraction of max slow-mo energy.
-            params: { abilityCooldownCutSec: 1.5, focusRefund: 0.15 },
+            params: { abilityCooldownCutSec: 1.5 },
         },
         unlock: { wave: 30, shards: 800 },
     },

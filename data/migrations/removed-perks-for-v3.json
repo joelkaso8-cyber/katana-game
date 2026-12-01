@@ -1,0 +1,42 @@
+{
+  "note": "Focus/slow-mo items removed in Order S (chore(perks)). Saves are NOT changed here; the save v3 migration reads this file. refundByOwned maps the owned value (level, or 1 for a binary perk) to the total Chronos Shards to refund. Run-only items are never saved, so they refund nothing.",
+  "perks": ["slowmoCapacity", "chronosSiphon", "chronosOverflow", "focus"],
+  "refundPerPerk": {
+    "slowmoCapacity": {
+      "name": "SLOW-MO CAPACITY",
+      "source": "src/upgrades.js",
+      "persisted": true,
+      "storageKey": "neon_katana_upg_slowmo",
+      "currency": "shards",
+      "maxLevel": 5,
+      "costPerLevel": [75, 75, 75, 75, 75],
+      "refundByOwned": { "0": 0, "1": 75, "2": 150, "3": 225, "4": 300, "5": 375 }
+    },
+    "chronosSiphon": {
+      "name": "CHRONOS SIPHON",
+      "source": "src/perks.js",
+      "persisted": false,
+      "binary": true,
+      "currency": "none",
+      "costPerLevel": [0],
+      "refundByOwned": { "0": 0, "1": 0 }
+    },
+    "chronosOverflow": {
+      "name": "CHRONOS OVERFLOW",
+      "source": "src/skills.js",
+      "persisted": false,
+      "binary": true,
+      "currency": "none",
+      "costPerLevel": [0],
+      "refundByOwned": { "0": 0, "1": 0 }
+    },
+    "focus": {
+      "name": "FOCUS",
+      "source": "src/data/shop.js",
+      "persisted": false,
+      "currency": "runShards",
+      "costPerLevel": [20, 30, 45],
+      "refundByOwned": { "0": 0 }
+    }
+  }
+}

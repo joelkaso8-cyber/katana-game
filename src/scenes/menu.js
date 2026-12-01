@@ -137,6 +137,10 @@ const ROW_W = 760;
 const ROW_H = 68;
 const ROW_TOP = 262;
 const ROW_GAP = 14;
+// The upgrade block keeps its three-row height (START MISSION and the buttons below
+// never move); fewer upgrades sit centred in it.
+const UPGRADE_SLOTS = 3;
+const rowY = (i) => ROW_TOP + ((UPGRADE_SLOTS - UPGRADES.length) * (ROW_H + ROW_GAP)) / 2 + i * (ROW_H + ROW_GAP);
 
 // Armory panel
 // Up to four weapon cards (weapons.js WEAPON_ORDER) fit across the 1280 px view in
@@ -236,7 +240,7 @@ export class MenuScene extends Phaser.Scene {
 
         this.rows = UPGRADES.map((u, i) => this.buildRow(u, i));
 
-        const startY = ROW_TOP + UPGRADES.length * (ROW_H + ROW_GAP) + 46;
+        const startY = ROW_TOP + UPGRADE_SLOTS * (ROW_H + ROW_GAP) + 46;
         this.startBtn = this.add
             .rectangle(CX, startY, 340, 52, 0x11151d)
             .setStrokeStyle(2, 0x66e0ff)
@@ -348,8 +352,8 @@ export class MenuScene extends Phaser.Scene {
         const touch = touchControlsEnabled();
         this.add
             .text(CX, CONFIG.ARENA_HEIGHT - 28, touch
-                ? 'Tap a button  ·  in a run: ◀ ▶ move, JUMP, SLASH, DASH, SLOW (hold)  ·  tap START MISSION'
-                : '1 / 2 / 3 BUY  ·  H heat  ·  A armory  ·  T records  ·  I guide  ·  C co-op  ·  K hero  ·  M sound  ·  D daily  ·  SPACE start', {
+                ? 'Tap a button  ·  in a run: ◀ ▶ move, JUMP, SLASH, DASH, ABILITY  ·  tap START MISSION'
+                : `${UPGRADES.map((_, i) => i + 1).join(' / ')} BUY  ·  H heat  ·  A armory  ·  T records  ·  I guide  ·  C co-op  ·  K hero  ·  M sound  ·  D daily  ·  SPACE start`, {
                 ...MONO, fontSize: '13px', color: '#7a8496',
             })
             .setOrigin(0.5);
@@ -445,7 +449,7 @@ export class MenuScene extends Phaser.Scene {
     }
 
     buildRow(upgrade, i) {
-        const y = ROW_TOP + i * (ROW_H + ROW_GAP);
+        const y = rowY(i);
         const left = CX - ROW_W / 2;
         this.add.rectangle(left, y, ROW_W, ROW_H, 0x0a0c11, 0.92).setOrigin(0).setStrokeStyle(1, 0x2a3242);
 
@@ -476,7 +480,6 @@ export class MenuScene extends Phaser.Scene {
         const now = {
             maxHp: `${stats.maxHp} HP`,
             damage: `${stats.damage} per hit`,
-            slowmoCapacity: `${Math.round(stats.slowmoMax)}% focus`,
         };
         this.shardText.setText(`CHRONOS SHARDS  ${shards}`);
         if (this.armoryLabel) {

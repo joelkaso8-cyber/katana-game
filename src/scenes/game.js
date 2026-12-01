@@ -292,7 +292,7 @@ export class GameScene extends Phaser.Scene {
         this.oneWayPlatforms = this.arena.oneWay;
         this.props = new Props(this);
 
-        this.timeController = new TimeController(this, { maxEnergy: this.stats.slowmoMax });
+        this.timeController = new TimeController(this);
         this.vfx = new VFXManager(this);
         this.cameras.main.resetFX(); // no shake/flash carried over from a previous run
         // Cyber Arena: the parry -> i-frames -> damage order for hits on the heroes,
@@ -712,7 +712,7 @@ export class GameScene extends Phaser.Scene {
         this.emberMines = [];
     }
 
-    /** OVERCLOCK (Nyx): any parry cuts the ability cooldown and refunds slow-mo energy. */
+    /** OVERCLOCK (Nyx): any parry cuts the ability cooldown. */
     onHookParry({ player: pl, kind, bullet }) {
         this.runStats.parries++;
         // SPECTRAL ECHO (Wraith): the parried shot hits for double.
@@ -720,7 +720,6 @@ export class GameScene extends Phaser.Scene {
         if (!pl || pl.passive !== 'OVERCLOCK') return;
         const P = PASSIVES.OVERCLOCK;
         if (pl.abilities.has('ability')) pl.abilities.reduce('ability', P.abilityCooldownCutSec * 1000);
-        this.refundFocus(P.focusRefund);
     }
 
     /** TWIN KUNAI: every Nth landed slash hit throws a piercing kunai forward. */
@@ -767,12 +766,12 @@ export class GameScene extends Phaser.Scene {
     }
 
     /**
-     * Cyber Arena weapon traits on a landed slash: NEON KATANA refunds slow-mo energy,
-     * CHRONO BLADE winds the ability cooldown back, GRAVITY DAGGER tugs nearby enemies in.
+     * Cyber Arena weapon traits on a landed slash: NEON KATANA winds the dash cooldown
+     * back, CHRONO BLADE the ability cooldown, GRAVITY DAGGER tugs nearby enemies in.
      */
     cyberWeaponTrait(pl, enemy) {
         const sp = this.weapon.special;
-        if (sp.trait === 'neonCharge') this.refundFocus(sp.params.focusRefund);
+        if (sp.trait === 'neonCharge') pl.abilities.reduce('dash', sp.params.dashRefundMs);
         else if (sp.trait === 'chronoRefund' && pl.abilities.has('ability')) pl.abilities.reduce('ability', sp.params.chronoRefundMs);
         else if (sp.trait === 'gravityPull' && enemy && !enemy.dead) this.gravityPull(enemy, sp.params);
     }
@@ -1493,7 +1492,6 @@ export class GameScene extends Phaser.Scene {
             if (!pl.skills.vampiricEdge || pl.hp <= 0) continue;
             pl.hp = Math.min(pl.maxHp, pl.hp + pl.maxHp * CONFIG.VAMPIRIC_EDGE_HEAL_PCT);
         }
-        if (this.perks.chronosSiphon) this.refundFocus(CONFIG.CHRONOS_SIPHON_FOCUS_PCT);
 
         // Stage bosses fall like any enemy; the last one ends the run on the spot.
         if (enemy.type === 'boss') {
@@ -1780,16 +1778,10 @@ export class GameScene extends Phaser.Scene {
         e.sprite.body.velocity.x *= CONFIG.HEAVY_BLADE_KNOCKBACK_MULT;
     }
 
-    refundFocus(pct) {
-        const tc = this.timeController;
-        tc.slowmoEnergy = Math.min(tc.maxEnergy, tc.slowmoEnergy + tc.maxEnergy * pct);
-    }
-
     onProjectileParried(pl = this.player) {
         this.bumpCombo();
         if (this.perks.vampiricParry && pl.hp > 0) {
             pl.hp = Math.min(pl.maxHp, pl.hp + CONFIG.VAMPIRIC_PARRY_HEAL);
-            this.refundFocus(CONFIG.VAMPIRIC_PARRY_FOCUS_PCT);
         }
     }
 
@@ -1867,7 +1859,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     /**
-     * Pauses the run like dialogue does (physics, runTime, slow-mo energy, and the
+     * Pauses the run like dialogue does (physics, runTime and the
      * scene clock so spawns and wave comms wait) and asks the UI for a pick.
      * Without a ready UI scene it picks the first offer at once and never pauses.
      */
@@ -1916,9 +1908,6 @@ export class GameScene extends Phaser.Scene {
     applySkill(id) {
         if (!(id in this.player.skills)) return;
         for (const pl of this.players) pl.skills[id] = true; // co-op: the team shares skills
-        if (id === 'chronosOverflow') {
-            this.timeController.drainMultiplier = CONFIG.CHRONOS_OVERFLOW_DRAIN_MULT;
-        }
         this.events.emit('skill-applied', id);
     }
 
@@ -2017,8 +2006,6 @@ export class GameScene extends Phaser.Scene {
             for (const pl of this.players) pl.dashCooldownMult *= 0.9;
         } else if (id === 'edge') {
             this.shopDamageMult += 0.15;
-        } else if (id === 'focus') {
-            this.timeController.rechargeMult *= 1.2;
         }
         this.events.emit('shop-update', { offers: this.shopOffers(), shards: this.runShards });
         return 'bought';

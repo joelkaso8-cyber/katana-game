@@ -18,13 +18,6 @@ export const UPGRADES = [
         cost: 100,
         storageKey: CONFIG.STORAGE_KEYS.UPG_DAMAGE,
     },
-    {
-        id: 'slowmoCapacity',
-        name: 'SLOW-MO CAPACITY',
-        perLevel: '+20% focus',
-        cost: 75,
-        storageKey: CONFIG.STORAGE_KEYS.UPG_SLOWMO,
-    },
 ];
 
 // navigator.webdriver is true under Playwright: tests skip the menu.
@@ -57,7 +50,7 @@ export function addShards(amount) {
     return total;
 }
 
-/** { maxHp, damage, slowmoCapacity } purchased levels, each 0..UPGRADE_MAX_LEVEL. */
+/** { maxHp, damage } purchased levels, each 0..UPGRADE_MAX_LEVEL. */
 export function loadUpgrades() {
     const levels = {};
     for (const u of UPGRADES) levels[u.id] = readCount(u.storageKey, CONFIG.UPGRADE_MAX_LEVEL);
@@ -69,7 +62,6 @@ export function effectiveStats(levels = loadUpgrades()) {
     return {
         maxHp: CONFIG.PLAYER_MAX_HP + levels.maxHp * CONFIG.UPGRADE_HP_PER_LEVEL,
         damage: 1 + levels.damage * CONFIG.UPGRADE_DAMAGE_PER_LEVEL,
-        slowmoMax: 100 * (1 + levels.slowmoCapacity * CONFIG.UPGRADE_SLOWMO_PER_LEVEL),
     };
 }
 

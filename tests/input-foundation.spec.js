@@ -53,10 +53,10 @@ test('controller focus: D-pad moves the ring, A presses, B closes, held D-pad re
         return { ctx: m.focusCtx, index: m.focusIndex, modal: m.activeModal, ring: m.focusRing.visible, moves: m.focusMoves };
     });
 
-    // Focus starts on START MISSION (after the three BUY buttons); the ring sits on it.
+    // Focus starts on START MISSION (after the two BUY buttons); the ring sits on it.
     await page.waitForTimeout(150);
     let s = await st();
-    expect(s).toMatchObject({ ctx: 'main', index: 3, ring: true, modal: null });
+    expect(s).toMatchObject({ ctx: 'main', index: 2, ring: true, modal: null });
     const onStart = await page.evaluate(() => {
         const m = window.__NEON.scene.getScene('MenuScene');
         return Math.abs(m.focusRing.x - m.startBtn.x) < 1 && Math.abs(m.focusRing.y - m.startBtn.y) < 1;
@@ -66,7 +66,7 @@ test('controller focus: D-pad moves the ring, A presses, B closes, held D-pad re
     // Right twice: CO-OP, HEAT. A opens the Heat panel with focus on the chosen level.
     await press(page, B.RIGHT);
     await press(page, B.RIGHT);
-    expect((await st()).index).toBe(5);
+    expect((await st()).index).toBe(4);
     await press(page, B.A);
     s = await st();
     expect(s).toMatchObject({ modal: 'heat', ctx: 'heat', index: 0 });
@@ -87,7 +87,7 @@ test('controller focus: D-pad moves the ring, A presses, B closes, held D-pad re
     await setButton(page, B.A, false);
     s = await st();
     expect(s.modal).toBeNull();
-    expect(s.index).toBe(5); // back on HEAT
+    expect(s.index).toBe(4); // back on HEAT
     await page.waitForTimeout(200);
     await press(page, B.A);
     expect((await st()).modal).toBe('heat');

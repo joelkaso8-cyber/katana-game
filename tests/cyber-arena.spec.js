@@ -246,7 +246,7 @@ test('Deflect: parry beats i-frames, shots fly back, a melee attacker is stunned
 
 // ---------------------------------------------------------------- weapons + dash + sparks
 
-test('weapon traits: Neon Katana refunds slow-mo, Chrono Blade cuts the ability clock, Gravity Dagger pulls enemies in', async ({ page }) => {
+test('weapon traits: Neon Katana cuts the dash clock, Chrono Blade cuts the ability clock, Gravity Dagger pulls enemies in', async ({ page }) => {
     const errors = trackErrors(page);
     await startRun(page, { character: 'SWORDSMAN', weapon: 'CHRONO_BLADE', ability: 'DEFLECT', biome: 'BIO_LAB' });
     const r = await page.evaluate(async () => {
@@ -261,13 +261,12 @@ test('weapon traits: Neon Katana refunds slow-mo, Chrono Blade cuts the ability 
         const before = pl.abilities.remaining('ability');
         hit();
         out.chrono = before - pl.abilities.remaining('ability');
-        // Neon Katana: +4% slow-mo energy.
+        // Neon Katana: dash cooldown -150 ms per landed cut.
         g.weapon = WEAPONS.NEON_KATANA;
-        const tc = g.timeController;
-        tc.slowmoEnergy = 50;
+        pl.abilities.use('dash');
+        const dashBefore = pl.abilities.remaining('dash');
         hit();
-        out.neon = Math.round((tc.slowmoEnergy - 50) * 100) / 100;
-        out.max = tc.maxEnergy;
+        out.neon = dashBefore - pl.abilities.remaining('dash');
         // Gravity Dagger: a grounded enemy 150 px away is tugged 36 px toward the target.
         g.weapon = WEAPONS.GRAVITY_DAGGER;
         const other = g.enemies[1];
@@ -280,7 +279,7 @@ test('weapon traits: Neon Katana refunds slow-mo, Chrono Blade cuts the ability 
         return out;
     });
     expect(r.chrono).toBe(400);
-    expect(r.neon).toBeCloseTo(r.max * 0.04, 5);
+    expect(r.neon).toBe(150);
     expect(r.pull).toBeCloseTo(36, 0);
     expect(r.pulled).toBe(1);
     expect(errors).toEqual([]);

@@ -1,14 +1,8 @@
 import { rand } from './systems/Rng.js';
 // In-run skills offered on level-up. `id` is the key in player.skills; the
-// effect itself lives where the stat is used (player.js, timeController.js,
-// GameScene.registerKill), each reading CONFIG for its number.
+// effect itself lives where the stat is used (player.js, GameScene.registerKill),
+// each reading CONFIG for its number.
 export const SKILLS = [
-    {
-        id: 'chronosOverflow',
-        name: 'CHRONOS OVERFLOW',
-        description: 'Slow-mo drains 50% slower.',
-        color: 0x66ff88,
-    },
     {
         id: 'sharpenedSteel',
         name: 'SHARPENED STEEL',

@@ -140,7 +140,8 @@ test('a v1 save migrates to v2 on boot with every v1 key preserved', async ({ pa
     expect(s.weapons).toEqual({ KATANA: true, HEAVY_CLAYMORE: true, TWIN_DAGGERS: false, RAIL_SPEAR: false, NEON_KATANA: true, CHRONO_BLADE: true, GRAVITY_DAGGER: true });
     expect(s.equipped).toBe('HEAVY_CLAYMORE');
     expect(s.shards).toBe(320);
-    expect(s.upgrades).toEqual({ maxHp: 3, damage: 1, slowmoCapacity: 5 });
+    // SLOW-MO CAPACITY is gone; its v1 key stays untouched for the v3 refund (data/migrations).
+    expect(s.upgrades).toEqual({ maxHp: 3, damage: 1 });
     expect(s.muted).toBe(true);
     expect(s.record).toEqual({
         schemaVersion: 2,

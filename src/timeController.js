@@ -1,13 +1,8 @@
-// Hit-stop: a short real-time freeze of physics and tweens on big hits. The focus
-// energy pool below is still read by run upgrades until those are removed.
+// Hit-stop: a short real-time freeze of physics and tweens on big hits.
 export class TimeController {
-    constructor(scene, { maxEnergy = 100 } = {}) {
+    constructor(scene) {
         this.scene = scene;
-        this.maxEnergy = maxEnergy;
-        this.slowmoEnergy = maxEnergy;
         this.hitstopEndRealTime = 0;
-        this.drainMultiplier = 1;
-        this.rechargeMult = 1;
     }
 
     triggerHitstop(ms) {

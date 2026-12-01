@@ -106,7 +106,7 @@ export const WEAPONS = {
         id: 'NEON_KATANA',
         name: 'NEON KATANA',
         cost: 0,
-        blurb: 'Cyan edge, pink sparks. Every cut charges slow-mo.',
+        blurb: 'Cyan edge, pink sparks. Every cut recharges your dash.',
         damage: 1, reach: 1.33, cooldown: 1, knockback: 1, tint: 0x00f0ff, comboGain: 1, moveSpeed: 1,
         hitStopMs: 40, accent: 0xff007f,
         comboChain: [
@@ -119,8 +119,8 @@ export const WEAPONS = {
         special: {
             trait: 'neonCharge',
             hook: 'onHit',
-            description: 'Every landed cut refunds 4% slow-mo energy.',
-            params: { focusRefund: 0.04 },
+            description: 'Every landed cut takes 150 ms off the dash cooldown.',
+            params: { dashRefundMs: 150 },
         },
     },
     CHRONO_BLADE: {

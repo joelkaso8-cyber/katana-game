@@ -214,18 +214,16 @@ test('KINETIC ARMOR (Titan-09): hits taken and parried both count; every 3rd fir
     expect(errors).toEqual([]);
 });
 
-test('OVERCLOCK (Nyx): a parry cuts the ability cooldown by 1.5 s and refunds 15% slow-mo energy', async ({ page }) => {
+test('OVERCLOCK (Nyx): a parry cuts the ability cooldown by 1.5 s', async ({ page }) => {
     const errors = trackErrors(page);
     await runAs(page, 'NYX');
     const out = await page.evaluate(() => {
         const g = window.__NEON.scene.getScene('Game');
         const p = g.player;
-        const tc = g.timeController;
         const [e, far] = g.enemies;
         far.sprite.body.reset(2250, 600);
         p.abilities.use('ability');
         const before = p.abilities.remaining('ability');
-        tc.slowmoEnergy = 0;
         e.hp = 100;
         e.invincibleUntil = 0;
         e.state = 'telegraph';
@@ -234,11 +232,10 @@ test('OVERCLOCK (Nyx): a parry cuts the ability cooldown by 1.5 s and refunds 15
         p.slashHits = new Set();
         g.checkSlashHitsFor(p);
         p.slashState = 'idle';
-        return { ability: g.runConfig.abilityId, before, after: p.abilities.remaining('ability'), energy: tc.slowmoEnergy / tc.maxEnergy };
+        return { ability: g.runConfig.abilityId, before, after: p.abilities.remaining('ability') };
     });
     expect(out.ability).toBe('GRAVITY_WELL'); // Nyx's starting ability (no ability saved yet)
     expect(out.before - out.after).toBe(1500);
-    expect(out.energy).toBeCloseTo(0.15, 6);
     expect(errors).toEqual([]);
 });
 

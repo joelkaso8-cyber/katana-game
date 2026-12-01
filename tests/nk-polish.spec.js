@@ -366,24 +366,23 @@ test('shard shop: skipped under automation; forced open it sells run-only upgrad
         g.offerShop().then(() => { window.__shopDone = true; });
     });
     await page.waitForFunction(() => !!window.__NEON.scene.getScene('UI').shopPanel);
-    const before = await G(page, (g) => ({ world: g.physics.world.isPaused, maxHp: g.player.maxHp, dmg: g.playerDamage(), dashMult: g.player.dashCooldownMult, recharge: g.timeController.rechargeMult }));
+    const before = await G(page, (g) => ({ world: g.physics.world.isPaused, maxHp: g.player.maxHp, dmg: g.playerDamage(), dashMult: g.player.dashCooldownMult }));
     expect(before.world).toBe(true);
-    for (const k of ['1', '2', '3', '4']) await page.keyboard.press(k);   // 25 + 20 + 30 + 20 = 95
+    for (const k of ['1', '2', '3']) await page.keyboard.press(k);   // 25 + 20 + 30 = 75
     const after = await G(page, (g, u) => ({
         shards: g.runShards, maxHp: g.player.maxHp, dmg: g.playerDamage(), dashMult: g.player.dashCooldownMult,
-        recharge: g.timeController.rechargeMult, bought: g.shopBought, vitalityPrice: g.shopPrice('vitality'),
+        bought: g.shopBought, vitalityPrice: g.shopPrice('vitality'),
         purse: u.shopPanel.purse.text,
     }));
-    expect(after.shards).toBe(5);
+    expect(after.shards).toBe(25);
     expect(after.maxHp).toBe(before.maxHp + 10);
     expect(after.dmg).toBeCloseTo(before.dmg * 1.15, 6);
     expect(after.dashMult).toBeCloseTo(before.dashMult * 0.9, 6);
-    expect(after.recharge).toBeCloseTo(before.recharge * 1.2, 6);
-    expect(after.bought).toEqual({ vitality: 1, quickstep: 1, edge: 1, focus: 1 });
+    expect(after.bought).toEqual({ vitality: 1, quickstep: 1, edge: 1 });
     expect(after.vitalityPrice).toBe(38);                                // 25 x 1.5
-    expect(after.purse).toBe('◆ 5');
-    await page.keyboard.press('1');                                      // can't afford: nothing changes
-    expect(await G(page, (g) => g.runShards)).toBe(5);
+    expect(after.purse).toBe('◆ 25');
+    await page.keyboard.press('1');                                      // 38 > 25, can't afford: nothing changes
+    expect(await G(page, (g) => g.runShards)).toBe(25);
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => window.__shopDone === true);
     expect(await G(page, (g, u) => ({ active: g.shopActive, world: g.physics.world.isPaused, panel: !!u.shopPanel })))
@@ -419,8 +418,8 @@ const freshRun = (page, id) => page.waitForFunction((prev) => {
 
 const shopState = (page) => G(page, (g) => ({
     bought: g.shopBought, dmgMult: g.shopDamageMult, dashMult: g.player.dashCooldownMult,
-    recharge: g.timeController.rechargeMult, maxHp: g.player.maxHp, runShards: g.runShards,
-    prices: ['vitality', 'quickstep', 'edge', 'focus'].map((id) => g.shopPrice(id)), shopActive: g.shopActive,
+    maxHp: g.player.maxHp, runShards: g.runShards,
+    prices: ['vitality', 'quickstep', 'edge'].map((id) => g.shopPrice(id)), shopActive: g.shopActive,
 }));
 
 test('shard shop: purchases and rising prices reset on RESTART RUN and MAIN MENU, are never saved; ESC that closes the shop does not pause', async ({ page }) => {
@@ -429,16 +428,16 @@ test('shard shop: purchases and rising prices reset on RESTART RUN and MAIN MENU
     await seed(page);
     await startBiome(page);
     const base = await shopState(page);
-    expect(base).toMatchObject({ bought: {}, dmgMult: 1, dashMult: 1, recharge: 1, prices: [25, 20, 30, 20], shopActive: false });
+    expect(base).toMatchObject({ bought: {}, dmgMult: 1, dashMult: 1, prices: [25, 20, 30], shopActive: false });
     const dump = () => page.evaluate(() => JSON.stringify(Object.keys(localStorage).sort().map((k) => [k, localStorage.getItem(k)])));
 
-    // Buy every upgrade, VITALITY twice: 25 + 38 + 20 + 30 + 20 = 133.
+    // Buy every upgrade, VITALITY twice: 25 + 38 + 20 + 30 = 113.
     await openForcedShop(page, 200);
     const stored = await dump();
-    for (const k of ['1', '1', '2', '3', '4']) await page.keyboard.press(k);
+    for (const k of ['1', '1', '2', '3']) await page.keyboard.press(k);
     const bought = await shopState(page);
-    expect(bought.bought).toEqual({ vitality: 2, quickstep: 1, edge: 1, focus: 1 });
-    expect(bought.prices).toEqual([56, 30, 45, 30]);
+    expect(bought.bought).toEqual({ vitality: 2, quickstep: 1, edge: 1 });
+    expect(bought.prices).toEqual([56, 30, 45]);
     expect(bought.maxHp).toBe(base.maxHp + 20);
     expect(await dump()).toBe(stored);                                    // buying writes nothing
     expect(stored).not.toMatch(/shop|vitality|quickstep/i);
@@ -466,7 +465,7 @@ test('shard shop: purchases and rising prices reset on RESTART RUN and MAIN MENU
     await pauseAndPick(page, '3');
     await freshRun(page, id);
     const next = await shopState(page);
-    expect(next).toMatchObject({ bought: {}, dmgMult: 1, dashMult: 1, recharge: 1, prices: [25, 20, 30, 20], runShards: 0, shopActive: false });
+    expect(next).toMatchObject({ bought: {}, dmgMult: 1, dashMult: 1, prices: [25, 20, 30], runShards: 0, shopActive: false });
     expect(await dump()).not.toMatch(/shop|vitality|quickstep/i);
     expect(problems).toEqual([]);
 });
