@@ -77,8 +77,8 @@ export const WAVE_COMMS = {
         id: 'comms-10', pauseRun: true, skippable: true,
         lines: [
             { speaker: 'GUARD', text: "Foundry deck's gone quiet. Something's moving between the frames—" },
-            { speaker: 'VANCE', text: "That's no warden, Zero. It's a Chronos Phantom. Your own echo, running on borrowed seconds." },
-            { speaker: 'VANCE', text: "It dashes, it fires in threes, and it steps in behind you. Keep turning." },
+            { speaker: 'VANCE', text: "A Neon Sentinel. A warden I built to hold the foundry deck." },
+            { speaker: 'VANCE', text: "It aims, it sweeps a laser across the floor, and it drops steel from above. Watch the floor marks." },
         ],
     },
     11: {
@@ -113,7 +113,8 @@ export const WAVE_COMMS = {
     20: {
         id: 'comms-20', pauseRun: true, skippable: true,
         lines: [
-            { speaker: 'VANCE', text: "The Phantom again. Stronger. It learned from the last time." },
+            { speaker: 'VANCE', text: "That's no warden, Zero. It's a Chronos Phantom. Your own echo, running on borrowed seconds." },
+            { speaker: 'VANCE', text: "It dashes, it fires in threes, and it steps in behind you. Keep turning." },
             { speaker: 'ZERO',  text: "It learned from me." },
         ],
     },

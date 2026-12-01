@@ -20,10 +20,12 @@ import { firstKeyEvent } from '../keyonce.js';
 import { CHARACTERS as CHARACTER_DATA } from '../data/characters.js';
 import { WEAPONS } from '../data/weapons.js';
 import { ABILITIES } from '../data/abilities.js';
-import { MAPS, BIOME_OPTIONS, WARDEN_EVERY_WAVES } from '../data/maps.js';
+import { MAPS, BIOME_OPTIONS } from '../data/maps.js';
+import { WAVE_COUNT, W10_WARDEN_WAVE, BOSS_WAVES } from '../waves.js';
 import { unlockText } from '../characters.js';
 import { drawAbilityIcon } from './ui.js';
 import { addBloom, addGlow } from '../vfx/glow.js';
+import { startNewRun } from '../runState.js';
 import {
     LOADOUT_SLOTS, loadoutOptions, availability, getLoadout, saveLoadout, randomLoadout, resolveRunConfig,
 } from '../loadout.js';
@@ -144,7 +146,7 @@ function biomeView(id) {
         name: m.name, subtitle: `WARDEN: ${m.biomeWarden.name}`, color: m.palette.accent,
         bars: [{ label: 'GRAVITY', value: m.atmosphere.gravityScale / maxOf(all, (x) => x.atmosphere.gravityScale), text: `x${m.atmosphere.gravityScale}` }],
         lines: [m.description, '', `Hazards: ${m.hazards.map((h) => h.type.replace(/([A-Z])/g, ' $1').toLowerCase()).join(', ')}`,
-            `Warden every ${WARDEN_EVERY_WAVES} waves`],
+            `${WAVE_COUNT} waves  ·  Warden on ${W10_WARDEN_WAVE}  ·  bosses on ${BOSS_WAVES.join('/')}`],
     };
 }
 
@@ -468,6 +470,7 @@ export class LoadoutScene extends Phaser.Scene {
         const runConfig = resolveRunConfig(saved);
         this.registry.set('runConfig', runConfig);
         audio.playSpawn();
+        startNewRun();
         this.scene.start('Game', { runConfig });
         return true;
     }

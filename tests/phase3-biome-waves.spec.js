@@ -4,6 +4,7 @@ import { test, expect } from '@playwright/test';
 import { BIOME_WAVES, ENDLESS_WAVES, SPAWNABLE, WARDEN_RULES, PORTAL } from '../src/data/biomeWaves.js';
 import { MAPS, MAP_ORDER, BIOME_OPTIONS, WARDEN_EVERY_WAVES } from '../src/data/maps.js';
 import { waveAt, wardenFor, isBiomeRun } from '../src/systems/BiomeWaves.js';
+import { WAVE_COUNT, BOSS_WAVES, W10_WARDEN_WAVE, bossCadence } from '../src/waves.js';
 
 const finite = (mapId) => ({ mode: 'biome', mapId, rotation: [] });
 const endless = () => {
@@ -12,30 +13,32 @@ const endless = () => {
 };
 const count = (w) => Object.values(w.enemies).reduce((a, b) => a + b, 0);
 
-test('every biome has a finite list: a Warden every WARDEN_EVERY_WAVES waves, ending on one', () => {
+test('every biome authors six fight templates of spawnable enemies', () => {
     expect(Object.keys(BIOME_WAVES).sort()).toEqual([...MAP_ORDER].sort());
     for (const id of MAP_ORDER) {
-        const list = BIOME_WAVES[id].waves;
-        expect(list.length % WARDEN_EVERY_WAVES).toBe(0);
+        const list = BIOME_WAVES[id].fights;
+        expect(list).toHaveLength(6);
         list.forEach((w, i) => {
-            expect(!!w.warden, `${id} wave ${i + 1}`).toBe((i + 1) % WARDEN_EVERY_WAVES === 0);
-            if (!w.warden) {
-                for (const t of Object.keys(w.enemies)) expect(SPAWNABLE, `${id} wave ${i + 1}`).toContain(t);
-                expect(w.elite).toBeGreaterThanOrEqual(0);
-            }
+            expect(w.warden, `${id} fight ${i + 1}`).toBeUndefined();
+            for (const t of Object.keys(w.enemies)) expect(SPAWNABLE, `${id} fight ${i + 1}`).toContain(t);
+            expect(w.elite).toBeGreaterThanOrEqual(0);
         });
     }
 });
 
-test('waveAt (finite): cycles count earlier Wardens, the last wave is flagged, past the end is null', () => {
+test('waveAt (finite): 30 waves, the Warden on 10, cadence bosses on 5/15/20/25/30, the last flagged, past the end null', () => {
     for (const id of MAP_ORDER) {
         const rc = finite(id);
-        const waves = BIOME_WAVES[id].waves.map((_, i) => waveAt(rc, i));
-        expect(waves.filter((w) => w.warden).map((w) => [w.index, w.cycle])).toEqual([[2, 0], [5, 1], [8, 2]]);
-        expect(waves.map((w) => w.last)).toEqual(waves.map((_, i) => i === waves.length - 1));
-        expect(waves.every((w) => w.total === waves.length && w.mapId === id)).toBe(true);
+        const waves = Array.from({ length: WAVE_COUNT }, (_, i) => waveAt(rc, i));
+        expect(waves.filter((w) => w.warden).map((w) => [w.index, w.cycle])).toEqual([[W10_WARDEN_WAVE - 1, 0]]);
+        expect(waves.filter((w) => w.boss).map((w) => [w.index + 1, w.boss.id])).toEqual(BOSS_WAVES.map((n) => [n, bossCadence[id][n]]));
+        expect(waves.map((w) => w.last)).toEqual(waves.map((_, i) => i === WAVE_COUNT - 1));
+        expect(waves.every((w) => w.total === WAVE_COUNT && w.mapId === id)).toBe(true);
         expect(count(waves[0])).toBeGreaterThanOrEqual(2);
-        expect(waveAt(rc, waves.length)).toBeNull();
+        // Fight waves use the template of their 5-wave block.
+        expect(waves[0].enemies).toEqual(BIOME_WAVES[id].fights[0].enemies);
+        expect(waves[28].enemies).toEqual(BIOME_WAVES[id].fights[5].enemies);
+        expect(waveAt(rc, WAVE_COUNT)).toBeNull();
     }
     expect(waveAt({ mode: 'campaign' }, 0)).toBeNull();
     expect(isBiomeRun({ mode: 'campaign' })).toBe(false);

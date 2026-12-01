@@ -1,161 +1,128 @@
 // Biome run waves (Phase 3, pure data: no imports, no functions).
 // The story campaign keeps CONFIG.WAVES; biome runs read this file instead.
 //
-// A specific biome is a finite list: two fights then a Warden, three times. The
-// last Warden's portal is the exit (biome clear). Earlier Wardens drop a bonus
-// perk draft and the run goes on. Endless Rotation has no list: the generator in
-// src/systems/BiomeWaves.js builds each wave from ENDLESS_WAVES, swaps biome
-// through a portal after every Warden and escalates the Wardens per cycle.
+// A specific biome is a 30-wave stage (src/waves.js): bosses on 5/15/20/25/30
+// (bossCadence), the biome's own Warden on wave 10, fights everywhere else. Each
+// biome authors six fight templates in rising order; fight wave w uses template
+// floor((w - 1) / 5) (waves 1-4 -> 0, 6-9 -> 1, ... 26-29 -> 5) and grows harder
+// through waveDifficulty. The wave-30 boss's portal is the exit; earlier bosses
+// and the Warden drop a bonus perk draft. Endless Rotation has no list: the
+// generator in src/systems/BiomeWaves.js builds each wave from ENDLESS_WAVES,
+// swaps biome through a portal after every Warden and escalates the Wardens per cycle.
 //
-// A fight wave: { enemies: { <type>: count }, elite } where type is one of
-// SPAWNABLE (the GameScene spawner's enemy types). A Warden wave: { warden: true }
-// (the biome's biomeWarden from maps.js, escalated by how many Wardens came before).
+// A fight template: { enemies: { <type>: count }, elite } where type is one of
+// SPAWNABLE (the GameScene spawner's enemy types).
 export const SPAWNABLE = ['rusher', 'gunner', 'drone', 'turret', 'stalker', 'aegis', 'brute', 'sniper', 'swarm'];
-
-export const WARDEN_WAVE = { warden: true };
 
 export const BIOME_WAVES = {
     NEON_ROOFTOPS: {
-        waves: [
+        fights: [
             { enemies: { rusher: 2, gunner: 1 }, elite: 0 },
             { enemies: { rusher: 2, gunner: 2 }, elite: 0 },
-            WARDEN_WAVE,
             { enemies: { rusher: 3, gunner: 2, drone: 1 }, elite: 0.1 },
             { enemies: { rusher: 2, gunner: 2, sniper: 1 }, elite: 0.12 },
-            WARDEN_WAVE,
             { enemies: { rusher: 3, gunner: 2, drone: 2, stalker: 1 }, elite: 0.16 },
             { enemies: { rusher: 3, gunner: 3, sniper: 1, drone: 1 }, elite: 0.2 },
-            WARDEN_WAVE,
         ],
     },
     SUBTERRANEAN_REACTOR: {
-        waves: [
+        fights: [
             { enemies: { rusher: 3, gunner: 1 }, elite: 0 },
             { enemies: { rusher: 2, gunner: 1, turret: 1 }, elite: 0 },
-            WARDEN_WAVE,
             { enemies: { rusher: 3, gunner: 2, turret: 1 }, elite: 0.1 },
             { enemies: { rusher: 3, gunner: 1, brute: 1 }, elite: 0.12 },
-            WARDEN_WAVE,
             { enemies: { rusher: 4, gunner: 2, turret: 1, aegis: 1 }, elite: 0.16 },
             { enemies: { rusher: 3, gunner: 2, brute: 1, turret: 1 }, elite: 0.2 },
-            WARDEN_WAVE,
         ],
     },
     SKY_TEMPLE: {
-        waves: [
+        fights: [
             { enemies: { rusher: 2, drone: 1 }, elite: 0 },
             { enemies: { rusher: 2, gunner: 1, drone: 1 }, elite: 0 },
-            WARDEN_WAVE,
             { enemies: { rusher: 2, drone: 2, swarm: 1 }, elite: 0.1 },
             { enemies: { rusher: 3, gunner: 1, stalker: 1 }, elite: 0.12 },
-            WARDEN_WAVE,
             { enemies: { rusher: 3, drone: 2, swarm: 2 }, elite: 0.16 },
             { enemies: { rusher: 2, gunner: 2, stalker: 1, swarm: 1 }, elite: 0.2 },
-            WARDEN_WAVE,
         ],
     },
     ORBITAL_SPIRE: {
-        waves: [
+        fights: [
             { enemies: { rusher: 2, gunner: 1, drone: 1 }, elite: 0 },
             { enemies: { rusher: 2, gunner: 2, drone: 1 }, elite: 0.05 },
-            WARDEN_WAVE,
             { enemies: { rusher: 3, gunner: 2, sniper: 1 }, elite: 0.12 },
             { enemies: { rusher: 2, gunner: 2, aegis: 1, drone: 1 }, elite: 0.15 },
-            WARDEN_WAVE,
             { enemies: { rusher: 3, gunner: 2, sniper: 1, stalker: 1 }, elite: 0.2 },
             { enemies: { rusher: 3, gunner: 3, aegis: 1, swarm: 1 }, elite: 0.24 },
-            WARDEN_WAVE,
         ],
     },
     SKYRAIL_ROOFTOP: {
-        waves: [
+        fights: [
             { enemies: { rusher: 2, gunner: 1 }, elite: 0 },
             { enemies: { rusher: 2, gunner: 1, drone: 1 }, elite: 0 },
-            WARDEN_WAVE,
             { enemies: { rusher: 3, gunner: 2, drone: 1 }, elite: 0.1 },
             { enemies: { rusher: 2, gunner: 2, stalker: 1 }, elite: 0.12 },
-            WARDEN_WAVE,
             { enemies: { rusher: 3, gunner: 2, drone: 2, sniper: 1 }, elite: 0.16 },
             { enemies: { rusher: 3, gunner: 2, stalker: 1, swarm: 1 }, elite: 0.2 },
-            WARDEN_WAVE,
         ],
     },
     REACTOR_CORE: {
-        waves: [
+        fights: [
             { enemies: { rusher: 3, gunner: 1 }, elite: 0 },
             { enemies: { rusher: 2, gunner: 2, turret: 1 }, elite: 0 },
-            WARDEN_WAVE,
             { enemies: { rusher: 3, gunner: 2, brute: 1 }, elite: 0.1 },
             { enemies: { rusher: 3, gunner: 1, turret: 1, aegis: 1 }, elite: 0.12 },
-            WARDEN_WAVE,
             { enemies: { rusher: 4, gunner: 2, brute: 1, turret: 1 }, elite: 0.16 },
             { enemies: { rusher: 3, gunner: 2, aegis: 1, brute: 1 }, elite: 0.2 },
-            WARDEN_WAVE,
         ],
     },
     DATA_SPIRE: {
-        waves: [
+        fights: [
             { enemies: { rusher: 2, drone: 1 }, elite: 0 },
             { enemies: { rusher: 2, gunner: 1, drone: 1 }, elite: 0.05 },
-            WARDEN_WAVE,
             { enemies: { rusher: 2, gunner: 2, sniper: 1 }, elite: 0.1 },
             { enemies: { rusher: 3, drone: 2, swarm: 1 }, elite: 0.12 },
-            WARDEN_WAVE,
             { enemies: { rusher: 3, gunner: 2, sniper: 1, stalker: 1 }, elite: 0.16 },
             { enemies: { rusher: 3, drone: 2, sniper: 1, swarm: 1 }, elite: 0.2 },
-            WARDEN_WAVE,
         ],
     },
     JUNKYARD_SLUMS: {
-        waves: [
+        fights: [
             { enemies: { rusher: 3, gunner: 1 }, elite: 0 },
             { enemies: { rusher: 2, gunner: 2 }, elite: 0 },
-            WARDEN_WAVE,
             { enemies: { rusher: 3, gunner: 2, swarm: 1 }, elite: 0.1 },
             { enemies: { rusher: 3, gunner: 2, brute: 1 }, elite: 0.12 },
-            WARDEN_WAVE,
             { enemies: { rusher: 4, gunner: 2, swarm: 1, stalker: 1 }, elite: 0.16 },
             { enemies: { rusher: 3, gunner: 3, brute: 1, sniper: 1 }, elite: 0.2 },
-            WARDEN_WAVE,
         ],
     },
     CYBER_CITY: {
-        waves: [
+        fights: [
             { enemies: { rusher: 3, gunner: 1 }, elite: 0 },
             { enemies: { rusher: 2, gunner: 2, drone: 1 }, elite: 0 },
-            WARDEN_WAVE,
             { enemies: { rusher: 3, gunner: 2, sniper: 1 }, elite: 0.1 },
             { enemies: { rusher: 3, gunner: 2, stalker: 1 }, elite: 0.12 },
-            WARDEN_WAVE,
             { enemies: { rusher: 4, gunner: 2, drone: 2, sniper: 1 }, elite: 0.16 },
             { enemies: { rusher: 3, gunner: 3, stalker: 1, drone: 1 }, elite: 0.2 },
-            WARDEN_WAVE,
         ],
     },
     NEON_DOJO: {
-        waves: [
+        fights: [
             { enemies: { rusher: 4 }, elite: 0 },
             { enemies: { rusher: 3, gunner: 1 }, elite: 0 },
-            WARDEN_WAVE,
             { enemies: { rusher: 3, stalker: 1, gunner: 1 }, elite: 0.1 },
             { enemies: { rusher: 3, aegis: 1, gunner: 1 }, elite: 0.12 },
-            WARDEN_WAVE,
             { enemies: { rusher: 4, stalker: 2, gunner: 1 }, elite: 0.16 },
             { enemies: { rusher: 3, aegis: 1, stalker: 1, sniper: 1 }, elite: 0.2 },
-            WARDEN_WAVE,
         ],
     },
     BIO_LAB: {
-        waves: [
+        fights: [
             { enemies: { rusher: 2, gunner: 2 }, elite: 0 },
             { enemies: { rusher: 2, gunner: 1, turret: 1 }, elite: 0 },
-            WARDEN_WAVE,
             { enemies: { rusher: 3, gunner: 2, swarm: 1 }, elite: 0.1 },
             { enemies: { rusher: 3, gunner: 1, brute: 1 }, elite: 0.12 },
-            WARDEN_WAVE,
             { enemies: { rusher: 3, gunner: 2, swarm: 1, turret: 1 }, elite: 0.16 },
             { enemies: { rusher: 3, gunner: 2, brute: 1, sniper: 1 }, elite: 0.2 },
-            WARDEN_WAVE,
         ],
     },
 };
@@ -181,10 +148,10 @@ export const ENDLESS_WAVES = {
     wardenTelegraphMin: 0.6,
 };
 
-// Finite runs escalate their three Wardens too (cycle 0, 1, 2), on the same curve.
+// Endless Wardens escalate per cycle; a finite run meets its one Warden at cycle 0.
 export const WARDEN_RULES = {
     stepGapMs: 900,            // pause between two attack-pattern steps
-    bonusPerkDrafts: 1,        // extra perk draft after a Warden that is not the last
+    bonusPerkDrafts: 1,        // extra perk draft after a Warden or boss that is not the last
 };
 
 // The exit / next-biome gate a Warden leaves behind.

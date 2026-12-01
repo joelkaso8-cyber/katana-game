@@ -72,7 +72,7 @@ test('a biome run starts at wave 1 with no intro, and clears waves with no radio
             introSeen: localStorage.getItem('neon_katana_intro_seen'),
         };
     });
-    expect(first).toEqual({ dialogue: false, label: 'WAVE 1 / 9  ·  NEON ROOFTOPS', wave: { index: 0, total: 9, warden: false }, introSeen: null });
+    expect(first).toEqual({ dialogue: false, label: 'WAVE 1 / 30  ·  NEON ROOFTOPS', wave: { index: 0, total: 30, warden: false }, introSeen: null });
     await clearWave(page);
     await waitWave(page, 1);
     expect(await page.evaluate(() => ({ dialogues: window.__dialogues, active: window.__NEON.scene.getScene('Game').dialogueActive })))
@@ -80,10 +80,10 @@ test('a biome run starts at wave 1 with no intro, and clears waves with no radio
     expect(errors).toEqual([]);
 });
 
-test('wave 3 is the biome Warden from maps.js; clearing it continues to wave 4', async ({ page }) => {
+test('wave 10 is the biome Warden from maps.js; clearing it continues to wave 11', async ({ page }) => {
     const errors = trackErrors(page);
     await startBiome(page, 'SKY_TEMPLE');
-    await clearWave(page, 2);
+    await clearWave(page, 9);
     await page.waitForFunction(() => !!window.__NEON.scene.getScene('Game').boss, null, { timeout: 10_000 });
     const boss = await page.evaluate(async () => {
         const { MAPS } = await import('/src/data/maps.js');
@@ -93,16 +93,16 @@ test('wave 3 is the biome Warden from maps.js; clearing it continues to wave 4',
     });
     expect(boss).toMatchObject({ name: boss.expected.name, hp: boss.expected.hp, warden: true, id: boss.expected.id });
     await clearWave(page);
-    await waitWave(page, 3);
+    await waitWave(page, 10);
     expect(await page.evaluate(() => window.__NEON.scene.getScene('Game').victory)).toBe(false);
     expect(errors).toEqual([]);
 });
 
-test('the last Warden opens the exit portal; stepping in ends the run: BIOME CLEAR, no campaign records', async ({ page }) => {
+test('the wave-30 boss opens the exit portal; stepping in ends the run: BIOME CLEAR, no campaign records', async ({ page }) => {
     const errors = trackErrors(page);
     await startBiome(page, 'ORBITAL_SPIRE');
-    await clearWave(page, 8);
-    await page.waitForFunction(() => window.__NEON.scene.getScene('Game').boss?.isWarden === true, null, { timeout: 10_000 });
+    await clearWave(page, 29);
+    await page.waitForFunction(() => window.__NEON.scene.getScene('Game').boss?.kind === 'vance', null, { timeout: 10_000 });
     const hp = await page.evaluate(() => window.__NEON.scene.getScene('Game').boss.maxHp);
     // Kill it through the real kill path, with the hero well away from where it falls.
     await page.evaluate(() => {
@@ -111,7 +111,7 @@ test('the last Warden opens the exit portal; stepping in ends the run: BIOME CLE
         g.boss.sprite.body.reset(1800, g.boss.sprite.y);
         g.boss.invincibleUntil = 0;
         g.hitEnemy(g.player, g.boss, g.boss.hp + 1, { source: 'slash' });
-        // The Warden's XP opens level-up cards (they pause the run; 100 XP can be two levels): pick each.
+        // The boss's XP opens level-up cards (they pause the run; 100 XP can be two levels): pick each.
         for (let i = 0; i < 5 && g.skillSelectActive; i++) g.chooseSkill(g.skillOffers[0].id);
     });
     await page.waitForFunction(() => window.__NEON.scene.getScene('Game').portal !== null, null, { timeout: 5_000 });
@@ -135,10 +135,11 @@ test('the last Warden opens the exit portal; stepping in ends the run: BIOME CLE
             texts: window.__NEON.scene.getScene('UI').children.list.filter((o) => typeof o.text === 'string').map((o) => o.text),
             archive: save.archive ?? [], bestWave: save.bestWave ?? 0, runs: save.career && save.career.runs,
             bestTime: localStorage.getItem('neon_katana_best_time'),
-            W: MAPS.ORBITAL_SPIRE.biomeWarden,
+            trueEnding: window.__NEON.scene.getScene('Game').trueEnding,
         };
     });
-    expect(hp).toBe(out.W.hp + 2 * out.W.hpPerCycle); // the third Warden of the run
+    expect(hp).toBe(80); // Dr. Vance, the cadence's wave-30 boss
+    expect(out.trueEnding).toBe(false); // the story ending stays the campaign's
     expect(out.victory).toBe(true);
     expect(out.texts).toContain('BIOME CLEAR');
     expect(out.archive).toEqual([]);
@@ -223,13 +224,18 @@ test('Endless Rotation: each Warden opens a NEXT portal; entering it moves the r
     expect(errors).toEqual([]);
 });
 
-test('a specific biome opens no portal for its earlier Wardens', async ({ page }) => {
+test('a specific biome opens no portal for its Warden or its earlier bosses', async ({ page }) => {
     const errors = trackErrors(page);
     await startBiome(page, 'NEON_ROOFTOPS');
-    await clearWave(page, 2);
+    await clearWave(page, 4);
+    await page.waitForFunction(() => window.__NEON.scene.getScene('Game').boss?.name === 'SLUM ENFORCER', null, { timeout: 10_000 });
+    await clearWave(page);
+    await waitWave(page, 5);
+    expect(await page.evaluate(() => window.__NEON.scene.getScene('Game').portal)).toBeNull();
+    await clearWave(page, 9);
     await page.waitForFunction(() => window.__NEON.scene.getScene('Game').boss?.isWarden === true, null, { timeout: 10_000 });
     await clearWave(page);
-    await waitWave(page, 3);
+    await waitWave(page, 10);
     expect(await page.evaluate(() => ({ portal: window.__NEON.scene.getScene('Game').portal, map: window.__NEON.scene.getScene('Game').biomeMap.id })))
         .toEqual({ portal: null, map: 'NEON_ROOFTOPS' });
     expect(errors).toEqual([]);

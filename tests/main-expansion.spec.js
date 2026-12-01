@@ -182,7 +182,7 @@ test('J-M. wave scaling, Elite modifiers (shield soak, EMP strip, regen) and the
         const g = window.__NEON.scene.getScene('Game');
         const x = g.player.sprite.x + 400;
         const y = g.player.sprite.y;
-        // Wave 10 (index 9): HP round(2 x 2.35) = 5, speed x1.18, enemy hits x1.9.
+        // Wave 10 (index 9): HP ceil(2 x waveDifficulty 1.81) = 4, speed x1.18, enemy hits x1.81.
         const plain = g.spawnEnemy('rusher', { x, y }, 9, { eliteMod: null });
         g.spawnQueue([], 9);
         const scaled = { hp: plain.hp, speed: plain.speedMult, dmgMult: g.waveDamageMult };
@@ -215,11 +215,11 @@ test('J-M. wave scaling, Elite modifiers (shield soak, EMP strip, regen) and the
             afterClones: g.enemies.length - before,
         };
     });
-    expect(r.scaled.hp).toBe(5);
+    expect(r.scaled.hp).toBe(4);
     expect(r.scaled.speed).toBeCloseTo(1.18, 5);
-    expect(r.scaled.dmgMult).toBeCloseTo(1.9, 5);
-    expect(r.meleeLost).toBe(38);
-    // Elite at wave 1 (no scaling): hp 2 x2 (Elite) = 4; shield round(4 x 0.3) = 1.
+    expect(r.scaled.dmgMult).toBeCloseTo(1.81, 5);
+    expect(r.meleeLost).toBe(36);
+    // Elite at wave 1: hp 2 x2 (Elite) = 4, shield round(4 x 0.3) = 1 (set before the onboarding HP x0.6).
     expect(r.shield0).toBe(1);
     expect(r.afterHit).toEqual({ shield: 0, hp: r.hp0 });
     expect(r.swift).toBeGreaterThan(1.25 * 1.3 - 0.01);

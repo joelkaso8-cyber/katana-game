@@ -1,6 +1,7 @@
 import { rand } from './systems/Rng.js';
 import Phaser from 'phaser';
 import { CONFIG } from './config.js';
+import { waveDifficulty, waveParams } from './waves.js';
 import { Bullet } from './bullet.js';
 import { audio } from './audio.js';
 
@@ -1264,11 +1265,24 @@ export function tickEliteShield(enemy, deltaMs) {
     if (enemy.shieldIdleMs >= CONFIG.ELITE_SHIELD_REGEN_MS) enemy.shieldHp = enemy.shieldMax;
 }
 
-/** Wave scaling (CONFIG.WAVE_SCALING) for a regular enemy, n = waveIndex; returns the damage multiplier. */
+/** HP multiplier for a regular enemy on waveIndex n: waveDifficulty x the onboarding hpScale. */
+export function waveHpMult(n) {
+    const p = waveParams(n + 1);
+    return p.difficulty * p.hpScale;
+}
+
+/** Scaled HP: rounded up (never below 1), so onboarding never takes a hit off a 2-HP enemy. */
+const scaleHp = (hp, mult) => Math.max(1, Math.ceil(hp * mult - 1e-9));
+
+/**
+ * Wave scaling for a regular enemy, n = waveIndex: HP by waveHpMult (src/waves.js
+ * waveDifficulty, x0.6 on waves 1-4), speed by CONFIG.WAVE_SCALING.speed. Returns
+ * the damage multiplier (waveDifficulty).
+ */
 export function scaleForWave(enemy, n) {
-    const W = CONFIG.WAVE_SCALING;
-    enemy.hp = Math.round(enemy.hp * (1 + n * W.hp));
-    if (typeof enemy.maxHp === 'number') enemy.maxHp = Math.round(enemy.maxHp * (1 + n * W.hp));
-    if (typeof enemy.speedMult === 'number') enemy.speedMult *= 1 + n * W.speed;
-    return 1 + n * W.damage;
+    const mult = waveHpMult(n);
+    enemy.hp = scaleHp(enemy.hp, mult);
+    if (typeof enemy.maxHp === 'number') enemy.maxHp = scaleHp(enemy.maxHp, mult);
+    if (typeof enemy.speedMult === 'number') enemy.speedMult *= 1 + n * CONFIG.WAVE_SCALING.speed;
+    return waveDifficulty(n + 1);
 }

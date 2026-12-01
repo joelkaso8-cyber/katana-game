@@ -1,6 +1,7 @@
 // Biomes (Phase 1 registry, pure data: no imports, no functions).
-// A biome run picks one map; a Biome Warden closes every WARDEN_EVERY_WAVES waves
-// and opens a portal to the next biome (Endless Rotation) or the same one.
+// A biome run picks one map: a 30-wave stage (src/waves.js) with the map's Biome
+// Warden on wave 10. Endless Rotation meets a Warden every WARDEN_EVERY_WAVES waves,
+// whose portal leads to the next biome.
 // The 30-wave story campaign is its own option and keeps CONFIG.THEMES / WAVES.
 //
 // World: 2400 x 720, floor top at y 680, hero spawns at x 200 (P2 at x 290).

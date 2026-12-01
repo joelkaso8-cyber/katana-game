@@ -20,7 +20,7 @@ const save = (biome) => JSON.stringify({
     selectedBiome: biome,
 });
 
-/** Starts a biome run and jumps to its first Warden (wave 3). */
+/** Starts a biome run and jumps to its Warden (wave 10). */
 async function toWarden(page, biome) {
     await page.addInitScript((v) => {
         if (sessionStorage.getItem('__seeded')) return;
@@ -32,7 +32,7 @@ async function toWarden(page, biome) {
     await page.evaluate(() => {
         const g = window.__NEON.scene.getScene('Game');
         g.player.invincibleUntil = Infinity;
-        g.currentWave = 1;
+        g.currentWave = 8;
         for (const e of g.enemies) e.dead = true;
     });
     await page.waitForFunction(() => window.__NEON.scene.getScene('Game').boss?.isWarden === true, null, { timeout: 10_000 });
@@ -104,22 +104,23 @@ test('Warden moves hurt heroes through takeDamage (source hazard) and its shots 
     expect(errors).toEqual([]);
 });
 
-test('escalation: the third Warden of a run has shorter telegraphs and more HP', async ({ page }) => {
+test('escalation: the finite-run Warden is unescalated; a cycle-3 Warden has shorter telegraphs and more HP', async ({ page }) => {
     const errors = trackErrors(page);
     await toWarden(page, 'SKY_TEMPLE');
     const first = await page.evaluate(() => {
         const w = window.__NEON.scene.getScene('Game').boss;
         return { mult: w.pattern.telegraphMult, hp: w.maxHp, cycle: w.cycle };
     });
-    await page.evaluate(() => {
+    // Endless Rotation escalates per cycle: the same Warden on its third cycle.
+    await page.evaluate(async () => {
+        const { wardenFor } = await import('/src/systems/BiomeWaves.js');
         const g = window.__NEON.scene.getScene('Game');
         window.__first = g.boss;
-        g.currentWave = 7;
-        for (const e of g.enemies) e.dead = true;
+        g.spawnBoss(g.wardenOpts(wardenFor({ mapId: 'SKY_TEMPLE', cycle: 2 })), g.currentWave);
     });
     await page.waitForFunction(() => {
         const g = window.__NEON.scene.getScene('Game');
-        return g.currentWave === 8 && g.boss?.isWarden === true && g.boss !== window.__first;
+        return g.boss?.isWarden === true && g.boss !== window.__first;
     }, null, { timeout: 10_000 });
     const third = await page.evaluate(() => {
         const w = window.__NEON.scene.getScene('Game').boss;

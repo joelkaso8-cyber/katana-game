@@ -1,10 +1,20 @@
 // Seeded randomness. Every gameplay roll draws from one module-level stream (rand / shuffle);
 // GameScene.create reseeds it with the run seed, so a Daily Run replays the same rolls.
-// Math.random() is used only to pick a fresh run seed, plus for sound and cosmetic VFX elsewhere.
+// Run seeds come from the clock (src/runState.js); Math.random() is left to sound and cosmetic VFX.
 
-/** mulberry32: a fast 32-bit seeded generator. Returns () => float in [0, 1). */
+/** FNV-1a: a string seed (e.g. a date key) as an unsigned 32-bit number. */
+export function stringToSeed(str) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < str.length; i++) {
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 0x01000193);
+    }
+    return h >>> 0;
+}
+
+/** mulberry32: a fast 32-bit seeded generator. Accepts a number or a string seed. Returns () => float in [0, 1). */
 export function createRng(seed = 0) {
-    let s = seed >>> 0;
+    let s = (typeof seed === 'string' ? stringToSeed(seed) : seed) >>> 0;
     const next = () => {
         s = (s + 0x6d2b79f5) >>> 0;
         let t = s;
@@ -15,11 +25,8 @@ export function createRng(seed = 0) {
     return next;
 }
 
-/** A fresh run seed (the only gameplay-adjacent Math.random: it picks the seed, nothing else). */
-export const randomSeed = () => Math.floor(Math.random() * 0x100000000) >>> 0;
-
-let gameRng = createRng(randomSeed());
-export function seedGameRng(seed) { gameRng = createRng(seed >>> 0); }
+let gameRng = createRng(Date.now() >>> 0);
+export function seedGameRng(seed) { gameRng = createRng(seed); }
 export const rand = () => gameRng();
 /** In-place Fisher-Yates shuffle on the main-game stream. */
 export function shuffle(arr) {

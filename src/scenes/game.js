@@ -25,7 +25,8 @@ import { settings } from '../settings.js';
 import { SHOP_UPGRADES } from '../data/shop.js';
 import { HookBus } from '../systems/HookBus.js';
 import { AbilityController } from '../systems/AbilitySystem.js';
-import { rand, shuffle, seedGameRng, randomSeed, createRng } from '../systems/Rng.js';
+import { rand, shuffle, seedGameRng, createRng } from '../systems/Rng.js';
+import { RunState, ensureRunSeed, discardRun } from '../runState.js';
 import {
     assistActive, parryWindowBonus, dayId, rollCacheTier, CACHE_REVEAL_MS, buildRecapLines, buildRetentionLine,
 } from '../retention.js';
@@ -36,6 +37,10 @@ import { getLoadout, resolveRunConfig } from '../loadout.js';
 import { MAPS } from '../data/maps.js';
 import { WARDEN_RULES } from '../data/biomeWaves.js';
 import { isBiomeRun, waveAt, wardenFor } from '../systems/BiomeWaves.js';
+import {
+    waveParams, waveDifficulty, fitQueue, wardenMapOf, POST_BOSS_HEAL_WAVES, POST_BOSS_HEAL_FRACTION,
+    BOSS_MINION_STAGGER_MS, BOSS_MINION_TYPES,
+} from '../waves.js';
 import { createWarden } from '../wardens.js';
 import { Portal } from '../portal.js';
 import { BiomeHazards } from '../biomeHazards.js';
@@ -210,6 +215,12 @@ export class GameScene extends Phaser.Scene {
         this.maxCombo = 0;
         this.currentWave = 0;
         this.waveState = 'spawning';
+        this.waveBacklog = [];      // queued enemies over the wave's maxConcurrent cap
+        this.spawnsPending = 0;     // telegraphed spawns not live yet
+        this.waveElites = 0;        // Elites rolled this wave (onboarding caps them)
+        this.waveEliteCap = null;
+        this.minionCap = 0;         // boss-wave minions alive at once (src/waves.js BOSS_MINION_CAPS)
+        this.minionTimer = 0;
         this.wasSlowmoActive = false;
 
         // XP and level-ups. Skills live on the (new) Player, so they start off every run.
@@ -238,7 +249,9 @@ export class GameScene extends Phaser.Scene {
         this.assist = getAssist();
         this.assistUsed = assistActive(this.assist);
         this.dailyDay = this.registry.get('dailyRun') ? dayId() : null;
-        this.runSeed = this.dailyDay ?? randomSeed();
+        // A normal run keeps RunState.runSeed through R-restarts (src/runState.js).
+        this.runMode = RunState.mode;
+        this.runSeed = this.dailyDay ?? ensureRunSeed();
         seedGameRng(this.runSeed);
         this.cacheCount = 0;
         this.cacheReveal = null;
@@ -1112,7 +1125,7 @@ export class GameScene extends Phaser.Scene {
         if (typeof window !== 'undefined' && typeof window.CustomEvent === 'function') {
             window.dispatchEvent(new CustomEvent('boss:defeated', { detail }));
         }
-        if (detail.wave !== CONFIG.WAVES.length) return;
+        if (this.biomeRun || detail.wave !== CONFIG.WAVES.length) return; // the story ending is the campaign's
         Storage.setTrueEnding?.(true);
         this.trueEnding = true;
         this.unlock('trueEnding');
@@ -1170,6 +1183,7 @@ export class GameScene extends Phaser.Scene {
     /** Pause menu MAIN MENU: banks a quit run like R does, then opens the menu. */
     quitToMenu() {
         if (!this.gameOver && !this.victory && this.kills > 0) this.finalizeRun('abandoned');
+        discardRun();
         this.pauseMenuActive = false;
         this.dialogueRunner.destroy();
         this.scene.stop('UI');
@@ -1278,6 +1292,7 @@ export class GameScene extends Phaser.Scene {
             return true;
         });
 
+        this.updateBossMinions(delta);
         this.updateWaves();
         this.updatePortal();
         if (!this.coop) {
@@ -1510,7 +1525,7 @@ export class GameScene extends Phaser.Scene {
         if (enemy.type === 'boss') {
             this.events.emit('boss-defeated');
             if (enemy === this.boss) this.boss = null;
-            if (enemy.isWarden) this.lastWardenX = enemy.sprite.x; // the portal opens here
+            this.lastWardenX = enemy.sprite.x; // a biome portal opens where the boss or Warden fell
             if (enemy.kind === 'vance') this.onVanceDefeated();
             // Campaign only: biome runs end through their exit portal (updateWaves).
             if (!this.biomeRun && this.currentWave >= CONFIG.WAVES.length - 1) this.triggerVictory();
@@ -2124,6 +2139,11 @@ export class GameScene extends Phaser.Scene {
             } else {
                 boss = new BossEnemy(this, x, y, onShot, opts);
             }
+            // A stage that reuses its W20 boss on W30 brings it back with more HP (src/waves.js).
+            if (opts.hpMult && opts.hpMult !== 1) {
+                boss.maxHp = Math.round(boss.maxHp * opts.hpMult);
+                boss.hp = boss.maxHp;
+            }
             if (grounded) {
                 this.physics.add.collider(boss.sprite, this.solidPlatforms);
                 this.physics.add.collider(boss.sprite, this.oneWayPlatforms);
@@ -2149,17 +2169,20 @@ export class GameScene extends Phaser.Scene {
             if (vance) {
                 this.vanceDamageTaken = false; // the no-damage rules start with the fight
                 // PHANTOM BLADE tracks the wave-30 fight only.
-                this.vanceHitlessTracked = waveIndex === CONFIG.WAVES.length - 1;
+                this.vanceHitlessTracked = !this.biomeRun && waveIndex === CONFIG.WAVES.length - 1;
                 if (this.vanceHitlessTracked) setVanceHitless(true);
             }
             this.events.emit('boss-spawn', {
                 name: boss.name, hp: boss.hp, maxHp: boss.maxHp, color: grounded ? tint : null,
             });
             this.waveState = 'active';
+            // Boss-wave minions (src/waves.js BOSS_MINION_CAPS): the first arrives after one stagger.
+            this.minionCap = opts.warden ? 0 : waveParams(waveIndex + 1).minionCap;
+            this.minionTimer = BOSS_MINION_STAGGER_MS;
         });
     }
 
-    /** HUD wave line: campaign "WAVE n / 30", finite biome "WAVE n / 9", Endless "WAVE n · CYCLE c". */
+    /** HUD wave line: campaign and finite biome "WAVE n / 30", Endless "WAVE n · CYCLE c". */
     waveLabel() {
         const n = this.currentWave + 1;
         if (!this.biomeRun) return `WAVE ${n} / ${CONFIG.WAVES.length}`;
@@ -2191,13 +2214,16 @@ export class GameScene extends Phaser.Scene {
         if (wave.mapId !== prevMap) this.enterBiome(wave.mapId);
         else if (waveIndex === 0) this.events.emit('stage-start', { index: 0, name: this.biomeMap.name, title: 'BIOME' });
         if (this.coop) this.revivePlayers();
-        this.props.spawnForWave(waveIndex, wave.warden, this.arena, this.focusX());
+        this.props.spawnForWave(waveIndex, wave.warden || !!wave.boss, this.arena, this.focusX());
         this.startBounty(waveIndex);
         this.hazards.setup(waveIndex, true, this.focusX()); // no campaign district hazards
-        this.biomeHazards.setActive(!wave.warden);           // the biome's own, except vs a Warden
+        this.biomeHazards.setActive(!wave.warden && !wave.boss); // the biome's own, except vs a Warden or boss
         if (wave.warden) {
-            const def = wardenFor(wave);
-            this.spawnBoss({ warden: def, kind: def.base === 'phantom' ? 'phantom' : undefined, name: def.name, tint: def.tint, hp: def.hp }, waveIndex);
+            this.spawnBoss(this.wardenOpts(wardenFor(wave)), waveIndex);
+            return;
+        }
+        if (wave.boss) {
+            this.spawnBoss(wave.boss, waveIndex);
             return;
         }
         const queue = [];
@@ -2229,7 +2255,11 @@ export class GameScene extends Phaser.Scene {
         this.hazards.setup(waveIndex, !!wave.boss || !!this.biomeMap, this.focusX());
 
         if (wave.boss) {
-            this.spawnBoss(wave.boss === true ? {} : wave.boss, waveIndex);
+            // The wave-10 milestone names a biome Warden by id (src/waves.js bossCadence).
+            const opts = typeof wave.boss.warden === 'string'
+                ? this.wardenOpts(wardenFor({ mapId: wardenMapOf(wave.boss.warden), cycle: 0 }))
+                : wave.boss === true ? {} : wave.boss;
+            this.spawnBoss(opts, waveIndex);
             return;
         }
         const queue = [];
@@ -2243,10 +2273,57 @@ export class GameScene extends Phaser.Scene {
         this.spawnQueue(queue, waveIndex);
     }
 
-    /** Telegraphs then spawns every enemy type in `queue` (shared by campaign and biome waves). */
+    /** spawnBoss options for a biome Warden definition (BiomeWaves.wardenFor). */
+    wardenOpts(def) {
+        return { warden: def, kind: def.base === 'phantom' ? 'phantom' : undefined, name: def.name, tint: def.tint, hp: def.hp };
+    }
+
+    /**
+     * Telegraphs then spawns every enemy type in `queue` (shared by campaign and biome
+     * waves). The wave's rules (src/waves.js waveParams) apply first: onboarding waves
+     * fit the budget, swap swarms out, cap Elites and keep at most maxConcurrent alive;
+     * the rest wait in waveBacklog (drainBacklog) until there is room.
+     */
     spawnQueue(queue, waveIndex) {
+        const p = waveParams(waveIndex + 1);
+        fitQueue(queue, waveIndex + 1);
+        this.waveElites = 0;
+        this.waveEliteCap = p.maxElites;
+        const cap = p.maxConcurrent ?? Infinity;
+        this.waveBacklog = queue.slice(cap);
+        this.spawnTelegraphed(queue.slice(0, cap), waveIndex);
+        // Regular waves hit harder as the run goes on (Player.takeDamage applies it).
+        this.waveDamageMult = waveDifficulty(waveIndex + 1);
+    }
+
+    /** Backlogged enemies join one by one while the wave is under its maxConcurrent cap. */
+    drainBacklog() {
+        if (!this.waveBacklog.length || this.waveState !== 'active') return;
+        const cap = waveParams(this.currentWave + 1).maxConcurrent ?? Infinity;
+        const room = cap - this.enemies.length - this.spawnsPending;
+        if (room > 0) this.spawnTelegraphed(this.waveBacklog.splice(0, room), this.currentWave);
+    }
+
+    /**
+     * A boss wave with a minion cap (src/waves.js BOSS_MINION_CAPS) brings in one
+     * rusher or gunner every BOSS_MINION_STAGGER_MS while the boss lives, never more
+     * than the cap at once. They are regular enemies: the wave clears when all fall.
+     */
+    updateBossMinions(delta) {
+        if (!this.minionCap || this.waveState !== 'active' || !this.boss || this.boss.dead) return;
+        this.minionTimer -= delta;
+        if (this.minionTimer > 0) return;
+        this.minionTimer = BOSS_MINION_STAGGER_MS;
+        const alive = this.enemies.filter((e) => e.bossMinion && !e.dead).length + this.spawnsPending;
+        if (alive >= this.minionCap) return;
+        const type = BOSS_MINION_TYPES[Math.floor(rand() * BOSS_MINION_TYPES.length)];
+        this.spawnTelegraphed([type], this.currentWave, { bossMinion: true });
+    }
+
+    /** The telegraph marker, then the enemy; waveState turns 'active' when the last one lands. */
+    spawnTelegraphed(queue, waveIndex, { bossMinion = false } = {}) {
         const taken = [];
-        let pending = queue.length;
+        this.spawnsPending += queue.length;
         queue.forEach((type, i) => {
             const pos = this.spawnPosFor(type, i, waveIndex, taken);
             const def = ENEMY_TYPES[type];
@@ -2265,14 +2342,13 @@ export class GameScene extends Phaser.Scene {
 
             this.time.delayedCall(CONFIG.WAVE_SPAWN_TELEGRAPH_MS, () => {
                 marker.destroy();
+                this.spawnsPending = Math.max(0, this.spawnsPending - 1);
                 if (this.gameOver || this.victory) return;
-                this.spawnEnemy(type, pos, waveIndex);
-                pending--;
-                if (pending === 0) this.waveState = 'active';
+                const enemy = this.spawnEnemy(type, pos, waveIndex);
+                if (bossMinion) enemy.bossMinion = true;
+                else if (this.spawnsPending === 0) this.waveState = 'active';
             });
         });
-        // Regular waves hit harder as the run goes on (Player.takeDamage applies it).
-        this.waveDamageMult = 1 + waveIndex * CONFIG.WAVE_SCALING.damage;
     }
 
     /**
@@ -2285,8 +2361,10 @@ export class GameScene extends Phaser.Scene {
         const enemy = def.create(this, pos.x, pos.y, (b) => this.bullets.push(b));
         const sizeMult = def.setup ? def.setup(enemy, { clone }) : 1;
         const mods = CONFIG.ELITE_MODIFIERS;
+        const capped = this.waveEliteCap !== null && this.waveElites >= this.waveEliteCap;
         const mod = eliteMod !== undefined ? eliteMod
-            : rand() < this.eliteChance(waveIndex) ? mods[Math.floor(rand() * mods.length)] : null;
+            : !capped && rand() < this.eliteChance(waveIndex) ? mods[Math.floor(rand() * mods.length)] : null;
+        if (mod && eliteMod === undefined) this.waveElites++;
         if (mod) applyEliteModifier(applyElite(enemy), mod);
         scaleForWave(enemy, waveIndex); // before Heat, so its rounding never eats Heat's fractions
         this.applyHeat(enemy);
@@ -2417,10 +2495,13 @@ export class GameScene extends Phaser.Scene {
 
     updateWaves() {
         if (this.waveState !== 'active') return;
-        if (this.enemies.length > 0) return;
+        this.drainBacklog();
+        if (this.enemies.length > 0 || this.waveBacklog.length > 0 || this.spawnsPending > 0) return;
 
         this.waveState = 'intermission';
+        this.minionCap = 0;
         this.endBounty();
+        this.postBossHeal(this.currentWave + 1);
         if (this.biomeRun) {
             this.advanceBiomeRun();
             return;
@@ -2432,7 +2513,7 @@ export class GameScene extends Phaser.Scene {
         // Cleared: a beat, then perk cards, then the radio comms, then the next wave.
         const runId = this.runId;
         const live = () => runId === this.runId && !this.gameOver && !this.victory;
-        this.time.delayedCall(CONFIG.WAVE_INTERMISSION_MS, () => {
+        this.time.delayedCall(this.intermissionMs(), () => {
             if (!live()) return;
             const nextWaveIndex = this.currentWave + 1;
             this.offerPerks()
@@ -2446,6 +2527,21 @@ export class GameScene extends Phaser.Scene {
         });
     }
 
+    /** The beat after a cleared wave: snappier through onboarding (src/waves.js ONBOARDING). */
+    intermissionMs() {
+        return waveParams(this.currentWave + 1).intermissionMs ?? CONFIG.WAVE_INTERMISSION_MS;
+    }
+
+    /** Clearing boss waves 5/15/20/25 heals every live hero POST_BOSS_HEAL_FRACTION of max HP. */
+    postBossHeal(wave) {
+        if (!POST_BOSS_HEAL_WAVES.includes(wave)) return;
+        for (const pl of this.livePlayers()) {
+            const amount = Math.round(pl.maxHp * POST_BOSS_HEAL_FRACTION);
+            pl.hp = Math.min(pl.maxHp, pl.hp + amount);
+            this.vfx.floatText(pl.sprite.x, pl.sprite.y - 48, `+${amount} HP`, '#66ff88', 18);
+        }
+    }
+
     /**
      * A biome wave is cleared. The last wave of a finite run ends it; otherwise a
      * beat, perk cards (plus WARDEN_RULES.bonusPerkDrafts after a Warden), then the
@@ -2454,13 +2550,13 @@ export class GameScene extends Phaser.Scene {
     advanceBiomeRun() {
         const wave = this.biomeWave;
         if (wave.last) {
-            // The final Warden leaves the exit portal; stepping in clears the biome.
+            // The wave-30 boss leaves the exit portal; stepping in clears the biome.
             this.openPortal('exit', 'EXIT', () => this.triggerVictory());
             return;
         }
         const runId = this.runId;
         const live = () => runId === this.runId && !this.gameOver && !this.victory;
-        let drafts = 1 + (wave.warden ? WARDEN_RULES.bonusPerkDrafts : 0); // EXTRA BOON adds one
+        let drafts = 1 + (wave.warden || wave.boss ? WARDEN_RULES.bonusPerkDrafts : 0); // EXTRA BOON adds one
         const proceed = () => {
             if (!live()) return;
             let chain = Promise.resolve();
@@ -2487,7 +2583,7 @@ export class GameScene extends Phaser.Scene {
             if (!offered) openNext();
             return;
         }
-        this.time.delayedCall(CONFIG.WAVE_INTERMISSION_MS, proceed);
+        this.time.delayedCall(this.intermissionMs(), proceed);
     }
 
     /**

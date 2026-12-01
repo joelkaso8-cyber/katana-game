@@ -1,4 +1,5 @@
 import { WEAPONS, WEAPON_ORDER, DEFAULT_WEAPON_ID } from './data/weapons.js';
+import { buildStageWaves, CAMPAIGN_STAGE_ID } from './waves.js';
 
 // One-way platform layouts (centre x, centre y, width). Rows sit 120 px apart (a
 // jump reaches 137 px); each ledge overlaps or sits a short hop from one below it,
@@ -201,7 +202,7 @@ export const CONFIG = {
     BOSS_SHOT_SIZE: 14,
     BOSS_SHOT_COLOR: 0xff3366,
 
-    // Chronos Phantom (wave 10): a grounded boss that cycles dash -> 3-shot spread ->
+    // Chronos Phantom (wave 20): a grounded boss that cycles dash -> 3-shot spread ->
     // teleport behind the player. HP = PHANTOM_BASE_HP * (wave number / 10).
     // Its timers run on world time (slowed in slow-mo, frozen in hit-stop).
     PHANTOM_NAME: 'CHRONOS PHANTOM',
@@ -253,47 +254,43 @@ export const CONFIG = {
     VANCE_ENRAGE_SPEED_MULT: 1.3,
     VANCE_ENRAGE_TIME_MULT: 0.7,   // telegraph, recover and stalk timers once enraged
 
-    // Waves: 30 floors in six stages of five, a boss closing each stage.
-    // Only the last boss (Dr. Vance, wave 30) ends the run. `boss` entries override
-    // the BOSS_* defaults; `elite` overrides ELITE_CHANCE for that wave (see eliteChanceFor).
-    WAVES: [
-        // Stage 1 · Neon Slums
+    // Waves: 30 floors in six stages of five. The 24 fight waves are authored here;
+    // src/waves.js (buildStageWaves) fills the boss waves (5/15/20/25/30, from
+    // bossCadence) and the wave-10 Warden milestone (NEON SENTINEL). Only the last
+    // boss (Dr. Vance, wave 30) ends the run. `boss` entries override the BOSS_*
+    // defaults; `elite` overrides ELITE_CHANCE for that wave (see eliteChanceFor).
+    WAVES: buildStageWaves(CAMPAIGN_STAGE_ID, [
+        // Stage 1 · Neon Slums (waves 1-4 onboarding; wave 5 SLUM ENFORCER)
         { rushers: 2, gunners: 0, drones: 0, turrets: 0 },
         { rushers: 2, gunners: 1, drones: 0, turrets: 0 },
         { rushers: 1, gunners: 0, drones: 2, turrets: 0 },
         { rushers: 0, gunners: 1, drones: 0, turrets: 1 },
-        { boss: { name: 'SLUM ENFORCER', hp: 20, fireMs: 2000, tint: 0xff8a5a } },
-        // Stage 2 · Cyber Foundry
+        // Stage 2 · Cyber Foundry (wave 10: the NEON SENTINEL Warden)
         { rushers: 3, gunners: 1, drones: 1, turrets: 0 },
         { rushers: 2, gunners: 2, drones: 1, turrets: 0 },
         { rushers: 2, gunners: 0, drones: 2, turrets: 1 },
         { rushers: 2, gunners: 2, drones: 1, turrets: 1 },
-        { boss: { kind: 'phantom', name: 'CHRONOS PHANTOM', tint: 0xa066ff } },
-        // Stage 3 · Orbital Spire
+        // Stage 3 · Orbital Spire (wave 15: VAULT GUARDIAN)
         { rushers: 3, gunners: 2, drones: 2, turrets: 0 },
         { rushers: 3, gunners: 2, drones: 1, turrets: 1 },
         { rushers: 2, gunners: 2, drones: 3, turrets: 1 },
         { rushers: 3, gunners: 3, drones: 2, turrets: 2 },
-        { boss: { name: 'VAULT GUARDIAN', hp: 40, fireMs: 1400, tint: 0xff5a5a } },
-        // Stage 4 · Data Vault (waves 16-20)
+        // Stage 4 · Data Vault (waves 16-20; wave 20: CHRONOS PHANTOM, HP 35 x 2)
         { rushers: 3, gunners: 2, drones: 2, turrets: 1, elite: 0.22 },
         { rushers: 4, gunners: 2, drones: 2, turrets: 1, elite: 0.22 },
         { rushers: 3, gunners: 3, drones: 3, turrets: 1, elite: 0.24 },
         { rushers: 4, gunners: 3, drones: 2, turrets: 2, elite: 0.24 },
-        { boss: { kind: 'phantom', name: 'CHRONOS PHANTOM', tint: 0xa066ff } }, // HP scales: 35 x 2
-        // Stage 5 · Chronos Core (waves 21-25)
+        // Stage 5 · Chronos Core (waves 21-25; wave 25: WARDEN PRIME)
         { rushers: 4, gunners: 3, drones: 3, turrets: 1, elite: 0.26 },
         { rushers: 4, gunners: 3, drones: 3, turrets: 2, elite: 0.27 },
         { rushers: 5, gunners: 3, drones: 3, turrets: 2, elite: 0.28 },
         { rushers: 5, gunners: 4, drones: 3, turrets: 2, elite: 0.29 },
-        { boss: { name: 'WARDEN PRIME', hp: 60, fireMs: 1100, tint: 0xff3a6a } },
-        // Stage 6 · Control Room (waves 26-30)
+        // Stage 6 · Control Room (waves 26-30; wave 30: DR. VANCE)
         { rushers: 5, gunners: 4, drones: 4, turrets: 2, elite: 0.31 },
         { rushers: 6, gunners: 4, drones: 4, turrets: 2, elite: 0.32 },
         { rushers: 6, gunners: 4, drones: 4, turrets: 3, elite: 0.33 },
         { rushers: 6, gunners: 5, drones: 4, turrets: 3, elite: 0.35 },
-        { boss: { kind: 'vance', name: 'DR. VANCE', hp: 80, tint: 0x66e0ff } },
-    ],
+    ]),
     // Wave 1 spawns stay inside the first screen (the camera starts at x 0).
     WAVE1_SPAWNS: [
         { x: 640, y: 630 },
@@ -399,10 +396,11 @@ export const CONFIG = {
     ELITE_SHIELD_FRAC: 0.3,
     ELITE_SHIELD_REGEN_MS: 5000,
 
-    // Per-wave scaling of regular enemies (n = waveIndex, so wave 1 is the base; bosses
-    // and Wardens keep their own numbers): HP x (1 + 0.15n) rounded, damage x (1 + 0.10n)
-    // rounded, speed x (1 + 0.02n).
-    WAVE_SCALING: { hp: 0.15, damage: 0.10, speed: 0.02 },
+    // Per-wave scaling of regular enemies (bosses and Wardens keep their own numbers):
+    // HP and damage follow src/waves.js waveDifficulty(wave) (+9% per wave; HP x0.6 on
+    // the onboarding waves 1-4, rounded up so no enemy loses a hit to rounding), speed
+    // x (1 + 0.02n) with n = waveIndex.
+    WAVE_SCALING: { speed: 0.02 },
 
     // Splitter mini-boss (campaign waves 4, 7, 10, ...; biome waves that list it): a
     // heavy rusher that splits into two clones on death. Clones never split again.

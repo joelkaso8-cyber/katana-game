@@ -193,13 +193,20 @@ test('HEAVY_CLAYMORE deals 1.5x damage on a slash (and widens the reach 1.4x)', 
     expect(errors).toEqual([]);
 });
 
-test('wave 10 spawns the Chronos Phantom; wave 15 spawns the Vault Guardian', async ({ page }) => {
+test('wave 10 is the NEON SENTINEL Warden; wave 20 spawns the Chronos Phantom; wave 15 the Vault Guardian', async ({ page }) => {
     const errors = trackErrors(page);
     await seed(page, { [INTRO_SEEN]: '1' });
     await startGameplay(page);
 
     await forceWave(page, 9);
-    const w10 = await page.evaluate(async () => {
+    const warden = await page.evaluate(() => {
+        const g = window.__NEON.scene.getScene('Game');
+        return { isWarden: !!g.boss.isWarden, name: g.boss.name };
+    });
+    expect(warden).toEqual({ isWarden: true, name: 'NEON SENTINEL' });
+
+    await forceWave(page, 19);
+    const w20 = await page.evaluate(async () => {
         const { PhantomEnemy, BossEnemy } = await import('/src/enemy.js');
         const g = window.__NEON.scene.getScene('Game');
         const ui = window.__NEON.scene.getScene('UI');
@@ -213,8 +220,8 @@ test('wave 10 spawns the Chronos Phantom; wave 15 spawns the Vault Guardian', as
             barVisible: ui.bossBarFill.visible,
         };
     });
-    expect(w10).toEqual({
-        phantom: true, kind: 'phantom', plainBoss: false, hp: 35,
+    expect(w20).toEqual({
+        phantom: true, kind: 'phantom', plainBoss: false, hp: 70,
         name: 'CHRONOS PHANTOM', bar: 'CHRONOS PHANTOM', barVisible: true,
     });
 
@@ -237,7 +244,7 @@ test('Phantom teleport stays inside [100, WORLD_WIDTH - 100] and never below the
     const errors = trackErrors(page);
     await seed(page, { [INTRO_SEEN]: '1' });
     await startGameplay(page);
-    await forceWave(page, 9);
+    await forceWave(page, 19); // the Chronos Phantom is the wave-20 boss
 
     const results = await page.evaluate(async () => {
         const { CONFIG } = await import('/src/config.js');
@@ -295,7 +302,7 @@ test('Phantom cycles dash, spread and teleport; its spread shots are parryable b
     const errors = trackErrors(page);
     await seed(page, { [INTRO_SEEN]: '1' });
     await startGameplay(page);
-    await forceWave(page, 9);
+    await forceWave(page, 19); // the Chronos Phantom is the wave-20 boss
 
     await page.evaluate(() => {
         const g = window.__NEON.scene.getScene('Game');

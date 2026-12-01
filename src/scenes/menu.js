@@ -11,6 +11,7 @@ import {
     getAssist, setAssist, getHeroMastery, getDaily,
 } from '../save.js';
 import { getLoadout } from '../loadout.js';
+import { startNewRun, discardRun } from '../runState.js';
 import { dayId, MASTERY_NAMES, assistActive } from '../retention.js';
 import { heatModifiers } from '../heat.js';
 import { touchControlsEnabled, touchDeviceDetected, requestLandscapeFullscreen } from '../touch.js';
@@ -185,6 +186,7 @@ export class MenuScene extends Phaser.Scene {
     }
 
     create() {
+        discardRun(); // back at the menu: the last run's seed is gone (src/runState.js)
         createAnimations(this); // the Characters panel previews play the heroes' idle loops
         this.starting = false;
         this.armory = null;
@@ -209,6 +211,7 @@ export class MenuScene extends Phaser.Scene {
         if (isAutomatedBrowser()) {
             this.starting = true;
             this.registry.remove('coop');
+            startNewRun();
             this.scene.start('Game');
             return;
         }
@@ -1641,6 +1644,7 @@ export class MenuScene extends Phaser.Scene {
         this.starting = true;
         if (!coop) this.registry.remove('coop');
         this.registry.remove('runConfig'); // the next run is built fresh from the picks
+        startNewRun(); // a fresh runSeed (src/runState.js); restarts keep it, the menu drops it
         this.scene.start(coop ? 'Game' : 'Loadout');
     }
 

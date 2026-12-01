@@ -3,27 +3,33 @@
 // Endless Rotation generates the wave. No Phaser, no randomness, no clock, so the
 // same (runConfig, waveIndex) always gives the same wave (tests rely on it).
 //
-// waveAt() returns { index, mapId, cycle, warden, enemies, elite, last, total }
-//   enemies: { <SPAWNABLE type>: count } (empty for a Warden wave)
-//   cycle:   Wardens already met in this run (finite) / biomes cleared (endless)
+// waveAt() returns { index, mapId, cycle, warden, boss, enemies, elite, last, total }
+//   warden:  true on the Warden wave (finite: wave 10; Endless: each biome's last)
+//   boss:    spawnBoss options on a finite run's boss waves (src/waves.js bossCadence), else null
+//   enemies: { <SPAWNABLE type>: count } (empty for a Warden or boss wave)
+//   cycle:   0 on a finite run (its one Warden is unescalated) / biomes cleared (endless)
 //   last:    true on the final wave of a finite run (its portal is the exit)
-//   total:   wave count of a finite run, null for Endless
+//   total:   wave count of a finite run (WAVE_COUNT), null for Endless
 import { BIOME_WAVES, ENDLESS_WAVES, SPAWNABLE } from '../data/biomeWaves.js';
 import { MAPS } from '../data/maps.js';
+import { WAVE_COUNT, waveKind, campaignBossFor, fightTemplateIndex } from '../waves.js';
 
 export function isBiomeRun(runConfig) {
     return !!runConfig && (runConfig.mode === 'biome' || runConfig.mode === 'endless');
 }
 
 function finiteWave(runConfig, index) {
-    const list = BIOME_WAVES[runConfig.mapId].waves;
-    const def = list[index];
-    if (!def) return null;
-    const cycle = list.slice(0, index).filter((w) => w.warden).length;
+    const wave = index + 1;
+    if (wave > WAVE_COUNT) return null;
+    const mapId = runConfig.mapId;
+    const kind = waveKind(wave);
+    const fights = BIOME_WAVES[mapId].fights;
+    const def = kind === 'fight' ? fights[fightTemplateIndex(wave, fights.length)] : null;
     return {
-        index, mapId: runConfig.mapId, cycle, warden: !!def.warden,
-        enemies: def.warden ? {} : { ...def.enemies }, elite: def.elite ?? 0,
-        last: index === list.length - 1, total: list.length,
+        index, mapId, cycle: 0, warden: kind === 'warden',
+        boss: kind === 'boss' ? campaignBossFor(mapId, wave) : null,
+        enemies: def ? { ...def.enemies } : {}, elite: def ? def.elite ?? 0 : 0,
+        last: wave === WAVE_COUNT, total: WAVE_COUNT,
     };
 }
 
@@ -52,7 +58,7 @@ function endlessWave(runConfig, index) {
         }
     }
     const elite = Math.min(E.elite.max, E.elite.base + E.elite.perCycle * cycle);
-    return { index, mapId, cycle, warden, enemies, elite: warden ? 0 : elite, last: false, total: null };
+    return { index, mapId, cycle, warden, boss: null, enemies, elite: warden ? 0 : elite, last: false, total: null };
 }
 
 /** Wave `index` (0-based) of a biome run, or null past the end of a finite list. */

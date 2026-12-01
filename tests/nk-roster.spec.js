@@ -412,7 +412,7 @@ for (const [i, mapId] of NEW_MAPS.entries()) {
             const g = window.__NEON.scene.getScene('Game');
             return { index: g.biomeWave.index, total: g.biomeWave.total, warden: g.biomeWave.warden };
         });
-        expect(wave).toEqual({ index: 1, total: 9, warden: false });
+        expect(wave).toEqual({ index: 1, total: 30, warden: false });
         expect(problems).toEqual([]);
     });
 }

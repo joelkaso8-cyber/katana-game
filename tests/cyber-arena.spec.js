@@ -127,7 +127,7 @@ test('registries: the new heroes, weapons, abilities and maps are wired with the
     for (const id of NEW_MAPS) {
         expect(MAP_ORDER).toContain(id);
         expect(BIOME_OPTIONS.some((o) => o.mapId === id)).toBe(true);
-        expect(BIOME_WAVES[id].waves.length).toBe(9);
+        expect(BIOME_WAVES[id].fights.length).toBe(6); // six fight templates for the 30-wave stage
         expect(MAPS[id].art.layers).toHaveLength(3);
     }
     expect([MAPS.CYBER_CITY.palette.bg, MAPS.NEON_DOJO.palette.bg, MAPS.BIO_LAB.palette.bg]).toEqual([0x0a0b14, 0x121024, 0x050a0a]);

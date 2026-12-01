@@ -45,7 +45,7 @@ test('biome hazards follow maps.js on fight waves, switch off for Wardens, and n
     expect(fight).toEqual(['plasmaFloor', 'steamUpdraft']);
     await page.evaluate(() => {
         const g = window.__NEON.scene.getScene('Game');
-        g.currentWave = 1;
+        g.currentWave = 8; // wave 10 is the Warden
         for (const e of g.enemies) e.dead = true;
     });
     await page.waitForFunction(() => window.__NEON.scene.getScene('Game').biomeWave?.warden === true, null, { timeout: 10_000 });

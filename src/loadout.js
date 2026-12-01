@@ -13,6 +13,7 @@ import { ABILITY_ORDER, DEFAULT_ABILITY_ID } from './data/abilities.js';
 import { BIOME_OPTIONS, DEFAULT_BIOME_OPTION_ID, MAPS } from './data/maps.js';
 import { getCharacterState, ownsCharacter, selectCharacter, getAbilityBiomePicks, setAbilityBiomePicks } from './save.js';
 import { isWeaponUnlocked, getEquippedWeapon, equipWeapon } from './upgrades.js';
+import { createRng } from './systems/Rng.js';
 
 export const LOADOUT_SLOTS = ['character', 'weapon', 'ability', 'biome'];
 
@@ -82,7 +83,8 @@ export function saveLoadout(raw) {
 }
 
 /** A random pick per slot among the available options. rng: () => [0, 1). */
-export function randomLoadout(rng = Math.random) {
+const loadoutRng = createRng(Date.now() >>> 0);
+export function randomLoadout(rng = loadoutRng) {
     const opts = loadoutOptions();
     const avail = availability();
     const out = {};
