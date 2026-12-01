@@ -91,25 +91,26 @@ test('Armory: unlocking TWIN_DAGGERS persists across a scene restart and a reloa
         return {
             msg: m.armory.msg.text,
             states: m.armory.cards.map((c) => c.state.text),
-            shards: localStorage.getItem('neon_katana_shards'),
-            owned: localStorage.getItem('neon_katana_weapon_twin_daggers'),
+            // Save v3: the balance and the unlock live in the save record.
+            shards: JSON.parse(localStorage.getItem('neon_katana_save_v2')).currency.shards,
+            owned: JSON.parse(localStorage.getItem('neon_katana_save_v2')).unlocks.weapons.includes('TWIN_DAGGERS'),
             equipped: localStorage.getItem('neon_katana_equipped_weapon'),
         };
     });
     expect(afterUnlock.msg).toBe('TWIN KUNAI unlocked and equipped.'); // Phase 2 name (weapons.js)
     expect(afterUnlock.states[2]).toBe('EQUIPPED');
-    expect(afterUnlock.shards).toBe('50');
-    expect(afterUnlock.owned).toBe('1');
+    expect(afterUnlock.shards).toBe(50);
+    expect(afterUnlock.owned).toBe(true);
     expect(afterUnlock.equipped).toBe('TWIN_DAGGERS');
 
     // 50 shards left: the claymore stays locked.
     await page.keyboard.press('2');
     const poor = await page.evaluate(() => {
         const m = window.__NEON.scene.getScene('MenuScene');
-        return { msg: m.armory.msg.text, owned: localStorage.getItem('neon_katana_weapon_heavy_claymore') };
+        return { msg: m.armory.msg.text, owned: JSON.parse(localStorage.getItem('neon_katana_save_v2')).unlocks.weapons.includes('HEAVY_CLAYMORE') };
     });
-    expect(poor.msg).toBe('NEED 150 SHARDS');
-    expect(poor.owned).toBeNull();
+    expect(poor.msg).toContain(': Complete CAMPAIGN OR 150 Shards');
+    expect(poor.owned).toBe(false);
 
     // Escape closes the panel; SPACE opens the Loadout screen (Phase 2), ENTER deploys with the daggers.
     await page.keyboard.press('Escape');
@@ -141,7 +142,7 @@ test('Armory: unlocking TWIN_DAGGERS persists across a scene restart and a reloa
             label: window.__NEON.scene.getScene('MenuScene').armoryLabel.text,
         };
     });
-    expect(reloaded.weapons).toEqual({ KATANA: true, HEAVY_CLAYMORE: false, TWIN_DAGGERS: true, RAIL_SPEAR: false, NEON_KATANA: true, CHRONO_BLADE: true, GRAVITY_DAGGER: true });
+    expect(reloaded.weapons).toEqual({ KATANA: true, HEAVY_CLAYMORE: false, TWIN_DAGGERS: true, RAIL_SPEAR: false, NEON_KATANA: false, CHRONO_BLADE: false, GRAVITY_DAGGER: false });
     expect(reloaded.equipped).toBe('TWIN_DAGGERS');
     expect(reloaded.label).toContain('TWIN KUNAI');
     expect(errors).toEqual([]);

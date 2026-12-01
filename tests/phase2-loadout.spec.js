@@ -2,10 +2,17 @@
 // the preserved IDs), sanitising locked / unknown picks, RunConfig resolution, and
 // the Loadout Select screen (keyboard, controller, mouse; randomize; locked picks).
 import { test, expect } from '@playwright/test';
+import { makeUnlockedSave } from './fixtures/save.js';
+import { BIOME_OPTIONS } from '../src/data/maps.js';
 
 // What a fresh save can play: the defaults plus the free Cyber Arena heroes and weapons.
-const FRESH_HEROES = ['KAZE', 'SWORDSMAN', 'CYBER_NINJA'];
-const FRESH_WEAPONS = ['KATANA', 'NEON_KATANA', 'CHRONO_BLADE', 'GRAVITY_DAGGER'];
+// Save v3: a fresh save owns KAZE and KATANA only.
+const FRESH_HEROES = ['KAZE'];
+const FRESH_WEAPONS = ['KATANA'];
+/** A v3 save with every stage open (these tests pick maps) and only the given heroes / weapons. */
+const stagesOpen = ({ characters = ['KAZE'], weapons = ['KATANA'] } = {}) => JSON.stringify(makeUnlockedSave({
+    unlocks: { characters, weapons, stages: BIOME_OPTIONS.map((o) => o.id), trails: ['default'] },
+}));
 
 const INTRO_SEEN = 'neon_katana_intro_seen';
 
@@ -54,17 +61,8 @@ async function openLoadout(page) {
 test('persistence round-trip: picks land in the existing save slots and a reload runs them', async ({ page }) => {
     const errors = trackErrors(page);
     await seed(page, {
-        [INTRO_SEEN]: '1', neon_katana_weapon_rail_spear: '1',
-        neon_katana_schema_version: '2',
-        neon_katana_save_v2: JSON.stringify({
-            schemaVersion: 2, trueEndingUnlocked: false,
-            achievements: {
-                parryMaster: { unlocked: false, progress: 0 }, chronosGod: { unlocked: false },
-                shardHoarder: { unlocked: false, progress: 0 }, trueEnding: { unlocked: false },
-            },
-            lifetime: { totalParries: 0, peakShards: 0 },
-            unlockedCharacters: ['KAZE', 'VEX'],
-        }),
+        [INTRO_SEEN]: '1', neon_katana_schema_version: '3',
+        neon_katana_save_v2: stagesOpen({ characters: ['KAZE', 'VEX'], weapons: ['KATANA', 'RAIL_SPEAR'] }),
     });
     await page.goto('/');
     await page.waitForFunction(() => !!window.__NEON?.scene?.getScene('Game'));
@@ -106,7 +104,7 @@ test('persistence round-trip: picks land in the existing save slots and a reload
 });
 
 test('RunConfig: campaign / biome / endless resolve from maps.js; tampered saves fall back safely', async ({ page }) => {
-    await page.addInitScript((k) => localStorage.setItem(k, '1'), INTRO_SEEN);
+    await seed(page, { [INTRO_SEEN]: '1', neon_katana_schema_version: '3', neon_katana_save_v2: stagesOpen() });
     await page.goto('/');
     await page.waitForFunction(() => !!window.__NEON?.scene?.getScene('Game'));
     const out = await page.evaluate(async () => {
@@ -136,8 +134,7 @@ test('RunConfig: campaign / biome / endless resolve from maps.js; tampered saves
     });
     expect(out.clean).toEqual({ ability: 'PHASE_BLINK', biome: 'CAMPAIGN' });
     expect(out.refused).toBe(false);
-    // A fresh save owns KAZE and KATANA plus the free Cyber Arena heroes and blades:
-    // randomize never picks a locked option.
+    // Only KAZE and KATANA are owned here: randomize never picks a locked option.
     for (const r of out.random) {
         expect(FRESH_HEROES).toContain(r.character);
         expect(FRESH_WEAPONS).toContain(r.weapon);
@@ -186,7 +183,7 @@ test('Loadout screen: START opens it; every column cycles through its registry i
 test('Loadout screen: a locked pick blocks DEPLOY with a message; randomize, ESC keeps picks, ENTER deploys', async ({ page }) => {
     const errors = trackErrors(page);
     await realMenu(page);
-    await seed(page, { [INTRO_SEEN]: '1' });
+    await seed(page, { [INTRO_SEEN]: '1', neon_katana_schema_version: '3', neon_katana_save_v2: stagesOpen() });
     await openLoadout(page);
 
     // VEX is locked on a fresh save: it can be viewed, not deployed.

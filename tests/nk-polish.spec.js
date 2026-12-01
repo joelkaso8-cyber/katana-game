@@ -4,7 +4,7 @@
 // (skipped under automation like the perk draft unless a test forces it). Every test
 // fails on console errors, page errors and HTTP errors.
 import { test, expect } from '@playwright/test';
-import { CHARACTER_ORDER } from '../src/data/characters.js';
+import { makeUnlockedSave } from './fixtures/save.js';
 
 const INTRO_SEEN = 'neon_katana_intro_seen';
 
@@ -22,16 +22,8 @@ async function seed(page, extra = {}) {
         sessionStorage.setItem('__seeded', '1');
         for (const [k, val] of Object.entries(v)) localStorage.setItem(k, val);
     }, {
-        [INTRO_SEEN]: '1', neon_katana_schema_version: '2',
-        neon_katana_save_v2: JSON.stringify({
-            schemaVersion: 2, trueEndingUnlocked: false,
-            achievements: {
-                parryMaster: { unlocked: false, progress: 0 }, chronosGod: { unlocked: false },
-                shardHoarder: { unlocked: false, progress: 0 }, trueEnding: { unlocked: false },
-            },
-            lifetime: { totalParries: 0, peakShards: 0 },
-            unlockedCharacters: CHARACTER_ORDER,
-        }),
+        [INTRO_SEEN]: '1', neon_katana_schema_version: '3',
+        neon_katana_save_v2: JSON.stringify(makeUnlockedSave()),
         ...extra,
     });
 }

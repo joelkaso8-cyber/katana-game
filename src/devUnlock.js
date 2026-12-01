@@ -25,15 +25,15 @@ export function installDevUnlock(game) {
         const owned = getCharacterState(save).unlocked;
         if (on) {
             if (localStorage.getItem(BACKUP_KEY) === null) localStorage.setItem(BACKUP_KEY, JSON.stringify(owned));
-            save.unlockedCharacters = CHARACTER_ORDER.slice();
+            save.unlocks.characters = CHARACTER_ORDER.slice();
         } else {
             let before = [DEFAULT_CHARACTER_ID];
             try {
                 const kept = JSON.parse(localStorage.getItem(BACKUP_KEY));
                 if (Array.isArray(kept)) before = kept;
             } catch (_) { /* no backup: back to the default hero */ }
-            save.unlockedCharacters = CHARACTER_ORDER.filter((id) => before.includes(id) || id === DEFAULT_CHARACTER_ID);
-            if (!save.unlockedCharacters.includes(save.selectedCharacter)) save.selectedCharacter = DEFAULT_CHARACTER_ID;
+            save.unlocks.characters = CHARACTER_ORDER.filter((id) => before.includes(id) || id === DEFAULT_CHARACTER_ID);
+            if (!save.unlocks.characters.includes(save.selectedCharacter)) save.selectedCharacter = DEFAULT_CHARACTER_ID;
             localStorage.removeItem(BACKUP_KEY);
         }
         writeSave(save);

@@ -17,8 +17,8 @@ import { heatModifiers } from '../heat.js';
 import { touchControlsEnabled, touchDeviceDetected, requestLandscapeFullscreen } from '../touch.js';
 import { pads } from '../gamepad.js';
 import { firstKeyEvent } from '../keyonce.js';
-import { CHARACTERS, CHARACTER_ORDER, characterStatLines, unlockText } from '../characters.js';
-import { getCharacterState, ownsCharacter, acquireCharacter, selectCharacter, syncCharacterUnlocks, characterEarned } from '../save.js';
+import { CHARACTERS, CHARACTER_ORDER, characterStatLines } from '../characters.js';
+import { getCharacterState, ownsCharacter, acquireCharacter, selectCharacter, syncCharacterUnlocks, characterEarned, unlockLabel } from '../save.js';
 
 const MONO = { fontFamily: CONFIG.UI_FONT };
 
@@ -979,7 +979,7 @@ export class MenuScene extends Phaser.Scene {
                 a.msg.setColor('#66ffaa').setText(`${w.name} unlocked and equipped.`);
             } else if (result === 'poor') {
                 audio.playHurt();
-                a.msg.setColor('#ff6677').setText(`NEED ${w.cost} SHARDS`);
+                a.msg.setColor('#ff6677').setText(`${w.name}: ${unlockLabel('weapons', id)}`);
             } else {
                 a.msg.setColor('#ff6677').setText('Could not save. Is storage blocked?');
             }
@@ -1493,7 +1493,7 @@ export class MenuScene extends Phaser.Scene {
             else if (owned) card.state.setText('SELECT').setColor('#e0e6f0');
             else if (characterEarned(card.id, st)) card.state.setText('UNLOCK').setColor('#ffdd66');
             else card.state.setText(`BUY  ◆ ${ch.unlock.shards}`).setColor(st.shards >= ch.unlock.shards ? '#ffdd66' : '#5a6272');
-            card.how.setText(owned ? '' : unlockText(card.id));
+            card.how.setText(owned ? '' : unlockLabel('characters', card.id));
         }
     }
 
@@ -1507,7 +1507,7 @@ export class MenuScene extends Phaser.Scene {
         const got = acquireCharacter(id);
         if (got === 'poor') {
             audio.playHurt();
-            cp.msg.setColor('#ff6677').setText(`${ch.name}: ${unlockText(id)}`);
+            cp.msg.setColor('#ff6677').setText(`${ch.name}: ${unlockLabel('characters', id)}`);
         } else {
             selectCharacter(id);
             if (got === 'bought') {

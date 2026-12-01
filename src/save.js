@@ -16,17 +16,47 @@
 //            The character stays in selectedCharacter, the weapon in EQUIPPED_WEAPON.
 //   Retention: assist { parryWindowDeltaMs, damageTakenMult, autoAimStrength },
 //            heroMastery { HERO_ID: rank 0-5 }, daily { lastDay, daysPlayed, boards { HERO_ID: [top 5] } }
-// migrateSave() runs on boot. It never touches a v1 key and is idempotent: once
-// the version is 2 and the record parses, it does nothing. Every read and write
-// goes through Storage, so blocked or corrupted storage never throws.
+// Save schema v3 (Order B) keeps the same record key and adds the keys of the
+// Order 0 table (defaultSave): currency.shards (the Shard balance now lives here,
+// not in neon_katana_shards), unlocks { characters, weapons, stages, trails },
+// progress.perStage, bestiary, runs { dailyBest, dailyActive }, deaths.byStage and
+// settings. unlockedCharacters (v2) became unlocks.characters.
+// Unlocks: item i of STAGE_ORDER / CHARACTER_ORDER / WEAPON_ORDER (i >= 1) is free once
+// stage i - 1 is completed (wave 30), or bought with Shards (unlockPrice); no double gate.
+// migrateSave() runs on boot: v1 -> v2 -> v3, idempotent, never touching a v1 key.
+// A record that doesn't parse is copied to save_backup_<ISO date> (at most 3 kept,
+// none older than 7 days), logged with console.error, and replaced by a fresh v3 save.
+// Every read and write goes through Storage, so blocked storage never throws.
 import { CONFIG, Storage } from './config.js';
 import { clampHeat, HEAT_MAX } from './heat.js';
 import { CHARACTERS, CHARACTER_ORDER, DEFAULT_CHARACTER } from './characters.js';
 import { ABILITIES, DEFAULT_ABILITY_ID } from './data/abilities.js';
 import { BIOME_OPTIONS, DEFAULT_BIOME_OPTION_ID } from './data/maps.js';
 import { sanitizeAssist, ASSIST_DEFAULTS, heroMasteryRank, addDailyEntry, DAILY_BOARD_SIZE } from './retention.js';
+import { settings as legacySettings } from './settings.js';
+import { WAVE_COUNT } from './waves.js';
+import REMOVED_PERKS from '../data/migrations/removed-perks-for-v3.json' with { type: 'json' };
 
-export const SAVE_SCHEMA_VERSION = 2;
+export const SAVE_SCHEMA_VERSION = 3;
+
+// ----- v3 unlock order (Order B): the ordered stage list is BIOME_OPTIONS -----
+export const STAGE_ORDER = BIOME_OPTIONS.map((o) => o.id);
+export const STAGE_PRICE = 500; // Shards for a stage bought instead of earned
+const UNLOCK_LISTS = { stages: STAGE_ORDER, characters: CHARACTER_ORDER, weapons: CONFIG.WEAPON_ORDER };
+const STARTERS = { stages: DEFAULT_BIOME_OPTION_ID, characters: DEFAULT_CHARACTER, weapons: CONFIG.DEFAULT_WEAPON };
+// What a v2 player could use without unlocking it; kept on migration so nobody loses it.
+const V2_FREE = {
+    characters: ['SWORDSMAN', 'CYBER_NINJA'],
+    weapons: ['NEON_KATANA', 'CHRONO_BLADE', 'GRAVITY_DAGGER'],
+};
+const LEGACY_WEAPON_KEYS = {
+    HEAVY_CLAYMORE: CONFIG.STORAGE_KEYS.WEAPON_HEAVY_CLAYMORE,
+    TWIN_DAGGERS: CONFIG.STORAGE_KEYS.WEAPON_TWIN_DAGGERS,
+    RAIL_SPEAR: CONFIG.STORAGE_KEYS.WEAPON_RAIL_SPEAR,
+};
+const BACKUP_PREFIX = 'save_backup_';
+const BACKUP_MAX = 3;
+const BACKUP_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 const KEYS = CONFIG.STORAGE_KEYS;
 
@@ -54,10 +84,10 @@ const SPARSE_ACHIEVEMENTS = ['inferno', 'bladeMaster', 'phantomBlade', 'neonLege
 const LEGEND_OTHERS = Object.keys(ACHIEVEMENTS).filter((id) => id !== 'neonLegend');
 const RUN_RESULTS = ['victory', 'defeat'];
 
-/** A fresh v2 record (what a brand-new or freshly migrated save starts with). */
-export function defaultSaveV2() {
+/** A fresh v3 record: the v2 core plus every key of the Order 0 v3 table at its default. */
+export function defaultSave() {
     return {
-        schemaVersion: 2,
+        schemaVersion: SAVE_SCHEMA_VERSION,
         trueEndingUnlocked: false,
         achievements: {
             parryMaster:  { unlocked: false, progress: 0 },
@@ -69,11 +99,63 @@ export function defaultSaveV2() {
             totalParries: 0,
             peakShards: 0,
         },
+        currency: { shards: 0 },
+        unlocks: {
+            characters: [STARTERS.characters],
+            weapons: [STARTERS.weapons],
+            stages: [STARTERS.stages],
+            trails: ['default'],
+        },
+        progress: { perStage: {} },
+        bestiary: { encountered: [], killsByEnemyId: {} },
+        runs: { dailyBest: {}, dailyActive: { dateKey: null, snapshot: null } },
+        deaths: { byStage: {} },
+        settings: { musicVolume: 80, sfxVolume: 80, screenShake: 100, keybinds: {} },
     };
 }
 
 const count = (n) => (Number.isFinite(n) && n > 0 ? Math.floor(n) : 0);
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const pct = (v, d) => (Number.isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : d);
+const strings = (v) => [...new Set((Array.isArray(v) ? v : []).filter((s) => typeof s === 'string'))];
+/** Known ids only, the starter always in, in registry order. */
+const unlockIds = (kind, v) => {
+    const have = new Set([STARTERS[kind], ...strings(v)]);
+    return UNLOCK_LISTS[kind].filter((id) => have.has(id));
+};
+/** Record<string, T>: each value cleaned by fn (null drops it). */
+const recordOf = (v, fn) => Object.fromEntries(Object.entries(isObj(v) ? v : {}).map(([k, x]) => [k, fn(x)]).filter(([, x]) => x !== null));
+
+/** The v3 keys of a parsed record, cleaned (missing or bad parts fall back to defaults). */
+function normalizeV3(raw, save) {
+    save.currency.shards = count(raw.currency?.shards);
+    const u = isObj(raw.unlocks) ? raw.unlocks : {};
+    for (const kind of Object.keys(UNLOCK_LISTS)) save.unlocks[kind] = unlockIds(kind, u[kind]);
+    save.unlocks.trails = strings(['default', ...strings(u.trails)]);
+    save.progress.perStage = recordOf(raw.progress?.perStage, (p) => (isObj(p)
+        ? { bestWave: count(p.bestWave), bossesDefeated: strings(p.bossesDefeated), wardensDefeated: strings(p.wardensDefeated) }
+        : null));
+    save.bestiary.encountered = strings(raw.bestiary?.encountered);
+    save.bestiary.killsByEnemyId = recordOf(raw.bestiary?.killsByEnemyId, (n) => count(n));
+    save.runs.dailyBest = recordOf(raw.runs?.dailyBest, (r) => (isObj(r) ? { score: count(r.score), wave: count(r.wave), timeMs: count(r.timeMs) } : null));
+    const da = raw.runs?.dailyActive;
+    if (isObj(da)) {
+        save.runs.dailyActive = {
+            dateKey: typeof da.dateKey === 'string' ? da.dateKey : null,
+            snapshot: isObj(da.snapshot) ? da.snapshot : null, // F owns its shape
+        };
+    }
+    save.deaths.byStage = recordOf(raw.deaths?.byStage, (d) => (isObj(d) && Number.isFinite(d.x) && Number.isFinite(d.y)
+        ? { x: d.x, y: d.y, wave: count(d.wave) }
+        : null));
+    const s = isObj(raw.settings) ? raw.settings : {};
+    save.settings = {
+        musicVolume: pct(s.musicVolume, 80),
+        sfxVolume: pct(s.sfxVolume, 80),
+        screenShake: pct(s.screenShake, 100),
+        keybinds: isObj(s.keybinds) ? { ...s.keybinds } : {},
+    };
+}
 const heatOrNone = (v) => {
     const n = Number(v);
     return Number.isFinite(n) && n >= 0 ? clampHeat(n) : -1;
@@ -102,10 +184,11 @@ function normalizeRun(r) {
     };
 }
 
-/** Fills a parsed record into the v2 shape: bad fields fall back to defaults, good ones stay. */
+/** Fills a parsed record into the v3 shape: bad fields fall back to defaults, good ones stay. */
 function normalize(raw) {
-    const save = defaultSaveV2();
+    const save = defaultSave();
     if (!raw || typeof raw !== 'object') return save;
+    normalizeV3(raw, save);
     save.trueEndingUnlocked = raw.trueEndingUnlocked === true;
     const a = raw.achievements && typeof raw.achievements === 'object' ? raw.achievements : {};
     for (const id of Object.keys(save.achievements)) {
@@ -126,15 +209,9 @@ function normalize(raw) {
         if (isObj(a[id])) save.achievements[id] = achievementEntry(id, a[id]);
     }
     if (isObj(raw.flags)) save.flags = { vanceHitless: raw.flags.vanceHitless === true };
-    // Characters: unknown ids dropped, KAZE always owned, the selection must be owned.
-    if (Array.isArray(raw.unlockedCharacters)) {
-        const owned = new Set([DEFAULT_CHARACTER, ...raw.unlockedCharacters.filter((id) => CHARACTERS[id])]);
-        save.unlockedCharacters = CHARACTER_ORDER.filter((id) => owned.has(id));
-    }
+    // The selected hero must be owned (unlocks.characters; KAZE always is).
     if ('selectedCharacter' in raw) {
-        const owned = save.unlockedCharacters || [DEFAULT_CHARACTER];
-        const ok = owned.includes(raw.selectedCharacter) || isStarterCharacter(raw.selectedCharacter);
-        save.selectedCharacter = ok ? raw.selectedCharacter : DEFAULT_CHARACTER;
+        save.selectedCharacter = save.unlocks.characters.includes(raw.selectedCharacter) ? raw.selectedCharacter : DEFAULT_CHARACTER;
     }
     if ('selectedAbility' in raw) save.selectedAbility = ABILITIES[raw.selectedAbility] ? raw.selectedAbility : DEFAULT_ABILITY_ID;
     if ('selectedBiome' in raw) {
@@ -174,18 +251,42 @@ function normalize(raw) {
     return save;
 }
 
+/** The parsed record, or null. A record that doesn't parse is backed up and reset first. */
 function readRecord() {
     const raw = Storage.getString(KEYS.SAVE_V2);
     if (raw === null) return null;
+    let parsed = null;
     try {
-        const parsed = JSON.parse(raw);
-        return parsed && typeof parsed === 'object' ? parsed : null;
-    } catch (_) {
-        return null;
-    }
+        parsed = JSON.parse(raw);
+    } catch (_) { /* corrupt: handled below */ }
+    if (isObj(parsed)) return parsed;
+    backupCorruptSave(raw);
+    return null;
 }
 
-/** The current v2 save (defaults when nothing valid is stored). Never writes. */
+/**
+ * Never overwrites a corrupt save silently: logs it, prunes old backups (older than
+ * 7 days, then the oldest until two are left), stores the raw string under
+ * save_backup_<ISO date>, then writes a fresh v3 record.
+ */
+function backupCorruptSave(raw) {
+    console.error('[save] the save record is corrupt; backed up and replaced by a fresh v3 save');
+    try {
+        const ls = window.localStorage;
+        const now = Date.now();
+        const keys = Object.keys(ls).filter((k) => k.startsWith(BACKUP_PREFIX)).sort(); // ISO dates sort by time
+        const stale = (k) => now - Date.parse(k.slice(BACKUP_PREFIX.length)) > BACKUP_MAX_AGE_MS;
+        for (const k of keys.filter(stale)) ls.removeItem(k);
+        const kept = keys.filter((k) => !stale(k));
+        while (kept.length >= BACKUP_MAX) ls.removeItem(kept.shift());
+        ls.setItem(BACKUP_PREFIX + new Date(now).toISOString(), raw);
+    } catch (e) {
+        console.error('[save] the corrupt save could not be backed up', e);
+    }
+    Storage.setString(KEYS.SAVE_V2, JSON.stringify(defaultSave()));
+}
+
+/** The current v3 save (defaults when nothing valid is stored). Writes only to reset a corrupt record. */
 export function loadSave() {
     return normalize(readRecord());
 }
@@ -201,22 +302,78 @@ export function schemaVersion() {
 }
 
 /**
- * v1 -> v2. Leaves every v1 key untouched, writes the v2 record (seeding the
- * peak-shard stat from the current balance) and sets the version to 2.
- * Returns { migrated, save }. A second run is a no-op (migrated: false).
+ * Runs on boot: v1 -> v2 -> v3 in one pass, then sets the version to 3. Every v1 key
+ * stays untouched. Returns { migrated, from, refund, save }; a second run is a no-op
+ * (migrated: false). A record that already says v3 is never migrated again.
  */
 export function migrateSave() {
     const existing = readRecord();
-    if (schemaVersion() >= SAVE_SCHEMA_VERSION && existing && existing.schemaVersion >= SAVE_SCHEMA_VERSION) {
-        return { migrated: false, save: normalize(existing) };
+    const from = schemaVersion();
+    if (existing && existing.schemaVersion >= SAVE_SCHEMA_VERSION) {
+        if (from < SAVE_SCHEMA_VERSION) Storage.setNumber(KEYS.SCHEMA_VERSION, SAVE_SCHEMA_VERSION);
+        return { migrated: false, from, refund: 0, save: normalize(existing) };
     }
-    const save = normalize(existing); // a damaged v2 record keeps whatever still parses
-    const shards = count(Storage.getNumber(KEYS.SHARDS));
-    save.lifetime.peakShards = Math.max(save.lifetime.peakShards, shards);
-    save.achievements.shardHoarder.progress = Math.min(save.lifetime.peakShards, ACHIEVEMENTS.shardHoarder.goal);
+    // Already v3 but no record (a corrupt one was just reset): stay fresh, never re-import
+    // the stale v1 keys or pay the refund twice.
+    if (from >= SAVE_SCHEMA_VERSION) {
+        const save = loadSave();
+        writeSave(save);
+        return { migrated: false, from, refund: 0, save };
+    }
+    const { save, refund } = migrateV2toV3(migrateV1toV2(existing), { hadV2Record: !!existing });
     writeSave(save);
     Storage.setNumber(KEYS.SCHEMA_VERSION, SAVE_SCHEMA_VERSION);
-    return { migrated: true, save };
+    return { migrated: true, from, refund, save };
+}
+
+/** v1 -> v2: the raw record (or {}) with the peak-shard stat seeded from the v1 balance. */
+function migrateV1toV2(existing) {
+    const raw = existing ? { ...existing } : {};
+    const shards = count(Storage.getNumber(KEYS.SHARDS));
+    const lifetime = isObj(raw.lifetime) ? raw.lifetime : {};
+    raw.lifetime = { ...lifetime, peakShards: Math.max(count(lifetime.peakShards), shards) };
+    return raw;
+}
+
+/** Shards owed for the perks removed in Order S: refundByOwned[owned level] per persisted perk. */
+export function removedPerkRefund() {
+    let total = 0;
+    for (const id of REMOVED_PERKS.perks) {
+        const p = REMOVED_PERKS.refundPerPerk[id];
+        if (!p || !p.persisted) continue; // run-only items were never saved
+        const owned = Math.min(p.maxLevel ?? 1, count(Storage.getNumber(p.storageKey)));
+        total += count(p.refundByOwned[String(owned)]);
+    }
+    return total;
+}
+
+/**
+ * v2 -> v3: the Shard balance moves into currency.shards (plus the removed-perk refund);
+ * everything a v2 player owned or could already use stays unlocked (unlockedCharacters,
+ * bought weapons, the picked stage, and the v2 free heroes and blades when a v2 record
+ * existed: a brand-new install starts with KAZE and KATANA only); the campaign best
+ * wave becomes progress.perStage.CAMPAIGN; the on/off settings become volumes
+ * (on -> 80 / 80 / 100, off -> 0; the legacy settings key is left for Order G).
+ */
+function migrateV2toV3(raw, { hadV2Record }) {
+    const save = normalize(raw);
+    const refund = removedPerkRefund();
+    const free = hadV2Record ? V2_FREE : { characters: [], weapons: [] };
+    save.currency.shards = count(Storage.getNumber(KEYS.SHARDS)) + refund;
+    const hoard = save.achievements.shardHoarder;
+    hoard.progress = Math.max(hoard.progress, Math.min(save.lifetime.peakShards, ACHIEVEMENTS.shardHoarder.goal)); // never lowered
+    save.unlocks.characters = unlockIds('characters', [...strings(raw.unlockedCharacters), ...free.characters]);
+    const bought = Object.keys(LEGACY_WEAPON_KEYS).filter((id) => Storage.getNumber(LEGACY_WEAPON_KEYS[id]) === 1);
+    save.unlocks.weapons = unlockIds('weapons', [...bought, ...free.weapons]);
+    save.unlocks.stages = unlockIds('stages', [raw.selectedBiome]);
+    if (save.unlocks.characters.includes(raw.selectedCharacter)) save.selectedCharacter = raw.selectedCharacter;
+    if (count(raw.bestWave) > 0) {
+        save.progress.perStage[STARTERS.stages] = { bestWave: Math.min(WAVE_COUNT, count(raw.bestWave)), bossesDefeated: [], wardensDefeated: [] };
+    }
+    const s = legacySettings.all();
+    save.settings = { musicVolume: s.music ? 80 : 0, sfxVolume: s.sfx ? 80 : 0, screenShake: s.shake ? 100 : 0, keybinds: {} };
+    checkUnlocks(save);
+    return { save, refund };
 }
 
 /**
@@ -453,78 +610,136 @@ export function lifetimeKills(save = loadSave()) {
     return Object.values(save.mastery || {}).reduce((sum, m) => sum + m.kills, 0);
 }
 
-/**
- * Starter heroes (characters.js unlock { starter: true }, the Cyber Arena pair) are
- * always playable. They are never written to unlockedCharacters, so a fresh save
- * still lists only KAZE there; use ownsCharacter() to ask "can this hero be picked".
- */
-export function isStarterCharacter(id) {
-    return !!(CHARACTERS[id] && CHARACTERS[id].unlock && CHARACTERS[id].unlock.starter);
+// ----- Shards (v3: currency.shards) -----
+
+export function getShards(save = loadSave()) {
+    return save.currency.shards;
 }
 
-/** True when the hero can be picked: unlocked in the save, or a starter hero. */
+/** Adds earned Shards (never negative). Returns the new balance. */
+export function addShards(amount) {
+    const save = loadSave();
+    save.currency.shards += count(amount);
+    writeSave(save);
+    return save.currency.shards;
+}
+
+/** Spends `cost` Shards in one write. False (nothing spent) when the balance is short or storage fails. */
+export function spendShards(cost) {
+    const save = loadSave();
+    const c = count(cost);
+    if (save.currency.shards < c) return false;
+    save.currency.shards -= c;
+    return writeSave(save);
+}
+
+// ----- Unlocks (v3): stage order, or a Shard purchase -----
+
+/** The stage whose completion unlocks this item for free (null for a starter). */
+export function gatingStage(kind, id) {
+    const i = UNLOCK_LISTS[kind] ? UNLOCK_LISTS[kind].indexOf(id) : -1;
+    return i >= 1 ? STAGE_ORDER[i - 1] ?? null : null;
+}
+
+/** The Shard price of an item (null when it can't be bought). */
+export function unlockPrice(kind, id) {
+    if (kind === 'stages') return STAGE_ORDER.includes(id) ? STAGE_PRICE : null;
+    if (kind === 'characters') return CHARACTERS[id]?.unlock?.shards ?? null;
+    if (kind === 'weapons') return CONFIG.WEAPONS[id]?.cost || null;
+    return null;
+}
+
+/** "Complete CAMPAIGN OR 300 Shards": how a locked item opens. */
+export function unlockLabel(kind, id) {
+    const stage = gatingStage(kind, id);
+    const price = unlockPrice(kind, id);
+    const ways = [];
+    if (stage) ways.push(`Complete ${BIOME_OPTIONS.find((o) => o.id === stage).name}`);
+    if (price) ways.push(`${price} Shards`);
+    return ways.length ? ways.join(' OR ') : 'Always available';
+}
+
+export function isItemUnlocked(kind, id, save = loadSave()) {
+    return !!save.unlocks[kind] && save.unlocks[kind].includes(id);
+}
+
+export const isStageUnlocked = (id, save) => isItemUnlocked('stages', id, save);
+
+/** True once the gating stage is completed (the item is free; checkUnlocks adds it). */
+function earned(kind, id, save) {
+    const stage = gatingStage(kind, id);
+    return !!stage && (save.progress.perStage[stage]?.bestWave ?? 0) >= WAVE_COUNT;
+}
+
+/**
+ * Adds everything the stage progress earns (wave 30 of stage i opens stage, hero and
+ * weapon i + 1) to `save`, in place. Never spends Shards. Returns [{ kind, id }] added.
+ */
+export function checkUnlocks(save) {
+    const added = [];
+    for (const kind of Object.keys(UNLOCK_LISTS)) {
+        for (const id of UNLOCK_LISTS[kind]) {
+            if (save.unlocks[kind].includes(id) || !earned(kind, id, save)) continue;
+            save.unlocks[kind] = unlockIds(kind, [...save.unlocks[kind], id]);
+            added.push({ kind, id });
+        }
+    }
+    return added;
+}
+
+/**
+ * The explicit unlock action (a menu or Loadout button): 'owned', 'earned' (progress
+ * already opened it, free), 'bought' (Shards spent once), 'poor' or 'unknown'.
+ */
+export function buyUnlock(kind, id) {
+    if (!UNLOCK_LISTS[kind] || !UNLOCK_LISTS[kind].includes(id)) return 'unknown';
+    const save = loadSave();
+    if (save.unlocks[kind].includes(id)) return 'owned';
+    if (earned(kind, id, save)) {
+        checkUnlocks(save);
+        writeSave(save);
+        return 'earned';
+    }
+    const price = unlockPrice(kind, id);
+    if (!price || save.currency.shards < price) return 'poor';
+    save.currency.shards -= price;
+    save.unlocks[kind] = unlockIds(kind, [...save.unlocks[kind], id]);
+    return writeSave(save) ? 'bought' : 'poor';
+}
+
+// ----- Characters (Phase S, v3 unlocks) -----
+
+/** True when the hero can be picked (unlocks.characters). */
 export function ownsCharacter(id, state = getCharacterState()) {
-    return state.unlocked.includes(id) || isStarterCharacter(id);
+    return state.unlocked.includes(id);
 }
 
 /** { selected, unlocked, bestWave, kills, shards } with KAZE as the fallback everywhere. */
 export function getCharacterState(save = loadSave()) {
-    const unlocked = save.unlockedCharacters ? save.unlockedCharacters.slice() : [DEFAULT_CHARACTER];
+    const unlocked = save.unlocks.characters.slice();
     const sel = save.selectedCharacter;
-    const selected = unlocked.includes(sel) || isStarterCharacter(sel) ? sel : DEFAULT_CHARACTER;
     return {
-        selected, unlocked, bestWave: save.bestWave ?? 0, kills: lifetimeKills(save),
-        shards: count(Storage.getNumber(KEYS.SHARDS)),
+        selected: unlocked.includes(sel) ? sel : DEFAULT_CHARACTER,
+        unlocked, bestWave: save.bestWave ?? 0, kills: lifetimeKills(save), shards: save.currency.shards,
     };
 }
 
-/** True when kills / best wave already earn this character (no shards needed). */
-export function characterEarned(id, state = getCharacterState()) {
-    const u = CHARACTERS[id] && CHARACTERS[id].unlock;
-    if (!CHARACTERS[id]) return false;
-    if (!u) return true;
-    if (u.starter) return false; // owned from the start, never "earned" into the save
-    return (u.kills !== undefined && state.kills >= u.kills) || (u.wave !== undefined && state.bestWave >= u.wave);
+/** True when stage progress already earns this hero (no Shards needed). */
+export function characterEarned(id) {
+    return earned('characters', id, loadSave());
 }
 
-function addUnlocked(save, id) {
-    const owned = new Set(save.unlockedCharacters || [DEFAULT_CHARACTER]);
-    owned.add(DEFAULT_CHARACTER);
-    owned.add(id);
-    save.unlockedCharacters = CHARACTER_ORDER.filter((c) => owned.has(c));
-}
-
-/** Unlocks every character the progress already earns. Returns the newly unlocked ids. */
+/** Unlocks everything the stage progress earns. Returns the newly unlocked hero ids. */
 export function syncCharacterUnlocks() {
     const save = loadSave();
-    const state = getCharacterState(save);
-    const fresh = CHARACTER_ORDER.filter((id) => !state.unlocked.includes(id) && characterEarned(id, state));
-    if (!fresh.length) return [];
-    for (const id of fresh) addUnlocked(save, id);
-    writeSave(save);
-    return fresh;
+    const added = checkUnlocks(save);
+    if (added.length) writeSave(save);
+    return added.filter((a) => a.kind === 'characters').map((a) => a.id);
 }
 
-/**
- * Gets a character: 'owned' (already had it, nothing changes), 'earned' (progress
- * unlocked it, free), 'bought' (shards spent exactly once), 'poor', or 'unknown'.
- */
+/** Gets a hero: 'owned', 'earned', 'bought', 'poor' or 'unknown' (see buyUnlock). */
 export function acquireCharacter(id) {
-    if (!CHARACTERS[id]) return 'unknown';
-    const save = loadSave();
-    const state = getCharacterState(save);
-    if (ownsCharacter(id, state)) return 'owned';
-    if (characterEarned(id, state)) {
-        addUnlocked(save, id);
-        writeSave(save);
-        return 'earned';
-    }
-    const cost = CHARACTERS[id].unlock.shards;
-    if (state.shards < cost) return 'poor';
-    if (!Storage.setNumber(KEYS.SHARDS, state.shards - cost)) return 'poor';
-    addUnlocked(save, id);
-    writeSave(save);
-    return 'bought';
+    return CHARACTERS[id] ? buyUnlock('characters', id) : 'unknown';
 }
 
 /** Picks the character for the next run. Returns its id, or null when it is locked. */
@@ -532,7 +747,6 @@ export function selectCharacter(id) {
     const save = loadSave();
     if (!ownsCharacter(id, getCharacterState(save))) return null;
     save.selectedCharacter = id;
-    if (!save.unlockedCharacters) save.unlockedCharacters = [DEFAULT_CHARACTER];
     return writeSave(save) ? id : null;
 }
 
@@ -541,16 +755,18 @@ export function selectCharacter(id) {
  * loadout then uses the character's starting ability); biome defaults to Campaign.
  */
 export function getAbilityBiomePicks(save = loadSave()) {
+    const biome = save.selectedBiome ?? DEFAULT_BIOME_OPTION_ID;
     return {
         ability: save.selectedAbility ?? null,
-        biome: save.selectedBiome ?? DEFAULT_BIOME_OPTION_ID,
+        biome: isStageUnlocked(biome, save) ? biome : DEFAULT_BIOME_OPTION_ID,
     };
 }
 
-/** Saves the ability and biome picks. Unknown ids are refused (returns false, nothing written). */
+/** Saves the ability and biome picks. Unknown ids and locked stages are refused (false, nothing written). */
 export function setAbilityBiomePicks({ ability, biome }) {
     if (!ABILITIES[ability] || !BIOME_OPTIONS.some((o) => o.id === biome)) return false;
     const save = loadSave();
+    if (!isStageUnlocked(biome, save)) return false;
     save.selectedAbility = ability;
     save.selectedBiome = biome;
     return writeSave(save);

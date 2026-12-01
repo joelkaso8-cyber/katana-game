@@ -265,54 +265,59 @@ test('FLOW STATE (Kairo): the combo window is 1 / 0.6 longer and S-Rank adds 20%
 });
 
 
-test('unlocks: kills, best wave and shards; buying charges once; unknown ids are dropped; KAZE always owned', async ({ page }) => {
+test('unlocks (save v3): stage progress or Shards, not kills; buying charges once; unknown ids are dropped; KAZE always owned', async ({ page }) => {
     const errors = trackErrors(page);
     await page.addInitScript((key) => localStorage.setItem(key, '1'), INTRO_SEEN);
     await page.goto('/');
     await page.waitForFunction(() => !!window.__NEON?.scene?.getScene('Game'));
     const r = await page.evaluate(async () => {
         const m = await import('/src/save.js');
+        const edit = (fn) => { const s = m.loadSave(); fn(s); m.writeSave(s); };
+        const clear = (stage) => edit((s) => { s.progress.perStage[stage] = { bestWave: 30, bossesDefeated: [], wardensDefeated: [] }; });
         const out = { fresh: m.getCharacterState() };
-        out.vex = m.finishRun({ result: 'defeat', wave: 5, kills: 150, weapon: 'KATANA' }).characters;
-        out.titan = m.finishRun({ result: 'defeat', wave: 16, kills: 0, weapon: 'KATANA' }).characters;
-        out.afterWaves = m.getCharacterState();
-        localStorage.setItem('neon_katana_shards', '900');
+        out.kills = m.finishRun({ result: 'defeat', wave: 16, kills: 150, weapon: 'KATANA' }).characters; // v2 rules: VEX + TITAN_X
+        clear('CAMPAIGN');
+        out.vex = m.syncCharacterUnlocks();
+        clear('NEON_ROOFTOPS');
+        out.titan = m.syncCharacterUnlocks();
+        out.afterStages = m.getCharacterState();
+        edit((s) => { s.currency.shards = 900; });
         out.buy = m.acquireCharacter('NYX');
-        out.shardsAfterBuy = localStorage.getItem('neon_katana_shards');
+        out.shardsAfterBuy = m.getShards();
         out.again = m.acquireCharacter('NYX');
-        out.shardsAfterAgain = localStorage.getItem('neon_katana_shards');
+        out.shardsAfterAgain = m.getShards();
         out.unknown = m.acquireCharacter('SPOON');
         out.owned = m.getCharacterState().unlocked;
         // A tampered record: junk ids are dropped, the selection falls back to KAZE.
         const raw = JSON.parse(localStorage.getItem('neon_katana_save_v2'));
-        raw.unlockedCharacters = ['VEX', 'BOGUS'];
+        raw.unlocks.characters = ['VEX', 'BOGUS'];
         raw.selectedCharacter = 'BOGUS';
         localStorage.setItem('neon_katana_save_v2', JSON.stringify(raw));
         const clean = m.loadSave();
-        out.clean = { unlocked: clean.unlockedCharacters, selected: clean.selectedCharacter };
-        // Too poor to buy.
-        raw.unlockedCharacters = ['KAZE'];
-        delete raw.bestWave;
-        raw.mastery = {};
+        out.clean = { unlocked: clean.unlocks.characters, selected: clean.selectedCharacter };
+        // Too poor to buy, and no stage cleared.
+        raw.unlocks.characters = ['KAZE'];
+        raw.progress.perStage = {};
+        raw.currency.shards = 299;
         localStorage.setItem('neon_katana_save_v2', JSON.stringify(raw));
-        localStorage.setItem('neon_katana_shards', '299');
         out.poor = m.acquireCharacter('VEX');
-        out.poorShards = localStorage.getItem('neon_katana_shards');
+        out.poorShards = m.getShards();
         return out;
     });
     expect(r.fresh).toMatchObject({ selected: 'KAZE', unlocked: ['KAZE'], bestWave: 0, kills: 0 });
+    expect(r.kills).toEqual([]);
     expect(r.vex).toEqual(['VEX']);
     expect(r.titan).toEqual(['TITAN_X']);
-    expect(r.afterWaves).toMatchObject({ unlocked: ['KAZE', 'VEX', 'TITAN_X'], bestWave: 15, kills: 150 });
+    expect(r.afterStages).toMatchObject({ unlocked: ['KAZE', 'VEX', 'TITAN_X'], bestWave: 15, kills: 150 });
     expect(r.buy).toBe('bought');
-    expect(r.shardsAfterBuy).toBe('100');
+    expect(r.shardsAfterBuy).toBe(100);
     expect(r.again).toBe('owned');
-    expect(r.shardsAfterAgain).toBe('100');
+    expect(r.shardsAfterAgain).toBe(100);
     expect(r.unknown).toBe('unknown');
     expect(r.owned).toEqual(['KAZE', 'VEX', 'TITAN_X', 'NYX']);
     expect(r.clean).toEqual({ unlocked: ['KAZE', 'VEX'], selected: 'KAZE' });
     expect(r.poor).toBe('poor');
-    expect(r.poorShards).toBe('299');
+    expect(r.poorShards).toBe(299);
     expect(errors).toEqual([]);
 });
 

@@ -14,8 +14,8 @@
 // Step 0 of the three original weapons is their pre-Phase-2 single swing exactly:
 // width = 48 x reach, height 56, offsetX = 14 + width / 2 (tests/data-registries).
 export const WEAPON_ORDER = ['KATANA', 'HEAVY_CLAYMORE', 'TWIN_DAGGERS', 'RAIL_SPEAR', 'NEON_KATANA', 'CHRONO_BLADE', 'GRAVITY_DAGGER'];
-// Cyber Arena weapons (NEON_KATANA, CHRONO_BLADE, GRAVITY_DAGGER): cost 0, owned
-// from the start. Their numbers come from the brief's reach 64 / 80 / 44 px,
+// Cyber Arena weapons (NEON_KATANA, CHRONO_BLADE, GRAVITY_DAGGER): bought with Shards
+// or unlocked by stage progress like the rest (save v3; only KATANA is owned from the start). Their numbers come from the brief's reach 64 / 80 / 44 px,
 // damage 10 / 14 / 6 and cooldown 220 / 320 / 120 ms, scaled to this game (the base
 // slash is 48 px, 1 blade damage, 220 ms). hitStopMs replaces CONFIG.HITSTOP on
 // their landed cuts; accent is the spark colour next to the trail colour.
@@ -105,7 +105,7 @@ export const WEAPONS = {
     NEON_KATANA: {
         id: 'NEON_KATANA',
         name: 'NEON KATANA',
-        cost: 0,
+        cost: 200,
         blurb: 'Cyan edge, pink sparks. Every cut recharges your dash.',
         damage: 1, reach: 1.33, cooldown: 1, knockback: 1, tint: 0x00f0ff, comboGain: 1, moveSpeed: 1,
         hitStopMs: 40, accent: 0xff007f,
@@ -126,7 +126,7 @@ export const WEAPONS = {
     CHRONO_BLADE: {
         id: 'CHRONO_BLADE',
         name: 'CHRONO BLADE',
-        cost: 0,
+        cost: 250,
         blurb: 'Long, heavy thrusts. Hits wind your ability clock back.',
         damage: 1.4, reach: 1.67, cooldown: 1.45, knockback: 1.2, tint: 0x00ffcc, comboGain: 1, moveSpeed: 0.95,
         hitStopMs: 55, accent: 0x9ffff0,
@@ -146,7 +146,7 @@ export const WEAPONS = {
     GRAVITY_DAGGER: {
         id: 'GRAVITY_DAGGER',
         name: 'GRAVITY DAGGER',
-        cost: 0,
+        cost: 300,
         blurb: 'Short violet stabs, very fast. Cuts drag nearby enemies in.',
         damage: 0.6, reach: 0.92, cooldown: 0.55, knockback: 0.6, tint: 0x8000ff, comboGain: 2, moveSpeed: 1.1,
         hitStopMs: 25, accent: 0xc080ff,

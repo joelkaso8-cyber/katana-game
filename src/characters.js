@@ -81,11 +81,3 @@ export function characterStatLines(id) {
     if (s.airDashBonus) lines.push(`AIR DASH  +${s.airDashBonus}`);
     return lines.length ? lines : ['No stat changes'];
 }
-
-/** How a locked character is earned, for the menu. */
-export function unlockText(id) {
-    const u = CHARACTER_DATA[id].unlock;
-    if (!u || u.starter) return 'Always available';
-    const how = u.kills ? `${u.kills} lifetime kills` : `clear wave ${u.wave}`;
-    return `${how}  ·  or ◆ ${u.shards}`;
-}

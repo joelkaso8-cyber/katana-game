@@ -20,8 +20,9 @@
 //   stats.damageTaken multiplier on damage they take (1 = unchanged)
 //   trailColor        dash speed lines and sparks
 // parryWindowBonusMs (optional, NYX): extra ms on every slash's parry window.
-// and unlock { starter: true }: always playable, never written to the saved unlock
-// list (a fresh save still owns only KAZE, see save.js isStarterCharacter).
+// unlock { shards }: the Shard price. Save v3 (save.js checkUnlocks) also unlocks hero
+// i of CHARACTER_ORDER for free once Stage i of the stage order is completed (wave 30),
+// so either path works; a fresh save owns only KAZE (unlock null).
 export const HERO_SHEET_ROWS = [
     ['idle', 4, 6, -1], ['run', 8, 12, -1], ['jump', 3, 10, 0], ['fall', 2, 8, -1],
     ['slash', 4, 24, 0], ['dash', 4, 16, -1], ['hit', 2, 12, 0], ['death', 6, 10, 0],
@@ -66,7 +67,7 @@ export const CHARACTERS = {
             // The refund triggers at most once per dash, on the first enemy crossed.
             params: { trailDamageMult: 0.5, trailLifeMs: 600, trailRadius: 28, dashCooldownRefund: 0.5 },
         },
-        unlock: { kills: 150, shards: 300 },
+        unlock: { shards: 300 },
     },
     TITAN_X: {
         id: 'TITAN_X',
@@ -86,7 +87,7 @@ export const CHARACTERS = {
             hooks: ['onDamaged'],
             params: { every: 3, radius: 140, knockback: 420, lift: -200, damage: 1 },
         },
-        unlock: { wave: 15, shards: 500 },
+        unlock: { shards: 500 },
     },
     NYX: {
         id: 'NYX',
@@ -105,7 +106,7 @@ export const CHARACTERS = {
             hooks: ['onParry'],
             params: { abilityCooldownCutSec: 1.5 },
         },
-        unlock: { wave: 30, shards: 800 },
+        unlock: { shards: 800 },
     },
     PHANTOM: {
         id: 'PHANTOM',
@@ -125,7 +126,7 @@ export const CHARACTERS = {
             // Once per Void Step.
             params: { windowMs: 1500, refund: 0.5 },
         },
-        unlock: { kills: 400, shards: 600 },
+        unlock: { shards: 600 },
     },
     VOLT: {
         id: 'VOLT',
@@ -144,7 +145,7 @@ export const CHARACTERS = {
             hooks: ['onHit'],
             params: { every: 4, range: 180, damage: 1 },
         },
-        unlock: { wave: 20, shards: 700 },
+        unlock: { shards: 700 },
     },
     RAZE: {
         id: 'RAZE',
@@ -163,7 +164,7 @@ export const CHARACTERS = {
             hooks: ['onDash'],
             params: { fuseMs: 600, radius: 80, damage: 1, knockback: 260 },
         },
-        unlock: { kills: 800, shards: 900 },
+        unlock: { shards: 900 },
     },
     WRAITH: {
         id: 'WRAITH',
@@ -182,7 +183,7 @@ export const CHARACTERS = {
             hooks: ['onParry'],
             params: { deflectDamageMult: 2 },
         },
-        unlock: { wave: 25, shards: 1000 },
+        unlock: { shards: 1000 },
     },
     SWORDSMAN: {
         id: 'SWORDSMAN',
@@ -203,7 +204,7 @@ export const CHARACTERS = {
             hooks: ['onDamaged'],
             params: { damageTakenMult: 0.9, parryWindowMs: 200 },
         },
-        unlock: { starter: true },
+        unlock: { shards: 1100 },
     },
     CYBER_NINJA: {
         id: 'CYBER_NINJA',
@@ -224,6 +225,6 @@ export const CHARACTERS = {
             hooks: ['onDash'],
             params: { damageTakenMult: 1.1, parryWindowMs: 150 },
         },
-        unlock: { starter: true },
+        unlock: { shards: 1200 },
     },
 };

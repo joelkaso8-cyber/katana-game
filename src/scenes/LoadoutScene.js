@@ -8,7 +8,8 @@
 // resolved RunConfig.
 //
 // Controls  keyboard: ← → cycle the focused column, ↑ ↓ / TAB / 1-4 pick a column,
-//                     R randomize, SPACE / ENTER deploy, ESC back to the menu, M mute
+//                     R randomize, U buy a locked pick with Shards, SPACE / ENTER deploy,
+//                     ESC back to the menu, M mute
 //           controller: D-pad ← → cycle, ↑ ↓ column, A deploy, X randomize, B back
 //           mouse / touch: ◀ ▶ arrows, a column to focus it, RANDOMIZE, DEPLOY, BACK
 import Phaser from 'phaser';
@@ -22,7 +23,7 @@ import { WEAPONS } from '../data/weapons.js';
 import { ABILITIES } from '../data/abilities.js';
 import { MAPS, BIOME_OPTIONS } from '../data/maps.js';
 import { WAVE_COUNT, W10_WARDEN_WAVE, BOSS_WAVES } from '../waves.js';
-import { unlockText } from '../characters.js';
+import { unlockLabel, buyUnlock, getShards } from '../save.js';
 import { drawAbilityIcon } from './ui.js';
 import { addBloom, addGlow } from '../vfx/glow.js';
 import { startNewRun } from '../runState.js';
@@ -40,6 +41,8 @@ const PINK = 0xff007f;
 const FRAME = 0xff9a3c;          // the orange tech frame round the board
 const BASE = 0x0a0b14;           // base dark
 const LOCKED = 0x5a6272;
+// Loadout slot -> save v3 unlock kind (abilities are never locked).
+const UNLOCK_KIND = { character: 'characters', weapon: 'weapons', biome: 'stages' };
 const hex = (n) => `#${n.toString(16).padStart(6, '0')}`;
 // Touch targets: 88 game px = 46 CSS px on the smallest phone in landscape (667 px
 // wide, FIT scale 0.52), so arrows and buttons meet the 44 px minimum. Only the hit
@@ -188,7 +191,7 @@ export class LoadoutScene extends Phaser.Scene {
         this.randomBtn = this.button(CX - 170, 660, 230, 'RANDOMIZE  [R]', 0xffe600, () => this.randomize());
         this.deployBtn = this.button(CX + 170, 660, 230, 'DEPLOY  [ENTER]', 0x00ff66, () => this.deploy());
         this.backBtn = this.button(110, 660, 150, 'BACK  [ESC]', 0x8899aa, () => this.back());
-        this.add.text(CX, 702, '← → change   ·   ↑ ↓ / TAB / 1-4 panel   ·   controller: D-pad, A deploy, X randomize, B back', {
+        this.add.text(CX, 702, '← → change   ·   ↑ ↓ / TAB / 1-4 panel   ·   U buy locked   ·   controller: D-pad, A deploy, X randomize, B back', {
             ...MONO, fontSize: '12px', color: '#7a8496',
         }).setOrigin(0.5);
         // Neon bloom over the board (WebGL only; the G choice from a run applies here too).
@@ -240,6 +243,8 @@ export class LoadoutScene extends Phaser.Scene {
         const name = this.add.text(nameX, q.y + 62, '', { ...MONO, fontSize: '18px', fontStyle: 'bold', color: '#e0e6f0' }).setOrigin(0.5);
         const subtitle = this.add.text(nameX, q.y + 86, '', { ...MONO, fontSize: '12px', color: '#aab0bf' }).setOrigin(0.5);
         const lock = this.add.text(nameX, q.y + 100, '', { ...MONO, fontSize: '11px', fontStyle: 'bold', color: '#ff6677', align: 'center', wordWrap: { width: 290 } }).setOrigin(0.5, 0);
+        lock.setInteractive({ useHandCursor: true });
+        lock.on('pointerdown', (p) => { if (this.pointerOk(p)) { this.setFocus(i); this.buyFocused(); } });
         const arrow = (x, dir, label) => {
             const t = this.add.text(x, q.y + 62, label, { ...MONO, fontSize: '22px', fontStyle: 'bold', color: hex(neon) })
                 .setOrigin(0.5);
@@ -416,9 +421,25 @@ export class LoadoutScene extends Phaser.Scene {
     }
 
     lockText(slot, id) {
-        if (slot === 'character') return `LOCKED · ${unlockText(id)}`;
-        if (slot === 'weapon') return `LOCKED · unlock in the Armory (◆ ${WEAPONS[id].cost})`;
-        return 'LOCKED';
+        return UNLOCK_KIND[slot] ? `LOCKED · ${unlockLabel(UNLOCK_KIND[slot], id)}  ·  [U] buy` : 'LOCKED';
+    }
+
+    /** The explicit Shard purchase (U, or a click on the lock line) of the focused locked pick. */
+    buyFocused() {
+        if (this.deploying) return;
+        const slot = LOADOUT_SLOTS[this.focus];
+        const id = this.selection[slot];
+        if (!UNLOCK_KIND[slot] || this.avail[slot][id]) return;
+        const result = buyUnlock(UNLOCK_KIND[slot], id);
+        const name = VIEWS[slot](id).name;
+        if (result === 'bought' || result === 'earned') {
+            this.message.setColor('#66ff88').setText(`${name} unlocked.  ◆ ${getShards()} left`);
+            audio.playChest();
+        } else {
+            this.message.setColor('#ff6677').setText(`${name}: ${unlockLabel(UNLOCK_KIND[slot], id)}  (◆ ${getShards()})`);
+            audio.playHurt();
+        }
+        this.refresh();
     }
 
     // ---------------------------------------------------------------- actions
@@ -511,6 +532,7 @@ export class LoadoutScene extends Phaser.Scene {
         else if (event.keyCode === K.UP || event.keyCode === K.W) this.setFocus(this.focus - 1);
         else if (event.keyCode === K.DOWN || event.keyCode === K.S || event.keyCode === K.TAB) this.setFocus(this.focus + 1);
         else if (event.keyCode === K.R) this.randomize();
+        else if (event.keyCode === K.U) this.buyFocused();
         else if (event.keyCode === K.SPACE || event.keyCode === K.ENTER) this.deploy();
         else if (event.keyCode === K.ESC) this.back();
         else if (event.keyCode === K.M) audio.toggleMute();

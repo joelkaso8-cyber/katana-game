@@ -5,6 +5,7 @@
 // progression and co-op with two different new heroes. Every test fails on a console
 // error, a page error, a 404 or a Phaser missing-texture / missing-animation warning.
 import { test, expect } from '@playwright/test';
+import { makeUnlockedSave } from './fixtures/save.js';
 import { CHARACTERS, CHARACTER_ORDER, HERO_SHEET_ROWS } from '../src/data/characters.js';
 import { MAPS, MAP_ORDER, BIOME_OPTIONS } from '../src/data/maps.js';
 import { ABILITIES } from '../src/data/abilities.js';
@@ -28,27 +29,15 @@ function watch(page) {
     return problems;
 }
 
-function saveWith(extra) {
-    return JSON.stringify({
-        schemaVersion: 2, trueEndingUnlocked: false,
-        achievements: {
-            parryMaster: { unlocked: false, progress: 0 }, chronosGod: { unlocked: false },
-            shardHoarder: { unlocked: false, progress: 0 }, trueEnding: { unlocked: false },
-        },
-        lifetime: { totalParries: 0, peakShards: 0 },
-        ...extra,
-    });
-}
-
-/** A save that owns every hero, loaded before the page boots. */
+/** A save v3 that owns every hero, weapon and stage, loaded before the page boots. */
 async function seedAllHeroes(page, extra = {}) {
     await page.addInitScript((v) => {
         if (sessionStorage.getItem('__seeded')) return;
         sessionStorage.setItem('__seeded', '1');
         for (const [k, val] of Object.entries(v)) localStorage.setItem(k, val);
     }, {
-        [INTRO_SEEN]: '1', neon_katana_schema_version: '2',
-        neon_katana_save_v2: saveWith({ unlockedCharacters: CHARACTER_ORDER, ...extra }),
+        [INTRO_SEEN]: '1', neon_katana_schema_version: '3',
+        neon_katana_save_v2: JSON.stringify(makeUnlockedSave(extra)),
     });
 }
 

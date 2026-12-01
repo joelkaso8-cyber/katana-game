@@ -6,6 +6,7 @@
 // the Game reads the seeded loadout), then stop Phaser's loop and drive it with a fixed
 // 1/60 s step and a simulated performance.now, like combat.spec.js.
 import { test, expect } from '@playwright/test';
+import { makeUnlockedSave } from './fixtures/save.js';
 import { CHARACTERS, CHARACTER_ORDER } from '../src/data/characters.js';
 import { WEAPONS, WEAPON_ORDER } from '../src/data/weapons.js';
 import { ABILITIES, ABILITY_ORDER } from '../src/data/abilities.js';
@@ -91,7 +92,7 @@ async function tapKey(page, key) {
 test('registries: the new heroes, weapons, abilities and maps are wired with their data', () => {
     for (const id of NEW_HEROES) {
         expect(CHARACTER_ORDER).toContain(id);
-        expect(CHARACTERS[id].unlock).toEqual({ starter: true });
+        expect(CHARACTERS[id].unlock).toEqual({ shards: { SWORDSMAN: 1100, CYBER_NINJA: 1200 }[id] }); // save v3: bought or earned
         expect(CHARACTERS[id].art.file).toMatch(/^assets\/characters\//);
     }
     // Brief: Swordsman 200 ms parry / x0.9 damage taken; Cyber Ninja 150 ms / x1.1, faster, shorter dash.
@@ -104,7 +105,7 @@ test('registries: the new heroes, weapons, abilities and maps are wired with the
 
     for (const id of NEW_WEAPONS) {
         expect(WEAPON_ORDER).toContain(id);
-        expect(WEAPONS[id].cost).toBe(0);
+        expect(WEAPONS[id].cost).toBe({ NEON_KATANA: 200, CHRONO_BLADE: 250, GRAVITY_DAGGER: 300 }[id]);
     }
     // Reach 80 > 64 > 44, damage 14 > 10 > 6, cooldown 320 > 220 > 120 (relative), hit-stop 55 > 40 > 25.
     const W = (id) => WEAPONS[id];
@@ -135,7 +136,7 @@ test('registries: the new heroes, weapons, abilities and maps are wired with the
     expect(MAPS.NEON_DOJO.art.fx.scrolls.length).toBeGreaterThan(0);
 });
 
-test('starter heroes and cost-0 weapons are owned on a fresh save without writing the unlock list', async ({ page }) => {
+test('save v3: the Cyber Arena heroes and blades are locked on a fresh save, with labels; Shards buy them', async ({ page }) => {
     const errors = trackErrors(page);
     await page.goto('/');
     await page.waitForFunction(() => !!window.__NEON?.scene?.getScene('Game'));
@@ -144,33 +145,36 @@ test('starter heroes and cost-0 weapons are owned on a fresh save without writin
         const save = await import('/src/save.js');
         const up = await import('/src/upgrades.js');
         const lo = await import('/src/loadout.js');
-        const fresh = save.getCharacterState();
         const out = {
-            unlocked: fresh.unlocked,
+            unlocked: save.getCharacterState().unlocked,
             owns: ['SWORDSMAN', 'CYBER_NINJA', 'VEX'].map((id) => save.ownsCharacter(id)),
             earned: save.characterEarned('SWORDSMAN'),
             weapons: ['NEON_KATANA', 'CHRONO_BLADE', 'GRAVITY_DAGGER', 'HEAVY_CLAYMORE'].map((id) => up.isWeaponUnlocked(id)),
+            labels: [save.unlockLabel('characters', 'SWORDSMAN'), save.unlockLabel('weapons', 'NEON_KATANA')],
+            select: save.selectCharacter('CYBER_NINJA'),
+            poor: save.acquireCharacter('SWORDSMAN'),
+            avail: lo.availability(),
+            saved: lo.saveLoadout({ character: 'SWORDSMAN', weapon: 'GRAVITY_DAGGER', ability: 'DEFLECT', biome: 'NEON_DOJO' }),
         };
-        out.select = save.selectCharacter('CYBER_NINJA');
-        out.after = save.getCharacterState();
-        out.sync = save.syncCharacterUnlocks();
-        out.acquire = save.acquireCharacter('SWORDSMAN');
-        out.avail = lo.availability();
-        out.saved = lo.saveLoadout({ character: 'SWORDSMAN', weapon: 'GRAVITY_DAGGER', ability: 'DEFLECT', biome: 'NEON_DOJO' });
+        const s = save.loadSave();
+        s.currency.shards = 1100;
+        save.writeSave(s);
+        out.bought = save.acquireCharacter('SWORDSMAN');
+        out.after = { owns: save.ownsCharacter('SWORDSMAN'), shards: save.getShards(), select: save.selectCharacter('SWORDSMAN') };
         return out;
     });
     expect(r.unlocked).toEqual(['KAZE']);
-    expect(r.owns).toEqual([true, true, false]);
+    expect(r.owns).toEqual([false, false, false]);
     expect(r.earned).toBe(false);
-    expect(r.weapons).toEqual([true, true, true, false]);
-    expect(r.select).toBe('CYBER_NINJA');
-    expect(r.after.selected).toBe('CYBER_NINJA');
-    expect(r.after.unlocked).toEqual(['KAZE']);   // never written into the unlock list
-    expect(r.sync).toEqual([]);
-    expect(r.acquire).toBe('owned');
-    for (const id of NEW_HEROES) expect(r.avail.character[id]).toBe(true);
-    for (const id of NEW_WEAPONS) expect(r.avail.weapon[id]).toBe(true);
-    expect(r.saved).toEqual({ character: 'SWORDSMAN', weapon: 'GRAVITY_DAGGER', ability: 'DEFLECT', biome: 'NEON_DOJO' });
+    expect(r.weapons).toEqual([false, false, false, false]);
+    expect(r.labels).toEqual(['Complete DATA SPIRE OR 1100 Shards', 'Complete SKY TEMPLE OR 200 Shards']);
+    expect(r.select).toBeNull();
+    expect(r.poor).toBe('poor');
+    for (const id of NEW_HEROES) expect(r.avail.character[id]).toBe(false);
+    for (const id of NEW_WEAPONS) expect(r.avail.weapon[id]).toBe(false);
+    expect(r.saved).toEqual({ character: 'KAZE', weapon: 'KATANA', ability: 'DEFLECT', biome: 'CAMPAIGN' });
+    expect(r.bought).toBe('bought');
+    expect(r.after).toEqual({ owns: true, shards: 0, select: 'SWORDSMAN' });
     expect(errors).toEqual([]);
 });
 
@@ -357,7 +361,13 @@ for (const [biome, check] of [
 test('loadout: four neon quadrants (maps, characters, abilities, weapons) with previews; DEPLOY runs the picks', async ({ page }) => {
     const errors = trackErrors(page);
     await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false, configurable: true }));
-    await page.addInitScript((k) => localStorage.setItem(k, '1'), INTRO_SEEN);
+    await page.addInitScript(([k, save]) => {
+        localStorage.setItem(k, '1');
+        if (sessionStorage.getItem('__seeded')) return;
+        sessionStorage.setItem('__seeded', '1');
+        localStorage.setItem('neon_katana_schema_version', '3');
+        localStorage.setItem('neon_katana_save_v2', save); // every hero, blade and map unlocked
+    }, [INTRO_SEEN, JSON.stringify(makeUnlockedSave())]);
     await page.goto('/');
     await page.waitForFunction(() => window.__NEON?.scene?.isActive('MenuScene') && !!window.__NEON.scene.getScene('MenuScene').heroBtn);
     await page.waitForTimeout(200);

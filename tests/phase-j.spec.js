@@ -114,7 +114,7 @@ const V1 = {
     [K.MAX_COMBO]: '19',
 };
 
-test('a v1 save migrates to v2 on boot with every v1 key preserved', async ({ page }) => {
+test('a v1 save migrates (v1 -> v2 -> v3) on boot with every v1 key preserved', async ({ page }) => {
     const errors = trackErrors(page);
     await seed(page, V1);
     await page.goto('/');
@@ -136,15 +136,16 @@ test('a v1 save migrates to v2 on boot with every v1 key preserved', async ({ pa
         };
     }, Object.keys(V1));
     expect(s.values).toEqual(V1);
-    expect(s.version).toBe('2');
-    expect(s.weapons).toEqual({ KATANA: true, HEAVY_CLAYMORE: true, TWIN_DAGGERS: false, RAIL_SPEAR: false, NEON_KATANA: true, CHRONO_BLADE: true, GRAVITY_DAGGER: true });
+    expect(s.version).toBe('3');
+    // No v2 record ever existed: the bought claymore carries over, no v2 free blades.
+    expect(s.weapons).toEqual({ KATANA: true, HEAVY_CLAYMORE: true, TWIN_DAGGERS: false, RAIL_SPEAR: false, NEON_KATANA: false, CHRONO_BLADE: false, GRAVITY_DAGGER: false });
     expect(s.equipped).toBe('HEAVY_CLAYMORE');
-    expect(s.shards).toBe(320);
+    expect(s.shards).toBe(320 + 5 * 75); // + the SLOW-MO CAPACITY refund (level 5)
     // SLOW-MO CAPACITY is gone; its v1 key stays untouched for the v3 refund (data/migrations).
     expect(s.upgrades).toEqual({ maxHp: 3, damage: 1 });
     expect(s.muted).toBe(true);
     expect(s.record).toEqual({
-        schemaVersion: 2,
+        schemaVersion: 3,
         trueEndingUnlocked: false,
         achievements: {
             parryMaster: { unlocked: false, progress: 0 },
@@ -153,11 +154,18 @@ test('a v1 save migrates to v2 on boot with every v1 key preserved', async ({ pa
             trueEnding: { unlocked: false },
         },
         lifetime: { totalParries: 0, peakShards: 320 },
+        currency: { shards: 695 },
+        unlocks: { characters: ['KAZE'], weapons: ['KATANA', 'HEAVY_CLAYMORE'], stages: ['CAMPAIGN'], trails: ['default'] },
+        progress: { perStage: {} },
+        bestiary: { encountered: [], killsByEnemyId: {} },
+        runs: { dailyBest: {}, dailyActive: { dateKey: null, snapshot: null } },
+        deaths: { byStage: {} },
+        settings: { musicVolume: 80, sfxVolume: 80, screenShake: 100, keybinds: {} },
     });
     expect(errors).toEqual([]);
 });
 
-test('migration is idempotent and repairs a damaged v2 record without losing data', async ({ page }) => {
+test('migration is idempotent; a corrupt record under v3 is backed up and reset, a partial one is cleaned', async ({ page }) => {
     await seed(page, V1);
     await page.goto('/');
     const s = await page.evaluate(async (keys) => {
@@ -181,9 +189,10 @@ test('migration is idempotent and repairs a damaged v2 record without losing dat
         const freshRaw = localStorage.getItem('neon_katana_save_v2');
         const fresh2 = m.migrateSave();
 
-        // Damaged record under version 2: repaired, valid fields kept, nothing thrown.
+        // Corrupt record (already v3): backed up as it was, reset to a fresh v3 save, nothing thrown.
         localStorage.setItem('neon_katana_save_v2', '{"schemaVersion":2,"lifetime":{"totalParries":7');
         const repaired = m.migrateSave();
+        const backups = Object.keys(localStorage).filter((k) => k.startsWith('save_backup_')).map((k) => localStorage.getItem(k));
         localStorage.setItem('neon_katana_save_v2', JSON.stringify({ lifetime: { totalParries: 9, peakShards: 'x' } }));
         const partial = m.migrateSave();
         return {
@@ -191,7 +200,7 @@ test('migration is idempotent and repairs a damaged v2 record without losing dat
             sameRecord: raw1 === raw2,
             fresh1: fresh1.migrated, fresh2: fresh2.migrated,
             freshKept: freshRaw !== null,
-            repaired: repaired.migrated, repairedSave: repaired.save,
+            repaired: repaired.migrated, repairedSave: repaired.save, backups,
             partial: partial.save.lifetime,
             v1Same: JSON.stringify(before) === JSON.stringify(v1()),
             version: localStorage.getItem('neon_katana_schema_version'),
@@ -199,11 +208,13 @@ test('migration is idempotent and repairs a damaged v2 record without losing dat
     }, Object.keys(V1));
     expect(s).toMatchObject({
         first: false, second: false, third: false, keptUnlock: true, sameRecord: true,
-        fresh1: true, fresh2: false, freshKept: true, repaired: true, v1Same: true, version: '2',
+        fresh1: true, fresh2: false, freshKept: true, repaired: false, v1Same: true, version: '3',
     });
-    expect(s.repairedSave.schemaVersion).toBe(2);
-    expect(s.repairedSave.lifetime.peakShards).toBe(320);
-    expect(s.partial).toEqual({ totalParries: 9, peakShards: 320 });
+    expect(s.backups).toEqual(['{"schemaVersion":2,"lifetime":{"totalParries":7']);
+    expect(s.repairedSave.schemaVersion).toBe(3);
+    expect(s.repairedSave.lifetime).toEqual({ totalParries: 0, peakShards: 0 });
+    // A parseable but partial record is cleaned in place; the v1 balance is never re-imported under v3.
+    expect(s.partial).toEqual({ totalParries: 9, peakShards: 0 });
 });
 
 test('parryMaster: a real parry counts, the 25th unlocks it, and it persists across a reload', async ({ page }) => {

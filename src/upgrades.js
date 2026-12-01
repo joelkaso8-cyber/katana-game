@@ -2,6 +2,10 @@
 // saved through Storage (localStorage, with safe fallbacks when it's blocked).
 // Effective stats are computed fresh from CONFIG each run; CONFIG never changes.
 import { CONFIG, Storage } from './config.js';
+import { getShards, addShards, spendShards, isItemUnlocked, buyUnlock } from './save.js';
+
+// The Shard balance lives in the v3 save (currency.shards); re-exported for older callers.
+export { getShards, addShards };
 
 export const UPGRADES = [
     {
@@ -40,16 +44,6 @@ function readCount(key, max = Infinity) {
     return Math.min(Math.floor(n), max);
 }
 
-export function getShards() {
-    return readCount(CONFIG.STORAGE_KEYS.SHARDS);
-}
-
-export function addShards(amount) {
-    const total = getShards() + Math.max(0, Math.floor(amount));
-    Storage.setNumber(CONFIG.STORAGE_KEYS.SHARDS, total);
-    return total;
-}
-
 /** { maxHp, damage } purchased levels, each 0..UPGRADE_MAX_LEVEL. */
 export function loadUpgrades() {
     const levels = {};
@@ -65,22 +59,12 @@ export function effectiveStats(levels = loadUpgrades()) {
     };
 }
 
-// ----- Armory: weapons unlocked with shards, one equipped at a time -----
-// KATANA is always owned. Others are stored as 1 under their own key; the
-// equipped id is a string. Bad or locked saved ids fall back to KATANA.
-
-const WEAPON_KEYS = {
-    HEAVY_CLAYMORE: CONFIG.STORAGE_KEYS.WEAPON_HEAVY_CLAYMORE,
-    TWIN_DAGGERS: CONFIG.STORAGE_KEYS.WEAPON_TWIN_DAGGERS,
-    RAIL_SPEAR: CONFIG.STORAGE_KEYS.WEAPON_RAIL_SPEAR,
-};
+// ----- Armory: weapons unlocked by stage progress or Shards, one equipped at a time -----
+// Ownership is the v3 save's unlocks.weapons (KATANA always). The equipped id is a
+// string; bad or locked saved ids fall back to KATANA.
 
 export function isWeaponUnlocked(id) {
-    if (id === CONFIG.DEFAULT_WEAPON) return true;
-    // Cost-0 weapons (the Cyber Arena blades) are owned from the start.
-    if (CONFIG.WEAPONS[id] && CONFIG.WEAPONS[id].cost === 0) return true;
-    const key = WEAPON_KEYS[id];
-    return !!key && Storage.getNumber(key) === 1;
+    return !!CONFIG.WEAPONS[id] && isItemUnlocked('weapons', id);
 }
 
 /** { KATANA: true, HEAVY_CLAYMORE: bool, TWIN_DAGGERS: bool } */
@@ -101,15 +85,10 @@ export function equipWeapon(id) {
     return Storage.setString(CONFIG.STORAGE_KEYS.EQUIPPED_WEAPON, id);
 }
 
-/** Buys and equips a weapon. Returns 'unlocked' | 'owned' | 'poor' | 'unknown'. */
+/** Unlocks (Shards, or free once earned) and equips a weapon. Returns 'unlocked' | 'owned' | 'poor' | 'unknown'. */
 export function unlockWeapon(id) {
-    const w = CONFIG.WEAPONS[id];
-    if (!w || !WEAPON_KEYS[id]) return id === CONFIG.DEFAULT_WEAPON ? 'owned' : 'unknown';
-    if (isWeaponUnlocked(id)) return 'owned';
-    const shards = getShards();
-    if (shards < w.cost) return 'poor';
-    if (!Storage.setNumber(CONFIG.STORAGE_KEYS.SHARDS, shards - w.cost)) return 'unknown';
-    Storage.setNumber(WEAPON_KEYS[id], 1);
+    const result = buyUnlock('weapons', id);
+    if (result === 'owned' || result === 'poor' || result === 'unknown') return result;
     equipWeapon(id);
     return 'unlocked';
 }
@@ -120,10 +99,9 @@ export function buyUpgrade(id) {
     if (!u) return 'unknown';
     const level = readCount(u.storageKey, CONFIG.UPGRADE_MAX_LEVEL);
     if (level >= CONFIG.UPGRADE_MAX_LEVEL) return 'maxed';
-    const shards = getShards();
-    if (shards < u.cost) return 'poor';
+    if (getShards() < u.cost) return 'poor';
     // Storage blocked: don't take shards for a level that can't be saved.
-    if (!Storage.setNumber(CONFIG.STORAGE_KEYS.SHARDS, shards - u.cost)) return 'unknown';
+    if (!spendShards(u.cost)) return 'unknown';
     Storage.setNumber(u.storageKey, level + 1);
     return 'bought';
 }
