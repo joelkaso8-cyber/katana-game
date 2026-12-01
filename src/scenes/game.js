@@ -7,7 +7,7 @@ import {
 } from '../enemy.js';
 import { TimeController } from '../timeController.js';
 import { VFXManager } from '../vfx.js';
-import { audio } from '../audio.js';
+import { audio, MUSIC_PHASE2_RATE } from '../audio.js';
 import { DialogueRunner, INTRO_DIALOGUE, WAVE_COMMS, OUTRO_TWIST, VANCE_DEFEAT, TRUE_ENDING } from '../dialogue.js';
 import { rollSkillOffers } from '../skills.js';
 import { xpForKill, xpToReach, XP_LEVEL_CAP } from '../xp.js';
@@ -52,6 +52,7 @@ import * as economy from '../economy.js';
 import { MiniEvents } from '../miniEvents.js';
 import { newSynergies, synergyMult } from '../synergies.js';
 import { makePact, pactOffered, pactMult, pactCards } from '../pacts.js';
+import { upgradeIcons, shardProgress } from '../runSummary.js';
 import { Props } from '../props.js';
 import {
     loadUpgrades, effectiveStats, addShards, getShards, isAutomatedBrowser, shouldAutoSkip, getEquippedWeapon,
@@ -218,6 +219,8 @@ export class GameScene extends Phaser.Scene {
         this.kills = 0;
         this.combo = 0;
         this.maxCombo = 0;
+        this.perfectParries = 0; // every successful parry this run (Run Summary)
+        audio.setMusicRate(1);   // no boss Phase 2 tempo carried in from a previous run
         this.currentWave = 0;
         this.waveState = 'spawning'; // src/waves.js "wave state": spawning, active, intermission, portal, complete
         this.waveBacklog = [];      // scheduled enemies over the wave's maxConcurrent cap
@@ -481,6 +484,7 @@ export class GameScene extends Phaser.Scene {
         this.trails = [];        // VEX Afterimage trails
         this.events.once('shutdown', () => {
             economy.unbindShardSink(this.shardSink);
+            audio.setMusicRate(1); // restart, quit to menu: no Phase 2 tempo leaks out
             this.miniEvents.destroy();
             for (const pl of this.players) if (pl.abilityCtl) pl.abilityCtl.destroy();
             this.hooks.off('onDamaged', this.onHookDamaged, this);
@@ -619,6 +623,7 @@ export class GameScene extends Phaser.Scene {
     reportParry(pl, { kind, bullet = null, enemy = null, amount }) {
         this.parryPulse(pl, bullet ? bullet.sprite : enemy ? enemy.sprite : null);
         // Perfect Parry: dash cooldown back to 0, the next slash +50%, 40 ms hitstop.
+        this.perfectParries++;
         pl.dashCooldownTimer = 0;
         pl.empowerNextSlash = true;
         this.timeController.triggerHitstop(CONFIG.MICRO_HITSTOP);
@@ -1225,6 +1230,7 @@ export class GameScene extends Phaser.Scene {
             return;
         }
         this.updateThreatIndicators();
+        this.updateBossMusic();
 
         this.runTime += delta;
         this.saveFlushMs += delta;
@@ -1318,6 +1324,33 @@ export class GameScene extends Phaser.Scene {
 
     checkSlashHits() {
         for (const pl of this.livePlayers()) this.checkSlashHitsFor(pl);
+    }
+
+    /**
+     * Boss Phase 2 audio: while a live boss or Warden is at or under half HP the music
+     * runs MUSIC_PHASE2_RATE faster; anything else (no boss, boss down, next wave) is 1.
+     */
+    updateBossMusic() {
+        const b = this.boss;
+        const p2 = !!b && !b.dead && b.maxHp > 0 && b.hp <= b.maxHp * BOSS_PHASE2_PCT;
+        const rate = p2 ? MUSIC_PHASE2_RATE : 1;
+        if (audio.musicRate !== rate) audio.setMusicRate(rate);
+    }
+
+    /** The end card's Run Summary panel (src/runSummary.js). Call after awardShards. */
+    runSummaryCard() {
+        return {
+            wave: this.currentWave + 1,
+            timeMs: Math.round(this.runTime),
+            perfectParries: this.perfectParries,
+            maxCombo: this.maxCombo,
+            shardsEarned: this.shardsEarned,
+            upgrades: upgradeIcons({
+                shopBought: this.shopBought, perks: this.perks, skills: this.player.skills,
+                synergies: this.synergies, pacts: this.pacts.accepted,
+            }),
+            progress: shardProgress(this.shards),
+        };
     }
 
     /**
@@ -2862,6 +2895,7 @@ export class GameScene extends Phaser.Scene {
     triggerGameOver() {
         if (this.gameOver) return;
         this.gameOver = true;
+        audio.setMusicRate(1);
         this.flushProgress(); // before the Game Over card renders
         this.clearBounty();
         this.settleCacheReveal();
@@ -2901,6 +2935,7 @@ export class GameScene extends Phaser.Scene {
             rankUp: this.runSummary ? this.runSummary.rankUp : null,
             characters: this.runSummary ? this.runSummary.characters : [],
             lastDamageBy: this.player.lastDamageBy,
+            summary: this.runSummaryCard(),
             ...this.bankRetention(false),
         });
     }
@@ -2933,6 +2968,7 @@ export class GameScene extends Phaser.Scene {
 
     triggerVictory() {
         if (this.victory) return;
+        audio.setMusicRate(1); // the boss is down
         // Set first: runTime stops and the world stays frozen through the outro.
         this.endBounty(); // an UNTOUCHED final wave still pays before shards are banked
         this.victory = true;
@@ -2997,6 +3033,7 @@ export class GameScene extends Phaser.Scene {
                     weapon: this.weapon.name,
                     rankUp: this.runSummary ? this.runSummary.rankUp : null,
                     characters: this.runSummary ? this.runSummary.characters : [],
+                    summary: this.runSummaryCard(),
                     ...this.retention,
                 });
             });

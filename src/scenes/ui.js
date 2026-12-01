@@ -1859,10 +1859,71 @@ ${def.detail}` : ''}` : `ACHIEVEMENT UNLOCKED: ${def.title}`;
             })
             .setOrigin(0.5)
             .setDepth(201);
+        if (stats.summary) this.drawRunSummary(stats.summary);
         this.endCardShown = true;
         this.endCardAt = performance.now();
         if (this.touchControls) this.buildContinueButton(cx, cy + 222);
         else this.bindEndCardRestart();
+    }
+
+    /**
+     * Run Summary (Order C): a panel on the end card's left edge with the run's wave,
+     * time, Perfect Parries, max combo, Shards earned and upgrade icons, then the Shard
+     * progress bar toward the cheapest locked item (src/runSummary.js shardProgress).
+     */
+    drawRunSummary(s) {
+        const x = 24;
+        const W = 244;
+        const top = CONFIG.ARENA_HEIGHT / 2 - 150;
+        const inner = W - 28;
+        const parts = [];
+        const text = (tx, ty, str, style, origin = 0) => {
+            const t = this.add.text(tx, ty, str, { ...MONO, ...style }).setOrigin(origin, 0);
+            parts.push(t);
+            return t;
+        };
+        const iconRows = Math.max(1, Math.ceil(s.upgrades.length / 8));
+        const H = 224 + iconRows * 26;
+        parts.push(
+            this.add.rectangle(x, top, W, H, 0x0a0c11, 0.92).setOrigin(0).setStrokeStyle(1, 0x2a3242),
+            this.add.rectangle(x, top, W, 3, 0x22e0ff).setOrigin(0),
+        );
+        text(x + 14, top + 12, 'RUN SUMMARY', { fontSize: '15px', fontStyle: 'bold', color: '#22e0ff' });
+        const rows = [
+            ['WAVE', `${s.wave}`],
+            ['TIME', formatTime(s.timeMs)],
+            ['PERFECT PARRIES', `${s.perfectParries}`],
+            ['MAX COMBO', `x${s.maxCombo}`],
+            ['SHARDS EARNED', `+${s.shardsEarned}`],
+        ];
+        const values = {};
+        rows.forEach(([label, value], i) => {
+            const y = top + 40 + i * 22;
+            text(x + 14, y, label, { fontSize: '13px', color: '#8899aa' });
+            values[label] = text(x + 14 + inner, y, value, { fontSize: '13px', fontStyle: 'bold', color: '#e0e6f0' }, 1);
+        });
+        let y = top + 40 + rows.length * 22 + 6;
+        text(x + 14, y, 'UPGRADES', { fontSize: '12px', color: '#8899aa' });
+        y += 18;
+        const icons = s.upgrades.map((u, i) => {
+            const ix = x + 14 + (i % 8) * 27;
+            const iy = y + Math.floor(i / 8) * 26;
+            const box = this.add.rectangle(ix, iy, 23, 23, 0x11151d).setOrigin(0).setStrokeStyle(2, u.color);
+            const label = this.add.text(ix + 11.5, iy + 11.5, u.label, { ...MONO, fontSize: '10px', fontStyle: 'bold', color: cssColor(u.color) }).setOrigin(0.5);
+            parts.push(box, label);
+            return { id: u.id, box, label };
+        });
+        if (!icons.length) text(x + 14, y + 4, 'none this run', { fontSize: '12px', color: '#5a6272' });
+        y += iconRows * 26 + 8;
+        const p = s.progress;
+        text(x + 14, y, p.target ? `NEXT: ${p.target.name}` : 'EVERYTHING UNLOCKED', { fontSize: '12px', fontStyle: 'bold', color: '#ffdd66' });
+        const count = text(x + 14 + inner, y, p.target ? `${Math.min(p.shards, p.target.cost)} / ${p.target.cost}` : '', { fontSize: '12px', color: '#c8d0de' }, 1);
+        y += 20;
+        parts.push(this.add.rectangle(x + 14, y, inner, 8, 0x222831).setOrigin(0));
+        const fill = this.add.rectangle(x + 14, y, Math.max(1, inner * p.frac), 8, p.frac >= 1 ? 0x66ffaa : 0x66e0ff).setOrigin(0);
+        parts.push(fill);
+        for (const o of parts) o.setDepth(201);
+        this.runSummaryPanel = { parts, values, icons, count, fill, frac: p.frac, target: p.target, width: inner };
     }
 
     /**

@@ -306,8 +306,8 @@ test('Records panel: achievements with progress, the Run Archive and Mastery, sw
     expect(rows[1]).toContain('DEFEAT');
     expect(rows[1]).toContain('HEAVY NODACHI');
 
-    // Tab clicks: tab 1 at x = 640 - 140, y = 60 + 72.
-    const tab0 = await toPage(page, 500, 132);
+    // Tab clicks: tab 1 at x = 640 - 280 (three tabs since the Order C Bestiary), y = 60 + 72.
+    const tab0 = await toPage(page, 360, 132);
     await page.mouse.click(tab0.x, tab0.y);
     expect((await panelTexts(page)).tab).toBe(0);
     await page.keyboard.press('Tab');

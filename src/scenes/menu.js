@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { CONFIG } from '../config.js';
 import { audio } from '../audio.js';
 import { preloadSprites, createAnimations, addBackdrop, heroPreview } from '../sprites.js';
+import { drawBestiary } from '../bestiary.js';
 import {
     UPGRADES, getShards, loadUpgrades, effectiveStats, buyUpgrade, isAutomatedBrowser,
     loadWeapons, getEquippedWeapon, equipWeapon, unlockWeapon,
@@ -105,12 +106,12 @@ const HEAT_ROW_W = 780;
 const HEAT_ROW_H = 50;
 const HEAT_ROW_GAP = 8;
 
-// Records panel (Phase L): Achievements and Run Archive tabs
+// Records panel (Phase L): Achievements, Run Archive and Bestiary (Order C) tabs
 const REC_W = 1040;
 const REC_H = 600;
 const REC_TOP = (CONFIG.ARENA_HEIGHT - REC_H) / 2;
 const REC_ACCENT = 0x22e0ff;
-const REC_TABS = ['ACHIEVEMENTS', 'RUN ARCHIVE'];
+const REC_TABS = ['ACHIEVEMENTS', 'RUN ARCHIVE', 'BESTIARY'];
 const ROMAN = ['—', 'I', 'II', 'III', 'IV', 'V'];
 
 const hex = (n) => `#${n.toString(16).padStart(6, '0')}`;
@@ -1194,14 +1195,14 @@ export class MenuScene extends Phaser.Scene {
             .text(left + REC_W - 24, REC_TOP + 30, '', { ...MONO, fontSize: '15px', fontStyle: 'bold', color: '#ffdd66' })
             .setOrigin(1, 0.5);
         const hint = this.add
-            .text(CX, REC_TOP + REC_H - 22, '1 / 2 or TAB to switch tabs  ·  ESC or click outside to close', {
+            .text(CX, REC_TOP + REC_H - 22, '1 / 2 / 3 or TAB to switch tabs  ·  ESC or click outside to close', {
                 ...MONO, fontSize: '13px', color: '#7a8496',
             })
             .setOrigin(0.5);
         c.add([title, count, hint]);
 
         const tabs = REC_TABS.map((label, i) => {
-            const x = CX + (i - 0.5) * 280;
+            const x = CX + (i - (REC_TABS.length - 1) / 2) * 280;
             const bg = this.add
                 .rectangle(x, REC_TOP + 72, 264, 34, 0x11151d)
                 .setStrokeStyle(1, 0x2a3242)
@@ -1240,7 +1241,12 @@ export class MenuScene extends Phaser.Scene {
         const main = list.filter((a) => !a.def.optional);
         r.count.setText(`★ ${main.filter((a) => a.unlocked).length} / ${main.length}`);
         if (index === 0) this.drawAchievements(r.body, list);
-        else this.drawArchive(r.body);
+        else if (index === 1) this.drawArchive(r.body);
+        else {
+            const left = CX - REC_W / 2 + 50;
+            r.bestiary = drawBestiary(this, r.body, { left, top: REC_TOP + 100, width: REC_W - 100 });
+            r.count.setText(`${r.bestiary.found} / ${r.bestiary.total} FOUND`);
+        }
     }
 
     drawAchievements(body, list) {
@@ -1330,6 +1336,7 @@ export class MenuScene extends Phaser.Scene {
     onRecordsKey(event, K) {
         if (event.keyCode === K.ONE || event.keyCode === K.NUMPAD_ONE) this.showRecordsTab(0);
         else if (event.keyCode === K.TWO || event.keyCode === K.NUMPAD_TWO) this.showRecordsTab(1);
+        else if (event.keyCode === K.THREE || event.keyCode === K.NUMPAD_THREE) this.showRecordsTab(2);
         else if (event.keyCode === K.TAB) this.showRecordsTab((this.records.tab + 1) % REC_TABS.length);
         else if (event.keyCode === K.ESC || event.keyCode === K.T) this.closeRecords();
         else if (event.keyCode === K.M) audio.toggleMute();

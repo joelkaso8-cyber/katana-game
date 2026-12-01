@@ -12,6 +12,9 @@ const MIX_TRIM = 0.42;
 // Music (pause menu toggle): a quiet loop under the effects.
 const MUSIC_VOLUME = 0.22;
 const MUSIC_BPM = 112;
+// Boss Phase 2 (Order C): the loop is synthesized live, so there is no playbackRate;
+// the step scheduler runs this much faster instead (112 -> ~121 BPM).
+export const MUSIC_PHASE2_RATE = 1.08;
 // Chord roots (Hz) and the arpeggio's ratios: minor or major triad plus the octave.
 const MINOR = [1, 1.189, 1.498, 2];
 const MAJOR = [1, 1.26, 1.498, 2];
@@ -33,6 +36,7 @@ export class SoundFX {
         this.musicTimer = null;
         this.musicWanted = false;
         this.musicDucked = false;
+        this.musicRate = 1;       // tempo multiplier (setMusicRate)
         settings.onChange((key) => { if (key === 'sfx' || key === 'music') this.applySettings(); });
 
         // Guard every play* method: audio problems must stay silent.
@@ -415,6 +419,11 @@ export class SoundFX {
         } catch (_) { /* ignore */ }
     }
 
+    /** Tempo multiplier for the loop's step scheduler: 1, or MUSIC_PHASE2_RATE in a boss's Phase 2. */
+    setMusicRate(rate = 1) {
+        this.musicRate = rate > 0 ? rate : 1;
+    }
+
     musicLevel() {
         return MUSIC_VOLUME * (this.musicDucked ? 0.35 : 1);
     }
@@ -425,7 +434,7 @@ export class SoundFX {
 
     scheduleMusic() {
         if (!this.ctx) return;
-        const stepDur = 60 / MUSIC_BPM / 4;
+        const stepDur = 60 / (MUSIC_BPM * this.musicRate) / 4;
         while (this.musicNext < this.ctx.currentTime + 0.25) {
             this.musicVoices(this.musicStep, this.musicNext, stepDur);
             this.musicNext += stepDur;

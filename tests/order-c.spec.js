@@ -638,3 +638,216 @@ for (const stage of ['NEON_ROOFTOPS', 'CAMPAIGN']) test(`pact flow (${stage}): c
     expect(r.accepted).toBe(0);
     expect(r.wave).toBe(10);
 });
+
+// ----- Commit 5: bestiary, run summary, Phase 2 audio -----
+
+test('bestiary data: 10 enemies, 11 Wardens, 5 bosses, unique ids, one short tip each, art loaded; module <= 250 LOC', async ({ page }) => {
+    const fs = await import('node:fs');
+    const loc = fs.readFileSync(new URL('../src/bestiary.js', import.meta.url), 'utf8').split(/\r?\n/).length;
+    expect(loc).toBeLessThanOrEqual(250);
+    await boot(page);
+    const r = await page.evaluate(async () => {
+        const b = await import('/src/bestiary.js');
+        const g = window.__NEON.scene.getScene('Game');
+        const list = b.bestiaryEntries();
+        const groups = {};
+        for (const e of list) groups[e.group] = (groups[e.group] || 0) + 1;
+        return {
+            groups, unique: new Set(list.map((e) => e.id)).size === list.length,
+            longest: Math.max(...list.map((e) => e.tip.length)), empty: list.filter((e) => !e.tip).length,
+            missingArt: list.filter((e) => e.art && !g.textures.exists(e.art)).map((e) => e.id),
+            noArt: list.filter((e) => !e.art).map((e) => e.id),
+        };
+    });
+    expect(r.groups).toEqual({ enemy: 10, warden: 11, boss: 5 });
+    expect(r.unique).toBe(true);
+    expect(r.empty).toBe(0);
+    expect(r.longest).toBeLessThanOrEqual(60);
+    expect(r.missingArt).toEqual([]);
+    expect(r.noArt).toEqual(['SLUM_ENFORCER']); // kit sprite, tinted
+});
+
+test('bestiary tab: Records -> 3 shows encountered enemies with sprite, lifetime kills and tip; the rest stay silhouettes', async ({ page }) => {
+    await page.addInitScript(() => {
+        Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false, configurable: true });
+    });
+    const save = makeUnlockedSave({
+        bestiary: { encountered: ['rusher', 'NEON_SENTINEL', 'DR_VANCE'], killsByEnemyId: { rusher: 12, DR_VANCE: 1 } },
+    });
+    await page.addInitScript((v) => {
+        if (sessionStorage.getItem('__seeded')) return;
+        sessionStorage.setItem('__seeded', '1');
+        localStorage.setItem('neon_katana_intro_seen', '1');
+        localStorage.setItem('neon_katana_schema_version', '3');
+        localStorage.setItem('neon_katana_save_v2', v);
+    }, JSON.stringify(save));
+    await page.goto('/');
+    await page.waitForFunction(() => window.__NEON?.scene?.isActive('MenuScene') && !!window.__NEON.scene.getScene('MenuScene').recordsBtn);
+    await page.keyboard.press('t');
+    await page.keyboard.press('3');
+    const r = await page.evaluate(() => {
+        const m = window.__NEON.scene.getScene('MenuScene');
+        const rec = m.records;
+        const texts = rec.body.list.filter((o) => typeof o.text === 'string').map((o) => o.text);
+        const row = (id) => rec.bestiary.rows.find((x) => x.entry.id === id);
+        const sprite = (id) => row(id).parts.find((o) => o.type === 'Image');
+        return {
+            tab: rec.tab, count: rec.count.text, rows: rec.bestiary.rows.length, hint: rec.container.list.find((o) => typeof o.text === 'string' && o.text.startsWith('1 /')).text,
+            texts, unknown: texts.filter((t) => t === '???').length,
+            rusher: { key: sprite('rusher').texture.key, tinted: sprite('rusher').isTinted },
+            stalker: { key: sprite('stalker').texture.key, tinted: sprite('stalker').isTinted },
+            vance: sprite('DR_VANCE').texture.key,
+        };
+    });
+    expect(r.tab).toBe(2);
+    expect(r.count).toBe('3 / 26 FOUND');
+    expect(r.rows).toBe(26);
+    expect(r.hint).toBe('1 / 2 / 3 or TAB to switch tabs  ·  ESC or click outside to close');
+    expect(r.texts).toEqual(expect.arrayContaining([
+        'RUSHER', '12 kills', 'Cut it while it winds up: the lunge becomes a parry.',
+        'NEON SENTINEL', '0 kills', 'Aimed shots fly straight: deflect them home.',
+        'DR. VANCE', '1 kill',
+    ]));
+    expect(r.unknown).toBe(23);
+    expect(r.rusher).toEqual({ key: 'nk-enemy-rusher', tinted: false });
+    expect(r.stalker).toEqual({ key: 'nk-enemy-stalker', tinted: true });
+    expect(r.vance).toBe('nk-enemy-dr_vance_p1');
+    await page.keyboard.press('Tab'); // cycles back to the first tab
+    expect(await page.evaluate(() => window.__NEON.scene.getScene('MenuScene').records.tab)).toBe(0);
+});
+
+test('shard target: the cheapest locked item a Shard purchase opens; the bar is min(1, shards / cost)', async ({ page }) => {
+    await boot(page);
+    const r = await page.evaluate(async () => {
+        const rs = await import('/src/runSummary.js');
+        const { loadSave } = await import('/src/save.js');
+        const { CONFIG } = await import('/src/config.js');
+        const base = loadSave();
+        const locked = { ...base, unlocks: { characters: ['KAZE'], weapons: ['KATANA'], stages: ['CAMPAIGN'], trails: ['default'] } };
+        const cheapestWeapon = CONFIG.WEAPON_ORDER.filter((id) => id !== 'KATANA').map((id) => CONFIG.WEAPONS[id].cost).filter(Boolean).sort((a, b) => a - b)[0];
+        const onlyStages = { ...base, unlocks: { ...base.unlocks, stages: ['CAMPAIGN'] } };
+        return {
+            all: rs.shardTarget(base), allBar: rs.shardProgress(50, base),
+            locked: rs.shardTarget(locked), cheapestWeapon,
+            half: rs.shardProgress(cheapestWeapon / 2, locked).frac, over: rs.shardProgress(cheapestWeapon * 3, locked).frac,
+            stage: rs.shardTarget(onlyStages),
+        };
+    });
+    expect(r.all).toBe(null);           // the fixture save owns everything
+    expect(r.allBar).toEqual({ target: null, shards: 50, frac: 1 });
+    expect(r.locked.kind).toBe('weapons');
+    expect(r.locked.cost).toBe(r.cheapestWeapon);
+    expect(r.half).toBeCloseTo(0.5, 9);
+    expect(r.over).toBe(1);
+    expect(r.stage).toMatchObject({ kind: 'stages', id: 'NEON_ROOFTOPS', cost: 500 });
+});
+
+test('run summary on Game Over: wave, time, Perfect Parries, max combo, Shards earned, upgrade icons and the Shard bar', async ({ page }) => {
+    const save = makeUnlockedSave({ selectedBiome: 'NEON_ROOFTOPS', unlocks: { characters: ['KAZE'], weapons: ['KATANA'], stages: ['CAMPAIGN', 'NEON_ROOFTOPS'], trails: ['default'] } });
+    await boot(page, save);
+    const r = await page.evaluate(async (wipe) => {
+        eval(wipe);
+        const { Bullet } = await import('/src/bullet.js');
+        const rs = await import('/src/runSummary.js');
+        const g = window.__NEON.scene.getScene('Game');
+        const ui = window.__NEON.scene.getScene('UI');
+        const p = g.player;
+        // One real parry.
+        p.slashState = 'active';
+        p.slashHits = new Set();
+        const sr = p.getSlashRect();
+        g.bullets.push(new Bullet(g, sr.x + sr.w / 2, sr.y + sr.h / 2, -200, 0, {}));
+        g.checkSlashHitsFor(p);
+        p.slashState = 'idle';
+        g.maxCombo = 7;
+        g.runShards = 75;
+        g.shopBought = { edge: 2 };
+        g.perks.heavyBlade = true;
+        g.checkSynergies();
+        g.runTime = 61_000;
+        g.player.invincibleUntil = 0;
+        g.triggerGameOver();
+        for (let i = 0; i < 120 && !ui.runSummaryPanel; i++) await window.__step(1);
+        const s = ui.runSummaryPanel;
+        const target = rs.shardTarget();
+        return {
+            values: Object.fromEntries(Object.entries(s.values).map(([k, t]) => [k, t.text])),
+            icons: s.icons.map((i) => [i.id, i.label.text]),
+            frac: s.frac, target: s.target, expected: target, count: s.count.text, fillW: s.fill.width, w: s.width, banked: g.shards,
+        };
+    }, WIPE);
+    expect(r.values).toEqual({ WAVE: '1', TIME: expect.stringMatching(/^0?1:0[01]/), 'PERFECT PARRIES': '1', 'MAX COMBO': 'x7', 'SHARDS EARNED': '+75' });
+    expect(r.icons).toEqual([['edge', 'ED'], ['heavyBlade', 'HB'], ['razorCraft', 'RC']]);
+    expect(r.target).toEqual(r.expected);
+    expect(r.target.kind).toBe('weapons');
+    expect(r.frac).toBeCloseTo(Math.min(1, r.banked / r.target.cost), 9);
+    expect(r.count).toBe(`${Math.min(r.banked, r.target.cost)} / ${r.target.cost}`);
+    expect(r.fillW).toBeCloseTo(Math.max(1, r.w * r.frac), 6);
+});
+
+test('run summary on Victory too', async ({ page }) => {
+    await boot(page);
+    const r = await page.evaluate(async () => {
+        const g = window.__NEON.scene.getScene('Game');
+        const ui = window.__NEON.scene.getScene('UI');
+        g.triggerVictory();
+        for (let i = 0; i < 600 && !ui.runSummaryPanel; i++) await window.__step(1);
+        return ui.runSummaryPanel ? { wave: ui.runSummaryPanel.values.WAVE.text, target: ui.runSummaryPanel.target } : null;
+    });
+    expect(r).toEqual({ wave: '1', target: null });
+});
+
+test('Phase 2 audio: boss at <= 50% HP runs the music x1.08; back to x1 above it, on defeat, on game over, on restart and quit-to-menu', async ({ page }) => {
+    await boot(page);
+    const r = await page.evaluate(async (toWave) => {
+        const { audio, MUSIC_PHASE2_RATE } = await import('/src/audio.js');
+        const g = window.__NEON.scene.getScene('Game');
+        const out = { const: MUSIC_PHASE2_RATE };
+        await eval(toWave)(4); // W5: the stage boss
+        const b = g.boss;
+        out.boss = !!b;
+        b.hp = b.maxHp * 0.5 + 0.01;
+        await window.__step(1);
+        out.above = audio.musicRate;
+        b.hp = b.maxHp * 0.5;
+        await window.__step(1);
+        out.half = audio.musicRate;
+        b.dead = true;
+        await window.__step(1);
+        out.defeated = audio.musicRate;
+        // The step scheduler: 16th notes at 112 x 1.08 BPM.
+        const saved = { ctx: audio.ctx, voices: audio.musicVoices, next: audio.musicNext };
+        const times = [];
+        audio.ctx = { currentTime: 0 };
+        audio.musicVoices = (_s, t) => times.push(t);
+        audio.musicNext = 0;
+        audio.setMusicRate(MUSIC_PHASE2_RATE);
+        audio.scheduleMusic();
+        out.step = times[1] - times[0];
+        Object.assign(audio, { ctx: saved.ctx, musicNext: saved.next });
+        audio.musicVoices = saved.voices;
+        // Game over resets it.
+        audio.setMusicRate(MUSIC_PHASE2_RATE);
+        g.triggerGameOver();
+        out.gameOver = audio.musicRate;
+        // Restart and quit-to-menu (scene shutdown) reset it.
+        audio.setMusicRate(MUSIC_PHASE2_RATE);
+        g.scene.restart();
+        await window.__step(2);
+        out.restart = audio.musicRate;
+        audio.setMusicRate(MUSIC_PHASE2_RATE);
+        window.__NEON.scene.getScene('Game').quitToMenu();
+        await window.__step(2);
+        out.quit = audio.musicRate;
+        return out;
+    }, TO_WAVE);
+    expect(r.const).toBe(1.08);
+    expect(r.boss).toBe(true);
+    expect(r.above).toBe(1);
+    expect(r.half).toBe(1.08);
+    expect(r.defeated).toBe(1);
+    expect(r.step).toBeCloseTo(60 / (112 * 1.08) / 4, 9);
+    expect(r.gameOver).toBe(1);
+    expect(r.restart).toBe(1);
+    expect(r.quit).toBe(1);
+});
