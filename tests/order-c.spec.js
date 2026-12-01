@@ -100,3 +100,129 @@ test('economy: every GameScene grant lands through awardShards; bounty and tacti
     expect(r.bounty).toBe(25);
     expect(r.tactical).toBe(40);
 });
+
+// ----- Commit 1: parry rewards, 40 ms hitstop, off-screen threat arrows -----
+
+/** In-page: removes every enemy and enemy shot (no wave clear, no drops). */
+const WIPE = `(() => {
+    const g = window.__NEON.scene.getScene('Game');
+    for (const e of g.enemies) { e.dead = true; e.cleanup(); if (e.skin) { e.skin.destroy(); g.skins = g.skins.filter((s) => s !== e.skin); } if (e.aura) e.aura.destroy(); }
+    g.enemies = [];
+    for (const b of g.bullets) b.destroy();
+    g.bullets = [];
+})()`;
+
+test('perfect parry: dash ready at once, next slash +50% (only that one), 40 ms hitstop', async ({ page }) => {
+    await boot(page);
+    const r = await page.evaluate(async (wipe) => {
+        eval(wipe);
+        const { CONFIG } = await import('/src/config.js');
+        const { Bullet } = await import('/src/bullet.js');
+        const g = window.__NEON.scene.getScene('Game');
+        const p = g.player;
+        p.dashCooldownTimer = 900;
+        const dashBefore = p.dashCooldownTimer;
+        g.timeController.hitstopEndRealTime = 0;
+        p.slashState = 'active';
+        p.slashHits = new Set();
+        const sr = p.getSlashRect();
+        const shot = new Bullet(g, sr.x + sr.w / 2, sr.y + sr.h / 2, -200, 0, {});
+        g.bullets.push(shot);
+        g.checkSlashHitsFor(p);
+        const hitstopMs = g.timeController.hitstopEndRealTime - performance.now();
+        const afterParry = { dash: p.dashCooldownTimer, armed: p.empowerNextSlash, current: p.slashEmpowered };
+        p.slashState = 'idle';
+        const swing = p.currentSwing();
+        const plain = g.slashDamage(p, swing);
+        p.slashCooldownTimer = 0;
+        p.startSlash();
+        const empowered = { on: p.slashEmpowered, armed: p.empowerNextSlash, dmg: g.slashDamage(p, p.currentSwing()) / g.slashDamage({ ...p, slashEmpowered: false, slashAerial: p.slashAerial }, p.currentSwing()) };
+        p.slashState = 'idle';
+        p.startSlash();
+        const next = p.slashEmpowered;
+        p.slashState = 'idle';
+        return { dashBefore, deflected: shot.deflected, hitstopMs, micro: CONFIG.MICRO_HITSTOP, afterParry, plain, empowered, next, mult: CONFIG.PARRY_EMPOWER_MULT };
+    }, WIPE);
+    expect(r.dashBefore).toBeGreaterThan(0);
+    expect(r.deflected).toBe(true);
+    expect(r.micro).toBe(40);
+    expect(r.hitstopMs).toBeCloseTo(40, 6);
+    expect(r.afterParry).toEqual({ dash: 0, armed: true, current: false }); // the parrying swing is not empowered
+    expect(r.mult).toBe(1.5);
+    expect(r.empowered.on).toBe(true);
+    expect(r.empowered.armed).toBe(false);
+    expect(r.empowered.dmg).toBeCloseTo(1.5, 6);
+    expect(r.next).toBe(false);
+});
+
+test('micro-hitstop: a melee kill freezes 40 ms, a non-lethal cut keeps the weapon hitstop; a melee parry pays the rewards', async ({ page }) => {
+    await boot(page);
+    const r = await page.evaluate(async (wipe) => {
+        eval(wipe);
+        const { CONFIG } = await import('/src/config.js');
+        const g = window.__NEON.scene.getScene('Game');
+        const p = g.player;
+        const cut = (setup) => {
+            eval(wipe);
+            const e = g.spawnEnemy('rusher', { x: p.sprite.x + p.facing * 30, y: p.sprite.y }, 1, { eliteMod: null });
+            setup(e);
+            g.timeController.hitstopEndRealTime = 0;
+            p.slashState = 'active';
+            p.slashHits = new Set();
+            g.checkSlashHitsFor(p);
+            p.slashState = 'idle';
+            return { ms: g.timeController.hitstopEndRealTime - performance.now(), dead: e.dead };
+        };
+        const kill = cut((e) => { e.hp = 0.01; });
+        const hit = cut((e) => { e.hp = 1e6; e.maxHp = 1e6; });
+        p.dashCooldownTimer = 700;
+        p.empowerNextSlash = false;
+        const parry = cut((e) => { e.hp = 1e6; e.maxHp = 1e6; e.state = 'telegraph'; });
+        return { kill, hit, parry, dash: p.dashCooldownTimer, armed: p.empowerNextSlash, weapon: g.weapon.hitStopMs ?? CONFIG.HITSTOP };
+    }, WIPE);
+    expect(r.kill.dead).toBe(true);
+    expect(r.kill.ms).toBeCloseTo(40, 6);
+    expect(r.hit.dead).toBe(false);
+    expect(r.hit.ms).toBeCloseTo(r.weapon, 6);
+    expect(r.parry.ms).toBeCloseTo(40, 6);
+    expect(r.dash).toBe(0);
+    expect(r.armed).toBe(true);
+});
+
+test('off-screen threats: ranged enemies and live boss shots beyond view + 50 px get an arrow; melee, near, on-screen and deflected do not', async ({ page }) => {
+    await boot(page);
+    const r = await page.evaluate(async (wipe) => {
+        eval(wipe);
+        const { Bullet } = await import('/src/bullet.js');
+        const g = window.__NEON.scene.getScene('Game');
+        const wv = g.cameras.main.worldView;
+        // Off to whichever side has more room in the 2400 px world.
+        const side = wv.x > 2400 - wv.right ? -1 : 1;
+        const far = side > 0 ? wv.right + 200 : wv.x - 200;
+        const near = side > 0 ? wv.right + 30 : wv.x - 30;
+        const y = wv.y + wv.height / 2;
+        const put = (type, x) => { const e = g.spawnEnemy(type, { x, y }, 1, { eliteMod: null }); e.sprite.x = x; e.sprite.y = y; return e; };
+        put('gunner', far);
+        put('drone', far);
+        put('rusher', far);                 // melee: no arrow
+        put('turret', near);                // inside the 50 px margin: no arrow
+        put('gunner', wv.x + wv.width / 2); // on screen
+        const shot = new Bullet(g, far, y, 0, 0, { fromBoss: true });
+        const plain = new Bullet(g, far, y, 0, 0, {});       // a regular shot: no arrow
+        const back = new Bullet(g, far, y, 0, 0, { fromBoss: true });
+        back.deflected = true;
+        g.bullets.push(shot, plain, back);
+        g.updateThreatIndicators();
+        const kinds = g.offscreenThreats.map((t) => t.kind).sort();
+        const drawn = g.threatGfx.commandBuffer.length > 0;
+        const gfx = { sf: g.threatGfx.scrollFactorX, depth: g.threatGfx.depth };
+        eval(wipe);
+        g.updateThreatIndicators();
+        return { kinds, drawn, gfx, after: g.offscreenThreats.length, cleared: g.threatGfx.commandBuffer.length };
+    }, WIPE);
+    expect(r.kinds).toEqual(['bossShot', 'drone', 'gunner']);
+    expect(r.drawn).toBe(true);
+    expect(r.gfx).toEqual({ sf: 0, depth: 960 });
+    expect(r.after).toBe(0);
+    expect(r.cleared).toBe(0);
+});

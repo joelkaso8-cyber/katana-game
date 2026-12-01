@@ -101,6 +101,8 @@ export class Player {
         this.sinceSlashMs = Infinity;
         this.slashCooldownTimer = 0;
         this.slashHits = new Set();
+        this.empowerNextSlash = false; // Perfect Parry: the next swing deals +50%
+        this.slashEmpowered = false;
         this.prevJ = false;
         // A button already held when the run starts (the click that started it from
         // the menu) must be released before it can slash.
@@ -628,12 +630,15 @@ export class Player {
         this.slashTimer = CONFIG.SLASH_WINDUP / this.weapon.swingSpeed;
         this.slashHits = new Set();
         this.slashCooldownTimer = CONFIG.SLASH_COOLDOWN * this.slashCooldownMult * this.weaponCooldownMult;
+        // Perfect Parry: the swing after a parry is empowered (GameScene.slashDamage).
+        this.slashEmpowered = !!this.empowerNextSlash;
+        this.empowerNextSlash = false;
 
         this.vfx.slashArc(
             this.sprite.x + this.facing * 14,
             this.sprite.y,
             this.facing,
-            this.slashTint
+            this.slashEmpowered ? 0xffffff : this.slashTint
         );
         audio.playSlash();
     }

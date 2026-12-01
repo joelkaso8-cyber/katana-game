@@ -292,6 +292,8 @@ export class GameScene extends Phaser.Scene {
         this.overdriveUntil = 0;
         this.arcaneWaves = [];
         this.bounty = null;          // this wave's side goal (wave 2+), see startBounty()
+        this.threatGfx = null;       // off-screen threat arrows (updateThreatIndicators)
+        this.offscreenThreats = [];
 
         this.enemies = [];
         this.boss = null;
@@ -607,6 +609,10 @@ export class GameScene extends Phaser.Scene {
     /** A parry: onParry, then onDamaged { blocked: true } (the fixed order in hooks.js). */
     reportParry(pl, { kind, bullet = null, enemy = null, amount }) {
         this.parryPulse(pl, bullet ? bullet.sprite : enemy ? enemy.sprite : null);
+        // Perfect Parry: dash cooldown back to 0, the next slash +50%, 40 ms hitstop.
+        pl.dashCooldownTimer = 0;
+        pl.empowerNextSlash = true;
+        this.timeController.triggerHitstop(CONFIG.MICRO_HITSTOP);
         this.hooks.emit('onParry', { player: pl, kind, bullet, enemy, amount });
         this.hooks.emit('onDamaged', { player: pl, amount, blocked: true, source: kind });
     }
@@ -1205,7 +1211,11 @@ export class GameScene extends Phaser.Scene {
         const paused = this.isRunPaused();
         this.timeController.update(delta, paused || this.gameOver || this.victory);
         if (paused) return;
-        if (this.gameOver || this.victory) return;
+        if (this.gameOver || this.victory) {
+            if (this.threatGfx) this.threatGfx.clear();
+            return;
+        }
+        this.updateThreatIndicators();
 
         this.runTime += delta;
         this.saveFlushMs += delta;
@@ -1300,12 +1310,66 @@ export class GameScene extends Phaser.Scene {
         for (const pl of this.livePlayers()) this.checkSlashHitsFor(pl);
     }
 
+    /**
+     * Off-screen threats, computed once per frame: THREAT_TYPES enemies and live boss
+     * shots outside the camera view grown by THREAT_OFFSCREEN_MARGIN. Each gets a
+     * pulsing red arrow on the screen edge, pointing at it.
+     */
+    updateThreatIndicators() {
+        const cam = this.cameras.main;
+        const wv = cam.worldView;
+        const m = CONFIG.THREAT_OFFSCREEN_MARGIN;
+        const outside = (x, y) => x < wv.x - m || x > wv.right + m || y < wv.y - m || y > wv.bottom + m;
+        const threats = [];
+        for (const e of this.enemies) {
+            if (e.dead || !e.sprite || !CONFIG.THREAT_TYPES.includes(e.type)) continue;
+            if (outside(e.sprite.x, e.sprite.y)) threats.push({ kind: e.type, x: e.sprite.x, y: e.sprite.y });
+        }
+        for (const b of this.bullets) {
+            if (!b.fromBoss || b.deflected || !b.sprite || !b.sprite.active) continue;
+            if (outside(b.sprite.x, b.sprite.y)) threats.push({ kind: 'bossShot', x: b.sprite.x, y: b.sprite.y });
+        }
+        this.offscreenThreats = threats;
+
+        if (!this.threatGfx) this.threatGfx = this.add.graphics().setScrollFactor(0).setDepth(960);
+        const g = this.threatGfx;
+        g.clear();
+        if (!threats.length) return;
+        const w = cam.width;
+        const h = cam.height;
+        const cx = w / 2;
+        const cy = h / 2;
+        const pad = 22;
+        const pulse = 0.55 + 0.45 * Math.sin(this.runTime / 110);
+        for (const t of threats.slice(0, CONFIG.THREAT_ARROW_MAX)) {
+            const dx = t.x - wv.x - cx;
+            const dy = t.y - wv.y - cy;
+            // Walk the ray from the screen centre to the inset screen edge.
+            const k = Math.min(
+                dx ? (cx - pad) / Math.abs(dx) : Infinity,
+                dy ? (cy - pad) / Math.abs(dy) : Infinity,
+            );
+            const ax = cx + dx * k;
+            const ay = cy + dy * k;
+            const a = Math.atan2(dy, dx);
+            const tip = (r, da) => [ax + Math.cos(a + da) * r, ay + Math.sin(a + da) * r];
+            const [x1, y1] = tip(14, 0);
+            const [x2, y2] = tip(10, 2.4);
+            const [x3, y3] = tip(10, -2.4);
+            g.fillStyle(0xff2244, pulse);
+            g.fillTriangle(x1, y1, x2, y2, x3, y3);
+            g.lineStyle(2, 0xffffff, pulse * 0.8);
+            g.strokeTriangle(x1, y1, x2, y2, x3, y3);
+        }
+    }
+
     checkSlashHitsFor(pl) {
         if (pl.slashState !== 'active') return;
         const sr = pl.getSlashRect();
         const swing = pl.currentSwing();
         const special = this.weapon.special;
         let hitSomething = false;
+        let micro = false; // a kill or a parry this frame: the 40 ms micro-hitstop
 
         for (const e of this.enemies) {
             if (e.dead || pl.slashHits.has(e)) continue;
@@ -1344,6 +1408,7 @@ export class GameScene extends Phaser.Scene {
                     if (this.weapon.accent) this.vfx.sparkBurst(e.sprite.x, e.sprite.y, this.weapon.accent, 8);
                     this.reportHit(pl, e, res, damage, 'slash', pl.chainStep);
                     if (parried) {
+                        micro = true;
                         this.vfx.parryImpact(e.sprite.x, e.sprite.y, pl.facing);
                         this.bumpCombo();
                         this.bountyEvent('parry');
@@ -1351,7 +1416,10 @@ export class GameScene extends Phaser.Scene {
                         this.reportParry(pl, { kind: 'melee', enemy: e, amount: this.meleeDamageOf(e) });
                     }
                     audio.playHit();
-                    if (res === 'kill') this.registerKill(e);
+                    if (res === 'kill') {
+                        micro = true;
+                        this.registerKill(e);
+                    }
                 }
             }
         }
@@ -1392,6 +1460,7 @@ export class GameScene extends Phaser.Scene {
                     this.vfx.parryImpact(b.sprite.x, b.sprite.y, pl.facing);
                     audio.playParry();
                     this.timeController.triggerHitstop(CONFIG.DEFLECT_HITSTOP);
+                    micro = true;
                     this.onProjectileParried(pl);
                     this.onParry();
                     this.reportParry(pl, { kind: 'bullet', bullet: b, amount: b.damage });
@@ -1400,7 +1469,7 @@ export class GameScene extends Phaser.Scene {
         }
 
         if (hitSomething) {
-            this.timeController.triggerHitstop(this.weapon.hitStopMs ?? CONFIG.HITSTOP);
+            this.timeController.triggerHitstop(micro ? CONFIG.MICRO_HITSTOP : (this.weapon.hitStopMs ?? CONFIG.HITSTOP));
             this.cameras.main.shake(CONFIG.SHAKE_DURATION, CONFIG.SHAKE_INTENSITY);
         }
     }
@@ -1413,7 +1482,8 @@ export class GameScene extends Phaser.Scene {
         const aerial = pl.slashAerial ? CONFIG.AERIAL_SLASH_DAMAGE_MULT : 1;
         const special = this.weapon.special;
         const mult = this.dashStrikeActive(pl) ? special.params.damageMult : 1;
-        return this.bladeDamage() * swing.dmgMult * aerial * mult;
+        const empowered = pl.slashEmpowered ? CONFIG.PARRY_EMPOWER_MULT : 1; // Perfect Parry
+        return this.bladeDamage() * swing.dmgMult * aerial * mult * empowered;
     }
 
     /** Cyber-Katana dash strike: a cut within windowMs after a dash ends. */

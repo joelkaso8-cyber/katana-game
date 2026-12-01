@@ -86,8 +86,18 @@ export const CONFIG = {
     SLASH_COOLDOWN: 220,
     SLASH_KNOCKBACK: 280,
     HITSTOP: 45,
-    DEFLECT_HITSTOP: 45,
+    // Micro-hitstop (Order C): a melee kill and every successful parry freeze 40 ms.
+    MICRO_HITSTOP: 40,
+    DEFLECT_HITSTOP: 40, // a deflected shot is a parry: the same 40 ms
     EXPLOSION_HITSTOP: 45,
+    // Perfect Parry (every successful parry): the dash is ready at once and the next
+    // slash deals PARRY_EMPOWER_MULT damage.
+    PARRY_EMPOWER_MULT: 1.5,
+    // Off-screen threat arrows: these ranged enemy types, and live boss shots, outside the
+    // camera view grown by THREAT_OFFSCREEN_MARGIN px on every side.
+    THREAT_TYPES: ['sniper', 'drone', 'gunner', 'turret'],
+    THREAT_OFFSCREEN_MARGIN: 50,
+    THREAT_ARROW_MAX: 10,
     SHAKE_DURATION: 60,
     SHAKE_INTENSITY: 0.005,
 
