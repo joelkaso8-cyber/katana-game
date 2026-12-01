@@ -1106,6 +1106,7 @@ export class UIScene extends Phaser.Scene {
         events.on('skill-select', this.showSkillSelect, this);
         events.on('perk-select', this.showPerkSelect, this);
         events.on('tactical-select', this.showTacticalSelect, this);
+        events.on('pact-select', this.showPactSelect, this);
     }
 
     showSkillSelect({ level, offers }) {
@@ -1137,6 +1138,17 @@ export class UIScene extends Phaser.Scene {
             subtitle: 'Choose your edge before the next biome.',
             offers,
             chosenEvent: 'tactical-chosen',
+        });
+    }
+
+    // Campaign Risk Pact (src/pacts.js) after the W10 Warden and the W20 boss.
+    showPactSelect({ wave, offers }) {
+        this.showCardSelect({
+            title: `RISK PACT  ·  WAVE ${wave}`,
+            titleColor: '#ff5ad2',
+            subtitle: 'More shards and power, faster enemies. Once per gate.',
+            offers,
+            chosenEvent: 'pact-chosen',
         });
     }
 
@@ -1268,6 +1280,7 @@ export class UIScene extends Phaser.Scene {
             events.off('skill-select', this.showSkillSelect, this);
             events.off('perk-select', this.showPerkSelect, this);
             events.off('tactical-select', this.showTacticalSelect, this);
+            events.off('pact-select', this.showPactSelect, this);
             events.off('stage-start', this.showStageBanner, this);
         }
         this.events.off(Phaser.Scenes.Events.ADDED_TO_SCENE, this.pinToScreen, this);

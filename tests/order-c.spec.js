@@ -506,3 +506,135 @@ test('BLOOD MIRROR and ARC LENGTH: skill + perk pairs; a deflected shot and an a
     expect(r.deflect).toBeCloseTo(1.1, 6);
     expect(r.arcane).toBeCloseTo(1.1, 6);
 });
+
+// ----- Commit 4: campaign Risk Pacts -----
+
+test('pacts: gates W10 and W20, { id, modifiers[], offeredAtWave }, campaign-mode only, once per gate', async ({ page }) => {
+    await boot(page);
+    const r = await page.evaluate(async () => {
+        const p = await import('/src/pacts.js');
+        const camp = { runMode: 'campaign', configMode: 'biome' };
+        return {
+            gates: p.PACT_GATES,
+            pact: p.makePact(10),
+            offered: [1, 5, 9, 10, 15, 20, 25, 30].filter((w) => p.pactOffered(w, camp)),
+            endlessRun: p.pactOffered(10, { runMode: 'endless', configMode: 'biome' }),
+            rotation: p.pactOffered(10, { runMode: 'campaign', configMode: 'endless' }),
+            again: p.pactOffered(10, { ...camp, offered: [10] }),
+            stack: p.pactMult([p.makePact(10), p.makePact(20)], 'damage'),
+            none: p.pactMult([], 'shards'),
+            cards: p.pactCards(p.makePact(20)).map((c) => [c.id, c.name, c.description]),
+        };
+    });
+    expect(r.gates).toEqual([10, 20]);
+    expect(r.pact).toEqual({
+        id: 'pact_w10', offeredAtWave: 10,
+        modifiers: [
+            { stat: 'shards', mult: 1.35, label: '+35% Shards' },
+            { stat: 'damage', mult: 1.2, label: '+20% damage' },
+            { stat: 'enemySpeed', mult: 1.15, label: 'Enemies +15% speed' },
+        ],
+    });
+    expect(r.offered).toEqual([10, 20]);
+    expect(r.endlessRun).toBe(false);
+    expect(r.rotation).toBe(false);
+    expect(r.again).toBe(false);
+    expect(r.stack).toBeCloseTo(1.44, 9);
+    expect(r.none).toBe(1);
+    expect(r.cards).toEqual([
+        ['pact_w20', 'ACCEPT PACT', '+35% Shards. +20% damage. Enemies +15% speed.'],
+        ['decline', 'DECLINE', 'Keep the run as it is.'],
+    ]);
+});
+
+test('pact offer: holds the run on its cards; accepting gives x1.35 Shards, x1.2 damage, x1.15 enemy speed; W20 decline changes nothing; Endless keeps them and offers none', async ({ page }) => {
+    await boot(page);
+    const r = await page.evaluate(async (wipe) => {
+        eval(wipe);
+        const eco = await import('/src/economy.js');
+        const { RunState } = await import('/src/runState.js');
+        const g = window.__NEON.scene.getScene('Game');
+        const ui = window.__NEON.scene.getScene('UI');
+        const p = g.player;
+        const speedOf = () => { const e = g.spawnEnemy('rusher', { x: p.sprite.x + 400, y: p.sprite.y }, 1, { eliteMod: null }); const v = e.speedMult; eval(wipe); return v; };
+        const dmg0 = g.playerDamage();
+        const speed0 = speedOf();
+        window.__NK_FORCE_MODAL__ = true;
+        const pick = async (i) => { ui.skillArmedAt = 0; ui.pickSkill(i); await Promise.resolve(); };
+        // W10: offered, the run pauses on two cards, ACCEPT.
+        const w10 = g.offerPact(10);
+        const held = { paused: g.isRunPaused(), cards: ui.skillOffers.map((o) => o.id), title: ui.skillContainer.list[1].text };
+        await pick(0);
+        const accepted = await w10;
+        const after = {
+            id: accepted && accepted.id, paused: g.isRunPaused(), mult: eco.getShardMultiplier(),
+            dmg: g.playerDamage() / dmg0, speed: speedOf() / speed0,
+        };
+        const again = await g.offerPact(10); // once per gate
+        const cardsAgain = ui.skillOffers;
+        // W20: DECLINE.
+        const w20 = g.offerPact(20);
+        await pick(1);
+        const declined = await w20;
+        const afterDecline = { mult: eco.getShardMultiplier(), dmg: g.playerDamage() / dmg0 };
+        // Endless (W31+): no new pact, the accepted one still applies.
+        g.pacts.offered = [];
+        RunState.mode = 'endless';
+        const endless = await g.offerPact(20);
+        const endlessState = { mult: eco.getShardMultiplier(), dmg: g.playerDamage() / dmg0, accepted: g.pacts.accepted.map((x) => x.id) };
+        RunState.mode = 'campaign';
+        window.__NK_FORCE_MODAL__ = false;
+        let before = g.runShards;
+        g.collectShard(400, 400, 20);
+        const pickup = g.runShards - before;
+        return { held, after, again, cardsAgain, declined, afterDecline, endless, endlessState, offered: g.pacts.offered, pickup };
+    }, WIPE);
+    expect(r.held).toEqual({ paused: true, cards: ['pact_w10', 'decline'], title: 'RISK PACT  ·  WAVE 10' });
+    expect(r.after.id).toBe('pact_w10');
+    expect(r.after.paused).toBe(false);
+    expect(r.after.mult).toBeCloseTo(1.35, 9);
+    expect(r.after.dmg).toBeCloseTo(1.2, 9);
+    expect(r.after.speed).toBeCloseTo(1.15, 9);
+    expect(r.again).toBe(null);
+    expect(r.cardsAgain).toBe(null);
+    expect(r.declined).toBe(null);
+    expect(r.afterDecline.mult).toBeCloseTo(1.35, 9);
+    expect(r.afterDecline.dmg).toBeCloseTo(1.2, 9);
+    expect(r.endless).toBe(null);
+    expect(r.endlessState.mult).toBeCloseTo(1.35, 9);
+    expect(r.endlessState.dmg).toBeCloseTo(1.2, 9);
+    expect(r.endlessState.accepted).toEqual(['pact_w10']);
+    expect(r.offered).toEqual([]);
+    expect(r.pickup).toBe(27); // 20 x 1.35
+});
+
+for (const stage of ['NEON_ROOFTOPS', 'CAMPAIGN']) test(`pact flow (${stage}): clearing the W10 Warden offers the gate once (declined at once under automation) and the run moves on`, async ({ page }) => {
+    await boot(page, makeUnlockedSave({ selectedBiome: stage }));
+    const r = await page.evaluate(async (toWave) => {
+        const g = window.__NEON.scene.getScene('Game');
+        const calls = [];
+        const orig = g.offerPact.bind(g);
+        g.offerPact = (w) => { calls.push(w); return orig(w); };
+        await eval(toWave)(9); // W10: the stage's Warden
+        const warden = !!g.boss;
+        for (const e of g.enemies) e.dead = true;
+        g.waveBacklog = [];
+        for (let i = 0; i < 600 && g.currentWave === 9 && !g.dialogueActive; i++) await window.__step(1);
+        return { warden, calls, offered: g.pacts.offered, accepted: g.pacts.accepted.length };
+    }, TO_WAVE);
+    // The campaign's radio comms hold the next wave: skip them (Tab) like a player would.
+    for (let i = 0; i < 5 && await page.evaluate(() => window.__NEON.scene.getScene('Game').dialogueActive); i++) {
+        await page.keyboard.press('Tab');
+        await page.evaluate(() => window.__step(2));
+    }
+    r.wave = await page.evaluate(async () => {
+        const g = window.__NEON.scene.getScene('Game');
+        for (let i = 0; i < 600 && g.currentWave === 9; i++) await window.__step(1);
+        return g.currentWave;
+    });
+    expect(r.warden).toBe(true);
+    expect(r.calls).toEqual([10]);
+    expect(r.offered).toEqual([10]);
+    expect(r.accepted).toBe(0);
+    expect(r.wave).toBe(10);
+});

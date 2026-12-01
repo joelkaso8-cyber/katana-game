@@ -51,6 +51,7 @@ import { Arena } from '../arena.js';
 import * as economy from '../economy.js';
 import { MiniEvents } from '../miniEvents.js';
 import { newSynergies, synergyMult } from '../synergies.js';
+import { makePact, pactOffered, pactMult, pactCards } from '../pacts.js';
 import { Props } from '../props.js';
 import {
     loadUpgrades, effectiveStats, addShards, getShards, isAutomatedBrowser, shouldAutoSkip, getEquippedWeapon,
@@ -284,6 +285,8 @@ export class GameScene extends Phaser.Scene {
         this.shopDamageMult = 1;     // shard shop EDGE
         this.shardFraction = 0;      // remainder from multiplied kill drops
         this.synergies = new Set();  // active synergy ids (src/synergies.js), for the run
+        this.pacts = { accepted: [], offered: [] }; // Risk Pacts (src/pacts.js): pacts, gate waves
+        this.pactSelectActive = false;
 
         // Combo rank, run-only perks, chest buff, Arcane Slash waves.
         this.comboTimer = 0;
@@ -514,6 +517,7 @@ export class GameScene extends Phaser.Scene {
             this.perkOffers = null;
             this.perkResolve = null; // a restart never resolves the old run's card promise
             this.events.off('tactical-chosen');
+            this.events.off('pact-chosen');
             this.tacticalSelectActive = false;
             this.shopActive = false;
             this.shopResolve = null; // nor the old run's shop promise
@@ -1162,7 +1166,7 @@ export class GameScene extends Phaser.Scene {
     // Dialogue, the skill screen and the perk cards freeze the run the same way.
     isRunPaused() {
         return this.dialogueActive || this.skillSelectActive || this.perkSelectActive || this.tacticalSelectActive
-            || this.pauseMenuActive || !!this.shopActive;
+            || this.pactSelectActive || this.pauseMenuActive || !!this.shopActive;
     }
 
     // ----- Pause menu -----
@@ -1849,7 +1853,8 @@ export class GameScene extends Phaser.Scene {
             * (this.perks.heavyBlade ? CONFIG.HEAVY_BLADE_DAMAGE_MULT : 1)
             * (this.overdriveActive() ? CONFIG.OVERDRIVE_DAMAGE_MULT : 1)
             * (this.flowStateActive() ? 1 + PASSIVES.FLOW_STATE.damageBonus : 1)
-            * (this.shopDamageMult || 1);
+            * (this.shopDamageMult || 1)
+            * pactMult(this.pacts.accepted, 'damage');
     }
 
     /** Damage of a cut (slash or Arcane Slash crescent): base damage x the weapon's multiplier. */
@@ -2071,6 +2076,48 @@ export class GameScene extends Phaser.Scene {
         audio.playLevelUp();
         this.events.emit('tactical-select', { offers: TACTICAL_OFFERS });
         return true;
+    }
+
+    // ----- Risk Pacts (src/pacts.js) -----
+
+    /**
+     * After clearing a gate wave (W10 Warden, W20 boss) of a campaign-mode run: one
+     * pact, accept or decline, held like the perk draft. Resolves with the accepted
+     * pact or null. Under automation (shouldAutoSkip) or without the UI it is offered
+     * and declined at once, so wave-progression tests never stall here.
+     */
+    offerPact(wave) {
+        if (!pactOffered(wave, { runMode: RunState.mode, configMode: this.runConfig.mode, offered: this.pacts.offered })) {
+            return Promise.resolve(null);
+        }
+        this.pacts.offered.push(wave);
+        const pact = makePact(wave);
+        const ui = this.scene.get('UI');
+        if (shouldAutoSkip() || !(ui && ui.skillUIReady && this.scene.isActive('UI'))) return Promise.resolve(null);
+        return new Promise((resolve) => {
+            this.pactSelectActive = true;
+            if (!this.physics.world.isPaused) this.physics.world.pause();
+            this.time.paused = true;
+            this.events.once('pact-chosen', (id) => {
+                this.pactSelectActive = false;
+                this.time.paused = false;
+                // The pick key/click/button must not also jump, dash or slash on the first frame back.
+                for (const p of this.players) p.prevJ = p.prevLeftClick = p.prevSpace = p.prevW = p.prevShift = p.prevRightClick = true;
+                if (!this.gameOver && !this.victory && this.physics.world.isPaused) this.physics.world.resume();
+                resolve(id === pact.id ? this.acceptPact(pact) : null);
+            });
+            audio.playLevelUp();
+            this.events.emit('pact-select', { wave, offers: pactCards(pact) });
+        });
+    }
+
+    /** Accepts a pact for the rest of the run: Shard bonus now, damage and enemy speed via pactMult. */
+    acceptPact(pact) {
+        if (this.pacts.accepted.some((p) => p.id === pact.id)) return pact;
+        this.pacts.accepted.push(pact);
+        economy.setShardBonus(pact.id, pactMult([pact], 'shards'));
+        this.events.emit('pact-accepted', pact);
+        return pact;
     }
 
     // ----- Between-wave shard shop -----
@@ -2598,6 +2645,11 @@ export class GameScene extends Phaser.Scene {
         if (m.enemySpeedMult !== 1 && enemy.type !== 'boss' && typeof enemy.speedMult === 'number') {
             enemy.speedMult *= m.enemySpeedMult;
         }
+        // Accepted Risk Pacts: regular enemies move faster (same rule as Heat OVERCLOCK).
+        const pactSpeed = pactMult(this.pacts.accepted, 'enemySpeed');
+        if (pactSpeed !== 1 && enemy.type !== 'boss' && typeof enemy.speedMult === 'number') {
+            enemy.speedMult *= pactSpeed;
+        }
     }
 
     // Pulsing purple glow behind an Elite; syncSkins keeps it on the hitbox.
@@ -2673,7 +2725,8 @@ export class GameScene extends Phaser.Scene {
         this.time.delayedCall(this.intermissionMs(), () => {
             if (!live()) return;
             const nextWaveIndex = this.currentWave + 1;
-            this.offerPerks()
+            this.offerPact(nextWaveIndex) // nextWaveIndex is the cleared wave's 1-based number
+                .then(() => (live() ? this.offerPerks() : null))
                 .then(() => (live() ? this.offerShop() : null))
                 .then(() => (live() ? this.playWaveComms(nextWaveIndex) : null))
                 .then(() => {
@@ -2716,7 +2769,7 @@ export class GameScene extends Phaser.Scene {
         let drafts = 1 + (wave.warden || wave.boss ? WARDEN_RULES.bonusPerkDrafts : 0); // EXTRA BOON adds one
         const proceed = () => {
             if (!live()) return;
-            let chain = Promise.resolve();
+            let chain = this.offerPact(this.currentWave + 1);
             for (let i = 0; i < drafts; i++) chain = chain.then(() => (live() ? this.offerPerks() : null));
             chain = chain.then(() => (live() ? this.offerShop() : null));
             chain.then(() => {
