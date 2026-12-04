@@ -4,6 +4,7 @@ import { MenuScene } from './scenes/menu.js';
 import { GameScene } from './scenes/game.js';
 import { UIScene } from './scenes/ui.js';
 import { LoadoutScene } from './scenes/LoadoutScene.js';
+import { ChipLabScene } from './scenes/ChipLabScene.js';
 import { migrateSave } from './save.js';
 import { debugEnabled, installTestHooks } from './debug.js';
 import { pads } from './gamepad.js';
@@ -36,7 +37,7 @@ window.__NEON = new Phaser.Game({
     },
     // MenuScene runs first (it skips itself under Playwright).
     // Menu -> Loadout (Phase 2) -> Game + UI.
-    scene: [MenuScene, LoadoutScene, GameScene, UIScene],
+    scene: [MenuScene, LoadoutScene, ChipLabScene, GameScene, UIScene],
 });
 
 // Controllers: one snapshot per step, before any scene updates (gamepad.js).

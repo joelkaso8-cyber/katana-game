@@ -208,6 +208,18 @@ export const CHIP_SYNERGIES = Object.freeze(SYNERGY_LIST);
 /** Draft weights per rarity (about 70/25/5); the draft code shifts them by wave band and Corruption. */
 export const CHIP_DRAFT_WEIGHTS = Object.freeze({ common: 70, prototype: 25, legendary: 5 });
 
+/**
+ * M4: banked Shards that open a chip for every future draft and market (once, for good).
+ * Starters are free. Scale: heroes cost 300-1200; a run to wave 10 banks about 290.
+ */
+export const CHIP_UNLOCK_PRICE = Object.freeze({ prototype: 250, legendary: 450 });
+/** Banked Shards to unlock `id`, or null for a starter or an unknown id. */
+export function chipUnlockPrice(id) {
+    const c = CHIPS[id];
+    if (!c || STARTER_CHIP_IDS.includes(id)) return null;
+    return CHIP_UNLOCK_PRICE[c.rarity] ?? null;
+}
+
 /** @param {string} id @returns {ChipDefinition} */
 export function getChip(id) {
     const chip = CHIPS[id];

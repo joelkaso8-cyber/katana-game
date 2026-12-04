@@ -183,6 +183,27 @@ function chipCard(mgr, id) {
     };
 }
 
+// M4: when the unlocked pool has fewer chips left than the draft shows (every chip maxed or
+// the 6-chip cap reached), Salvage cards fill the gap, so a draft is never empty or forced.
+const SALVAGE_PREFIX = 'salvage:';
+export const SALVAGE_PATCH_FRAC = 0.2;
+/** Run Shards a Salvage Data card pays after the cleared wave `wave` (1-based): W12 46, W20 70. */
+export const salvageShards = (wave) => 10 + 3 * Math.max(1, wave);
+function salvageCards(wave) {
+    return [
+        {
+            id: `${SALVAGE_PREFIX}shards`, salvage: true, name: 'SALVAGE DATA',
+            description: `No chip fits. Strip it for ${salvageShards(wave)} Shards to spend at the Glitch Market.`,
+            color: 0xffb050, tag: `+${salvageShards(wave)} SHARDS`, synergy: null,
+        },
+        {
+            id: `${SALVAGE_PREFIX}patch`, salvage: true, name: 'FIELD PATCH',
+            description: `No chip fits. Burn it to restore ${Math.round(SALVAGE_PATCH_FRAC * 100)}% of your max HP.`,
+            color: 0x66ff88, tag: `+${Math.round(SALVAGE_PATCH_FRAC * 100)}% HP`, synergy: null,
+        },
+    ];
+}
+
 export class GameScene extends Phaser.Scene {
     constructor() {
         super({ key: 'Game' });
@@ -2470,6 +2491,10 @@ export class GameScene extends Phaser.Scene {
             this.grantChip(owner, id.slice(CHIP_OFFER_PREFIX.length));
             return;
         }
+        if (typeof id === 'string' && id.startsWith(SALVAGE_PREFIX)) {
+            this.applySalvage(id.slice(SALVAGE_PREFIX.length), owner);
+            return;
+        }
         if (!(id in owner.skills)) return;
         owner.skills[id] = true;
         this.events.emit('skill-applied', id);
@@ -2493,8 +2518,24 @@ export class GameScene extends Phaser.Scene {
         const rng = this.chipRngs[owner.slot] || (this.chipRngs[owner.slot] = chipDraftRng(this.runSeed, owner.slot));
         const ids = owner.chips.rollOffers(rng, CONFIG.SKILL_CHOICES, this.currentWave, loadSave().chips.unlocked);
         recordChipsSeen(ids);
-        if (ids.length && !force) this.chipDraftWave[owner.slot] = this.currentWave;
-        return ids.map((id) => chipCard(owner.chips, id));
+        if (!force) this.chipDraftWave[owner.slot] = this.currentWave;
+        const cards = ids.map((id) => chipCard(owner.chips, id));
+        // Pool running dry: Salvage fills the empty slots (at most its 2 cards).
+        const fill = salvageCards(this.currentWave + 1).slice(0, CONFIG.SKILL_CHOICES - cards.length);
+        return [...cards, ...fill];
+    }
+
+    /** A Salvage card (M4): run Shards for the market, or a heal. */
+    applySalvage(kind, owner = this.player) {
+        if (kind === 'shards') {
+            const n = salvageShards(this.currentWave + 1);
+            this.shardSink(n);
+            this.vfx.floatText(owner.sprite.x, owner.sprite.y - 48, `+${n} SHARDS`, '#ffb050', 18);
+        } else if (kind === 'patch') {
+            owner.hp = Math.min(owner.maxHp, owner.hp + owner.maxHp * SALVAGE_PATCH_FRAC);
+            this.vfx.floatText(owner.sprite.x, owner.sprite.y - 48, `+${Math.round(SALVAGE_PATCH_FRAC * 100)}% HP`, '#66ff88', 18);
+        } else return;
+        this.events.emit('salvage-applied', { slot: owner.slot, kind });
     }
 
     /** Adds a chip (or a stack) to `owner`, runs its one-time effects and tells the HUD. */

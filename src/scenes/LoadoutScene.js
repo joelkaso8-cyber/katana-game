@@ -8,9 +8,9 @@
 // resolved RunConfig.
 //
 // Controls  keyboard: ← → cycle the focused column, ↑ ↓ / TAB / 1-4 pick a column,
-//                     R randomize, U buy a locked pick with Shards, SPACE / ENTER deploy,
+//                     R randomize, U buy a locked pick with Shards, C Chip Lab, SPACE / ENTER deploy,
 //                     ESC back to the menu, M mute
-//           controller: D-pad ← → cycle, ↑ ↓ column, A deploy, X randomize, B back
+//           controller: D-pad ← → cycle, ↑ ↓ column, A deploy, X randomize, Y Chip Lab, B back
 //           mouse / touch: ◀ ▶ arrows, a column to focus it, RANDOMIZE, DEPLOY, BACK
 import Phaser from 'phaser';
 import { CONFIG } from '../config.js';
@@ -191,7 +191,8 @@ export class LoadoutScene extends Phaser.Scene {
         this.randomBtn = this.button(CX - 170, 660, 230, 'RANDOMIZE  [R]', 0xffe600, () => this.randomize());
         this.deployBtn = this.button(CX + 170, 660, 230, 'DEPLOY  [ENTER]', 0x00ff66, () => this.deploy());
         this.backBtn = this.button(110, 660, 150, 'BACK  [ESC]', 0x8899aa, () => this.back());
-        this.add.text(CX, 702, '← → change   ·   ↑ ↓ / TAB / 1-4 panel   ·   U buy locked   ·   controller: D-pad, A deploy, X randomize, B back', {
+        this.chipLabBtn = this.button(CONFIG.ARENA_WIDTH - 110, 660, 170, 'CHIP LAB  [C]', 0x7df9ff, () => this.openChipLab());
+        this.add.text(CX, 702, '← → change   ·   ↑ ↓ / TAB / 1-4 panel   ·   U buy locked   ·   C chip lab   ·   pad: A deploy, X random, Y chips, B back', {
             ...MONO, fontSize: '12px', color: '#7a8496',
         }).setOrigin(0.5);
         // Neon bloom over the board (WebGL only; the G choice from a run applies here too).
@@ -496,6 +497,14 @@ export class LoadoutScene extends Phaser.Scene {
         return true;
     }
 
+    /** The Chip Lab (M4): banked Shards open prototype and legendary chips. Keeps the picks made so far. */
+    openChipLab() {
+        if (this.deploying) return;
+        this.deploying = true;
+        saveLoadout(this.selection);
+        this.scene.start('ChipLab');
+    }
+
     back() {
         if (this.deploying) return;
         this.deploying = true;
@@ -533,6 +542,7 @@ export class LoadoutScene extends Phaser.Scene {
         else if (event.keyCode === K.DOWN || event.keyCode === K.S || event.keyCode === K.TAB) this.setFocus(this.focus + 1);
         else if (event.keyCode === K.R) this.randomize();
         else if (event.keyCode === K.U) this.buyFocused();
+        else if (event.keyCode === K.C) this.openChipLab();
         else if (event.keyCode === K.SPACE || event.keyCode === K.ENTER) this.deploy();
         else if (event.keyCode === K.ESC) this.back();
         else if (event.keyCode === K.M) audio.toggleMute();
@@ -553,6 +563,7 @@ export class LoadoutScene extends Phaser.Scene {
         else if (pads.navPressed('down')) this.setFocus(this.focus + 1);
         else if (pads.anyPressed('a') >= 0 || pads.anyPressed('start') >= 0) this.deploy();
         else if (pads.anyPressed('x') >= 0) this.randomize();
+        else if (pads.anyPressed('y') >= 0) this.openChipLab();
         else if (pads.anyPressed('b') >= 0) this.back();
     }
 }

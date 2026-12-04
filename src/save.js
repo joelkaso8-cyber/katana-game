@@ -38,7 +38,7 @@ import { CHARACTERS, CHARACTER_ORDER, DEFAULT_CHARACTER } from './characters.js'
 import { ABILITIES, DEFAULT_ABILITY_ID } from './data/abilities.js';
 import { BIOME_OPTIONS, DEFAULT_BIOME_OPTION_ID } from './data/maps.js';
 import { sanitizeAssist, ASSIST_DEFAULTS, heroMasteryRank, addDailyEntry, DAILY_BOARD_SIZE } from './retention.js';
-import { CHIPS, CHIP_ORDER, STARTER_CHIP_IDS } from './data/chips.js';
+import { CHIPS, CHIP_ORDER, STARTER_CHIP_IDS, chipUnlockPrice } from './data/chips.js';
 import { settings as legacySettings } from './settings.js';
 import { WAVE_COUNT, BOSS_WAVES, W10_WARDEN_WAVE } from './waves.js';
 import REMOVED_PERKS from '../data/migrations/removed-perks-for-v3.json' with { type: 'json' };
@@ -716,6 +716,21 @@ export function recordChipPick(id) {
     pending.chipsSeen.add(id);
     pending.chipPicks[id] = (pending.chipPicks[id] || 0) + 1;
     dirty = true;
+}
+
+/**
+ * M4: opens a prototype or legendary chip for every future draft and market with banked
+ * Shards, once. 'owned' (a starter or already bought), 'bought', 'poor' or 'unknown'.
+ */
+export function buyChipUnlock(id) {
+    if (!(id in CHIPS)) return 'unknown';
+    const save = loadSave();
+    if (save.chips.unlocked.includes(id)) return 'owned';
+    const price = chipUnlockPrice(id);
+    if (!price || save.currency.shards < price) return 'poor';
+    save.currency.shards -= price;
+    save.chips.unlocked = CHIP_ORDER.filter((c) => c === id || save.chips.unlocked.includes(c));
+    return writeSave(save) ? 'bought' : 'poor';
 }
 
 /**

@@ -1011,11 +1011,15 @@ export class UIScene extends Phaser.Scene {
     }
 
     showSkillSelect({ level, offers, owner = 0, wave = 0 }) {
-        const chips = offers.some((o) => o.chip);
+        const chips = offers.some((o) => o.chip || o.salvage);
+        const spent = chips && !offers.some((o) => o.chip); // only Salvage left (M4)
+        let subtitle = 'Chronos adapts. Choose one.';
+        if (spent) subtitle = 'Every unlocked chip is installed. Salvage instead, or unlock more in the CHIP LAB.';
+        else if (chips) subtitle = 'Install one. Chips change how you fight, and pairs unlock synergies.';
         this.showCardSelect({
             title: wave ? `WAVE ${wave} CLEARED  ·  PROTOCOL CHIP` : `LEVEL ${level}${chips ? '  ·  PROTOCOL CHIP' : ''}${owner ? `  ·  PLAYER ${owner}` : ''}`,
             titleColor: chips ? '#7df9ff' : '#ffdd66',
-            subtitle: chips ? 'Install one. Chips change how you fight, and pairs unlock synergies.' : 'Chronos adapts. Choose one.',
+            subtitle,
             offers,
             chosenEvent: 'skill-chosen',
         });

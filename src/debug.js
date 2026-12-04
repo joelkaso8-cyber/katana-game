@@ -9,8 +9,11 @@
 //   resetSave()       removes every neon_katana_* key and writes a fresh v2 save
 //   grantChip(id, slot)   adds a Protocol Chip (or a stack) to player `slot` (1 or 2); returns its stacks
 //   forceChipDraft(slot)  opens a chip draft card for that player now (true when shown)
+//   addShards(n)          banks n Shards (the Chip Lab and Loadout purchases spend them)
+//   buyChipUnlock(id)     the Chip Lab purchase: 'bought', 'owned', 'poor' or 'unknown'
+//   chipSave()            the save's chips record { unlocked, seen, mastery } and the Shard balance
 import { CONFIG } from './config.js';
-import { migrateSave, unlockChain } from './save.js';
+import { migrateSave, unlockChain, addShards, loadSave, buyChipUnlock } from './save.js';
 
 export function debugEnabled() {
     try {
@@ -43,6 +46,16 @@ function clearArena(g) {
 
 export function installTestHooks(game) {
     window.__test__ = {
+        addShards(n) {
+            return addShards(n);
+        },
+        buyChipUnlock(id) {
+            return buyChipUnlock(id);
+        },
+        chipSave() {
+            const s = loadSave();
+            return { ...s.chips, shards: s.currency.shards };
+        },
         grantChip(id, slot = 1) {
             const g = gameScene(game);
             if (!g) return false;
