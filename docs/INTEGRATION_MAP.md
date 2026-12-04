@@ -176,3 +176,11 @@ Measured with a scripted run (a bot kills one enemy per ~1.1 s through waves 1-1
 - Both players draft from the **Host's** `chips.unlocked` (the Guest's own save isn't read in a run).
 - Tests: `tests/m6-coop-chips.spec.js` (3): two-player draft order, snapshot → Guest rebuild + replay + HUD, a hostile build cleaned. Two phones can't link inside Playwright, so the Guest renderer is fed the Host's snapshot on one page. Full suite 385 passed, the same 7 pre-M1 failures.
 - Not in M6: the Guest's own unlocks in the draft pool, hit-stop on the Guest, a live two-phone test.
+
+## M7 done (2026-12-05): share codes, Daily chips, chip mastery
+
+- **Share code** (`encodeBuildCode` / `decodeBuildCode` in `src/data/chips.js`): `NK1-<seed base36>-<letter per chip (A = first in CHIP_ORDER) + stacks>`, e.g. `NK1-1Z141Z3-A3H1`. Decoding is untrusted input (bad format null; stacks clamped, repeats and unknown letters dropped). The Autopsy panel shows the run's code; **C** on the end card copies `<page>?run=<code>` (falls back to a message when the clipboard is blocked; C never restarts). `?run=<code>` seeds the page's first new run once (`src/runState.js`), so waves and chip drafts replay; the build itself is not handed over.
+- **Daily Run**: `GameScene.chipPool()` is every chip in a Daily (same offers for everyone that day, whatever their unlocks) and the save's `chips.unlocked` otherwise; drafts and the Glitch Market both read it. Every hero starts with `dailyChip(day)` installed free (not a pick, no mastery).
+- **Chip mastery**: lifetime picks (`chips.mastery`, already counted since M2) give ranks I / II / III at 3 / 10 / 25 picks (`chipMasteryRank`). The pick that reaches a rank pays a one-time run-Shard bounty (15 / 40 / 90, through `shardSink`, banked at run end) with a float text and a `chip-mastery` event. The Chip Lab shows picks and rank. No stat bonus.
+- Tests: `tests/m7-retention.spec.js` (8). Full suite 393 passed, the same 7 pre-M1 failures.
+- Not in M7 (M8): collection screen, sigils, the save-migration test, the golden-path E2E. Also not here: the Daily board doesn't store builds; a code entry box (codes travel as links).

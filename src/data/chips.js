@@ -270,3 +270,41 @@ export function deserializeBuild(raw) {
     const o = raw && typeof raw === 'object' ? raw : {};
     return serializeBuild(o.runSeed, o.chips);
 }
+
+// ----- M7: build share codes, the Daily chip and chip mastery -----
+
+const CODE_PREFIX = 'NK1';
+/**
+ * A short, typeable code for a build: NK1-<seed base36>-<letter per chip (A = first in
+ * CHIP_ORDER) + its stacks>, e.g. NK1-1Z141Z3-A3E1. The seed replays the run's waves and drafts.
+ * @param {SerializedBuild} build
+ */
+export function encodeBuildCode(build) {
+    const b = deserializeBuild(build);
+    const chips = b.chips.map((c) => String.fromCharCode(65 + CHIP_ORDER.indexOf(c.id)) + c.stacks).join('');
+    return `${CODE_PREFIX}-${b.runSeed.toString(36).toUpperCase()}-${chips}`;
+}
+
+/** The build a share code names, cleaned like any untrusted build; null when it isn't one. @returns {SerializedBuild|null} */
+export function decodeBuildCode(code) {
+    const m = /^NK1-([0-9A-Z]{1,7})-((?:[A-Z][1-9])*)$/.exec(String(code || '').trim().toUpperCase());
+    if (!m) return null;
+    const seed = parseInt(m[1], 36);
+    if (!Number.isFinite(seed) || seed > 0xffffffff) return null;
+    const chips = (m[2].match(/[A-Z][1-9]/g) || []).map((p) => ({ id: CHIP_ORDER[p.charCodeAt(0) - 65], stacks: Number(p[1]) }));
+    return serializeBuild(seed, chips);
+}
+
+/** The Daily Run's chip of the day: installed for free at the start, the same for everyone on `day` (YYYYMMDD). */
+export function dailyChip(day) {
+    let h = (day >>> 0) ^ 0x9e3779b9;
+    h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+    h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+    return CHIP_ORDER[((h ^ (h >>> 16)) >>> 0) % CHIP_ORDER.length];
+}
+
+/** Lifetime picks of one chip for mastery ranks I / II / III, and the one-time run-Shard bounty each pays. */
+export const CHIP_MASTERY_PICKS = Object.freeze([3, 10, 25]);
+export const CHIP_MASTERY_BOUNTY = Object.freeze([15, 40, 90]);
+/** Mastery rank (0-3) for a lifetime pick count. */
+export const chipMasteryRank = (picks) => CHIP_MASTERY_PICKS.filter((n) => (picks || 0) >= n).length;

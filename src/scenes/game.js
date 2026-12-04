@@ -65,7 +65,9 @@ import {
 import { enemyArtKey } from '../art/enemySprites.js';
 import { ChipManager, chipDraftRng } from '../systems/ChipManager.js';
 import { ChipEffects, drawChipMarks } from '../chipEffects.js';
-import { CHIPS, PERFECT_PARRY_MS } from '../data/chips.js';
+import {
+    CHIPS, CHIP_ORDER, PERFECT_PARRY_MS, encodeBuildCode, dailyChip, chipMasteryRank, CHIP_MASTERY_BOUNTY,
+} from '../data/chips.js';
 
 // Spawn data per wave key: marker colour/size, art (its own pixel-art sheet in
 // src/art/enemySprites.js, drawn at scale 1) and constructor.
@@ -593,6 +595,11 @@ export class GameScene extends Phaser.Scene {
         this.chipDraftWave = {}; // slot -> wave index of its last chip draft: at most one per wave (chipOffers)
         this.lastHit = null;
         this.chipFx = this.netRole === 'guest' ? null : new ChipEffects(this);
+        // Chip mastery (M7): lifetime picks at the start of this run + picks this run.
+        this.chipMasteryStart = { ...loadSave().chips.mastery };
+        this.chipPicksRun = {};
+        // Daily Run (M7): every hero starts with the day's chip, free (not a pick).
+        if (this.dailyDay !== null && this.chipFx) for (const pl of this.players) this.grantChip(pl, dailyChip(this.dailyDay), { free: true });
         this.events.once('shutdown', () => {
             economy.unbindShardSink(this.shardSink);
             audio.setMusicRate(1); // restart, quit to menu: no Phase 2 tempo leaks out
@@ -1780,6 +1787,7 @@ export class GameScene extends Phaser.Scene {
             parryRate: deflectAccuracy(st.parries, st.hitsTaken),
             chips: chips ? chips.ids().map((id) => ({ id, name: CHIPS[id].name, stacks: chips.stacks(id) })) : [],
             synergies: chips ? chips.synergies().map((s) => s.name) : [],
+            code: chips ? encodeBuildCode(chips.serialize(this.runSeed)) : null, // M7 share code
         };
     }
 
@@ -2525,7 +2533,7 @@ export class GameScene extends Phaser.Scene {
         // so cheap early levels can't empty the starter pool by wave 5.
         if (!force && this.chipDraftWave[owner.slot] === this.currentWave) return [];
         const rng = this.chipRngs[owner.slot] || (this.chipRngs[owner.slot] = chipDraftRng(this.runSeed, owner.slot));
-        const ids = owner.chips.rollOffers(rng, CONFIG.SKILL_CHOICES, this.currentWave, loadSave().chips.unlocked);
+        const ids = owner.chips.rollOffers(rng, CONFIG.SKILL_CHOICES, this.currentWave, this.chipPool());
         recordChipsSeen(ids);
         if (!force) this.chipDraftWave[owner.slot] = this.currentWave;
         const cards = ids.map((id) => chipCard(owner.chips, id));
@@ -2548,14 +2556,36 @@ export class GameScene extends Phaser.Scene {
     }
 
     /** Adds a chip (or a stack) to `owner`, runs its one-time effects and tells the HUD. */
-    grantChip(owner, id) {
+    /** The chips drafts and the market may offer: the save's unlocks, or every chip in a Daily Run (same offers for everyone). */
+    chipPool() {
+        return this.dailyDay !== null ? [...CHIP_ORDER] : loadSave().chips.unlocked;
+    }
+
+    /** `free` (the Daily chip) skips the pick count and mastery. */
+    grantChip(owner, id, { free = false } = {}) {
         if (!owner || !owner.chips || !CHIPS[id]) return null;
         const result = owner.chips.add(id);
         if (!result.added) return result;
-        recordChipPick(id);
+        if (!free) {
+            recordChipPick(id);
+            this.chipMasteryUp(owner, id);
+        }
         if (this.chipFx) this.chipFx.onPicked(owner, id, result);
         this.events.emit('chip-applied', { slot: owner.slot, id, stacks: result.stacks, synergies: result.synergies.map((s) => s.id) });
         return result;
+    }
+
+    /** Counts a pick toward the chip's mastery; a new rank pays its one-time bounty in run Shards. */
+    chipMasteryUp(owner, id) {
+        const before = (this.chipMasteryStart[id] || 0) + (this.chipPicksRun[id] || 0);
+        this.chipPicksRun[id] = (this.chipPicksRun[id] || 0) + 1;
+        const rank = chipMasteryRank(before + 1);
+        if (rank <= chipMasteryRank(before)) return 0;
+        const bounty = CHIP_MASTERY_BOUNTY[rank - 1];
+        this.shardSink(bounty);
+        this.vfx.floatText(owner.sprite.x, owner.sprite.y - 70, `${CHIPS[id].name.toUpperCase()} MASTERY ${'I'.repeat(rank)}  +${bounty}`, '#ffe066', 16);
+        this.events.emit('chip-mastery', { slot: owner.slot, id, rank, bounty });
+        return rank;
     }
 
     /** Opens a chip draft for `owner` now (tests and debug): the same card a level-up shows. */
@@ -2633,7 +2663,7 @@ export class GameScene extends Phaser.Scene {
         const rng = this.chipRngs.market || (this.chipRngs.market = chipDraftRng(this.runSeed, 9));
         const offers = marketOffers({
             wave, runShards: Math.floor(this.runShards), hpFrac: pl.hp / pl.maxHp, chips: pl.chips,
-            unlocked: loadSave().chips.unlocked, rng,
+            unlocked: this.chipPool(), rng,
         });
         return new Promise((resolve) => {
             this.marketActive = true;

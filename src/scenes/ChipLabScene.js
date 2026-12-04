@@ -13,7 +13,7 @@ import { audio } from '../audio.js';
 import { addBackdrop } from '../sprites.js';
 import { pads } from '../gamepad.js';
 import { firstKeyEvent } from '../keyonce.js';
-import { CHIPS, CHIP_ORDER, CHIP_SYNERGIES, chipUnlockPrice } from '../data/chips.js';
+import { CHIPS, CHIP_ORDER, CHIP_SYNERGIES, chipUnlockPrice, chipMasteryRank } from '../data/chips.js';
 import { buyChipUnlock, getShards, loadSave } from '../save.js';
 import { addBloom } from '../vfx/glow.js';
 
@@ -128,8 +128,10 @@ export class ChipLabScene extends Phaser.Scene {
             card.bg.setStrokeStyle(focused ? 3 : 2, card.color, focused ? 1 : 0.35);
             for (const o of [card.name, card.desc, card.pairs, card.accent]) o.setAlpha(open ? 1 : 0.55);
             const picks = save.chips.mastery[card.id] || 0;
-            if (st.status === 'starter') card.status.setColor('#66ff88').setText(`STARTER · picked ${picks}x`);
-            else if (st.status === 'unlocked') card.status.setColor('#66ff88').setText(`UNLOCKED · picked ${picks}x`);
+            const rank = chipMasteryRank(picks);
+            const used = `${picks} picks${rank ? ` · MASTERY ${'I'.repeat(rank)}` : ''}`;
+            if (st.status === 'starter') card.status.setColor('#66ff88').setText(`STARTER · ${used}`);
+            else if (st.status === 'unlocked') card.status.setColor('#66ff88').setText(`UNLOCKED · ${used}`);
             else card.status.setColor(getShards(save) >= st.price ? '#ffdd66' : '#ff6677').setText(`LOCKED · ◆ ${st.price}${focused ? '  [U]' : ''}`);
         });
         const st = chipLabState(CHIP_ORDER[this.focus], save);

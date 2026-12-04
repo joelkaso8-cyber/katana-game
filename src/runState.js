@@ -6,6 +6,18 @@
 //   runSeed  number: Date.now() >>> 0 when a new run starts (menu Start / New Run),
 //            kept by a restart, discarded on quit-to-menu. The Daily Run has its own
 //            day seed and never uses this one.
+import { decodeBuildCode } from './data/chips.js';
+
+// M7: a shared build code in the page URL (?run=NK1-...) seeds the page's first new run, once.
+let sharedSeed = (() => {
+    try {
+        const b = decodeBuildCode(new URLSearchParams(window.location.search).get('run'));
+        return b ? b.runSeed : null;
+    } catch (_) {
+        return null; // no window (node) or a bad URL
+    }
+})();
+
 export const RUN_MODES = Object.freeze(['campaign', 'endless', 'bossRush', 'daily', 'dojo']);
 
 export const RunState = {
@@ -15,6 +27,11 @@ export const RunState = {
 
 /** A new run: a fresh seed from the clock (unsigned 32-bit). */
 export function startNewRun(now = Date.now()) {
+    if (sharedSeed !== null) {
+        RunState.runSeed = sharedSeed;
+        sharedSeed = null;
+        return RunState.runSeed;
+    }
     RunState.runSeed = now >>> 0;
     return RunState.runSeed;
 }

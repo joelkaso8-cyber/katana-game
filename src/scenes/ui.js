@@ -1874,7 +1874,7 @@ ${def.detail}` : ''}` : `ACHIEVEMENT UNLOCKED: ${def.title}`;
             return t;
         };
         const sources = Object.entries(a.damageBySource).sort((p, q) => q[1] - p[1]);
-        const lines = Math.max(1, sources.length) + Math.max(1, a.chips.length) + a.synergies.length;
+        const lines = Math.max(1, sources.length) + Math.max(1, a.chips.length) + a.synergies.length + (a.code ? 3 : 0);
         const H = 150 + lines * 18;
         parts.push(
             this.add.rectangle(x, top, W, H, 0x0a0c11, 0.92).setOrigin(0).setStrokeStyle(1, 0x2a3242),
@@ -1902,8 +1902,28 @@ ${def.detail}` : ''}` : `ACHIEVEMENT UNLOCKED: ${def.title}`;
             y += 18;
         }
         for (const s of a.synergies) { text(x + 14, y, `◆ ${s.toUpperCase()}`, { fontSize: '12px', fontStyle: 'bold', color: '#ffe600' }); y += 18; }
+        let copyHint = null;
+        if (a.code) {
+            // M7 share code: the run's seed and build; a link with ?run=<code> replays the seed.
+            y += 10;
+            text(x + 14, y, 'SHARE CODE', { fontSize: '12px', color: '#8899aa' });
+            y += 18;
+            text(x + 14, y, a.code, { fontSize: '13px', fontStyle: 'bold', color: '#e0e6f0' });
+            y += 18;
+            copyHint = text(x + 14, y, '[C] copy link', { fontSize: '11px', color: '#7a8496' });
+            this.input.keyboard.on('keydown-C', () => this.copyShareLink(a.code, copyHint));
+        }
         for (const o of parts) o.setDepth(201);
-        this.autopsyPanel = { parts };
+        this.autopsyPanel = { parts, code: a.code, copyHint };
+    }
+
+    /** Copies a link that replays this run's seed (?run=<code>). */
+    copyShareLink(code, hint) {
+        const url = `${window.location.origin}${window.location.pathname}?run=${code}`;
+        const done = (msg) => { if (hint && hint.active) hint.setText(msg); };
+        const clip = navigator.clipboard;
+        if (!clip || !clip.writeText) { done('copy not available: write the code down'); return; }
+        clip.writeText(url).then(() => done('link copied'), () => done('copy blocked: write the code down'));
     }
 
     /**
