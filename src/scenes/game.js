@@ -568,6 +568,7 @@ export class GameScene extends Phaser.Scene {
         // no longer fill. The Host runs every chip; a Guest only shows cards.
         for (const pl of this.players) pl.chips = new ChipManager();
         this.chipRngs = {};
+        this.chipDraftWave = {}; // slot -> wave index of its last chip draft: at most one per wave (chipOffers)
         this.lastHit = null;
         this.chipFx = this.netRole === 'guest' ? null : new ChipEffects(this);
         this.events.once('shutdown', () => {
@@ -1242,13 +1243,18 @@ export class GameScene extends Phaser.Scene {
      * End card: holding the attack key (J or a controller's slash) for RERUN_HOLD_MS restarts the
      * run at once, skipping the menu, so death to the next swing stays well under 3 s.
      * Not in remote co-op (the Host's R rewinds both phones), and only once the card has had
-     * RERUN_ARM_MS on screen, so an attack held through the death can't skip the recap unseen.
+     * RERUN_ARM_MS on screen and the key has been released once since, so an attack held (or mashed)
+     * through the death can't skip the recap unseen.
      */
     updateQuickRerun(delta) {
         const ui = this.scene.get('UI');
-        if (this.netRole || !ui || !ui.endCardShown || performance.now() - ui.endCardAt < RERUN_ARM_MS) { this.rerunHoldMs = 0; return; }
+        if (this.netRole || !ui || !ui.endCardShown) { this.rerunHoldMs = 0; this.rerunReleased = false; return; }
         const held = this.player.keys.J.isDown || this.player.readPad().slash;
-        this.rerunHoldMs = held ? (this.rerunHoldMs || 0) + delta : 0;
+        // An attack held through the death can't rerun: the key must be up at some point while the card shows
+        // (a press that starts during the grace period still counts once the grace ends).
+        if (!held) this.rerunReleased = true;
+        if (performance.now() - ui.endCardAt < RERUN_ARM_MS) { this.rerunHoldMs = 0; return; }
+        this.rerunHoldMs = held && this.rerunReleased ? (this.rerunHoldMs || 0) + delta : 0;
         if (this.rerunHoldMs < RERUN_HOLD_MS) return;
         this.rerunHoldMs = 0;
         this.flushProgress();
@@ -2481,9 +2487,13 @@ export class GameScene extends Phaser.Scene {
     chipOffers(owner, { force = false } = {}) {
         if (!force && isAutomatedBrowser() && !(typeof window !== 'undefined' && window.__NK_CHIPS__ === true)) return [];
         if (!owner.chips) return [];
+        // One chip draft per wave and player: a level-up draft during the wave replaces the post-wave one,
+        // so cheap early levels can't empty the starter pool by wave 5.
+        if (!force && this.chipDraftWave[owner.slot] === this.currentWave) return [];
         const rng = this.chipRngs[owner.slot] || (this.chipRngs[owner.slot] = chipDraftRng(this.runSeed, owner.slot));
         const ids = owner.chips.rollOffers(rng, CONFIG.SKILL_CHOICES, this.currentWave, loadSave().chips.unlocked);
         recordChipsSeen(ids);
+        if (ids.length && !force) this.chipDraftWave[owner.slot] = this.currentWave;
         return ids.map((id) => chipCard(owner.chips, id));
     }
 
@@ -2564,7 +2574,7 @@ export class GameScene extends Phaser.Scene {
         const pl = this.player;
         const rng = this.chipRngs.market || (this.chipRngs.market = chipDraftRng(this.runSeed, 9));
         const offers = marketOffers({
-            runShards: Math.floor(this.runShards), hpFrac: pl.hp / pl.maxHp, chips: pl.chips,
+            wave, runShards: Math.floor(this.runShards), hpFrac: pl.hp / pl.maxHp, chips: pl.chips,
             unlocked: loadSave().chips.unlocked, rng,
         });
         return new Promise((resolve) => {

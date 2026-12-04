@@ -138,3 +138,12 @@ The suite was not run in Phase 0. Last known: 310 tests passing on `37d93be`, pl
 - **Autopsy** (`GameScene.autopsyCard`, UI `drawAutopsy`): right-hand end-card panel with damage taken by source, parry rate and the chip build with synergies, next to the Run Summary.
 - Tests: `tests/m3-pacing.spec.js` (7). `phase3-wardens:136` updated: a real-browser run now also gets the chip draft after the perks.
 - Not in M3: skippable death card auto-advance (the card waits for the player, so the recap stays readable), Flux (Shards are the only run currency), spawn scaling from the budget.
+
+## M3 tuning pass (2026-12-04)
+
+Measured with a scripted run (a bot kills one enemy per ~1.1 s through waves 1-10 on the real wave flow, auto-picks card 1; kills only, no chests or caches, combo rank stays D). It is a lower bound for Shards, not a human run.
+
+- **Cadence.** Levels cost 1-2 XP early (`XP_BASE_COST` 0.34) and there are only 3 skills and 5 perks, so after level 4 every level-up is a chip draft: waves 2-5 produced 2-3 level-up chip drafts each. With the post-wave draft on top, the 4 starter chips (12 stack slots) were fully drafted by **wave 5**, and waves 6-10 had no chip draft at all. Fix: at most one chip draft per wave and player (`chipDraftWave`); a level-up draft during the wave replaces the post-wave one. The starter pool now lasts about 12 waves. Perks (5 total) are exhausted after wave 5, so "perk + chip back-to-back" only happens on waves 1-5.
+- **Market economy.** Run Shards at the market: about 52 at wave 5, about 290 at wave 10. The rare-chip deal could never appear (nothing non-common is unlocked yet), so both markets offered only sell / leave. Now: a common chip is for sale when no rare is affordable (25 Shards), repair costs `20 + 4 x wave` (40 at W5, 60 at W10, 120 at W25), prototype 70, legendary 130, sell values unchanged (10 / 20 / 35). Wave 5 is a knife-edge (repair or a common, not a prototype); wave 10 is flush.
+- **Rerun.** The hold now needs a fresh press: the key must be up at some point while the end card shows, so an attack held through the death never reruns, and mashing never reaches the 350 ms continuous hold. An intentional hold (also one that starts inside the 600 ms grace) reruns about 1 s after the card.
+- **End card.** The run's chip list is hidden while the end card shows (it bled under the Run Summary panel). The Autopsy panel is clean: sources sorted by damage, parry rate, build and synergy, no overlap with the centre card at 1280x720.

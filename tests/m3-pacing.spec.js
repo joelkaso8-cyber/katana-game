@@ -3,7 +3,7 @@
 import { test, expect } from '@playwright/test';
 import { ChipManager, chipDraftRng } from '../src/systems/ChipManager.js';
 import { MARKET_WAVES, isMarketWave, waveLengthBudget } from '../src/waves.js';
-import { marketOffers, isSellable, MARKET_HEAL_COST, MARKET_BUY_COST, MARKET_SELL_VALUE } from '../src/market.js';
+import { marketOffers, isSellable, marketHealCost, MARKET_BUY_COST, MARKET_SELL_VALUE } from '../src/market.js';
 import { STARTER_CHIP_IDS, CHIP_ORDER } from '../src/data/chips.js';
 
 const ALL = CHIP_ORDER;
@@ -38,15 +38,22 @@ test.describe('pure rules', () => {
         const buy = offers.find((o) => o.kind === 'buy');
         expect(buy.chip).toBe('ion-siphon'); // the only unlocked non-common chip
         expect(buy.cost).toBe(MARKET_BUY_COST.legendary);
+        // no rare chip unlocked or affordable: the market sells a common instead of nothing
+        const common = marketOffers({ ...base, runShards: 40, hpFrac: 1, unlocked: STARTER_CHIP_IDS, rng: chipDraftRng(3, 9) }).find((o) => o.kind === 'buy');
+        expect(STARTER_CHIP_IDS).toContain(common.chip);
+        expect(common.cost).toBe(MARKET_BUY_COST.common);
         expect(offers.some((o) => o.kind === 'buy' && o.chip === 'overvolt-conduit')).toBe(false); // locked
         // same seed, same offers
         expect(marketOffers({ ...base, chips: m, rng: chipDraftRng(11, 9) })).toEqual(offers);
         // broke: only the free exit
         expect(marketOffers({ ...base, runShards: 5, hpFrac: 0.5 }).map((o) => o.kind)).toEqual(['sell', 'leave']);
+        // the repair price grows with the wave
+        expect([5, 10, 25].map(marketHealCost)).toEqual([40, 60, 120]);
         // healthy and broke and empty-handed
         expect(marketOffers({ ...base, runShards: 5, hpFrac: 1, chips: new ChipManager() }).map((o) => o.kind)).toEqual(['leave']);
         // heal needs a wound and the price
-        expect(marketOffers({ ...base, runShards: MARKET_HEAL_COST, hpFrac: 0.4, unlocked: STARTER_CHIP_IDS }).some((o) => o.kind === 'heal')).toBe(true);
+        expect(marketOffers({ ...base, wave: 5, runShards: marketHealCost(5), hpFrac: 0.4, unlocked: STARTER_CHIP_IDS }).some((o) => o.kind === 'heal')).toBe(true);
+        expect(marketOffers({ ...base, wave: 5, runShards: marketHealCost(5) - 1, hpFrac: 0.4, unlocked: STARTER_CHIP_IDS }).some((o) => o.kind === 'heal')).toBe(false);
         expect(marketOffers({ ...base, hpFrac: 1, unlocked: STARTER_CHIP_IDS }).some((o) => o.kind === 'heal')).toBe(false);
     });
 
@@ -143,14 +150,14 @@ test('Glitch Market: waves 5-25 only, repair and leave spend or keep the run\'s 
     });
     expect(await cardTitle(page)).toBe('GLITCH MARKET  ·  WAVE 5');
     const kinds = await page.evaluate(() => window.__NEON.scene.getScene('Game').marketDeals.map((o) => o.kind));
-    expect(kinds).toEqual(['heal', 'leave']);
+    expect(kinds).toEqual(['buy', 'heal', 'leave']); // no rare unlocked: a common for sale
     await page.waitForTimeout(450);
     const before = await page.evaluate(() => window.__NEON.scene.getScene('Game').player.hp);
-    await page.keyboard.press('1'); // field repair
+    await page.keyboard.press('2'); // field repair
     await page.waitForFunction(() => window.__done === true);
     const healed = await page.evaluate(() => { const g = window.__NEON.scene.getScene('Game'); return { hp: g.player.hp, shards: g.runShards, paused: g.physics.world.isPaused }; });
     expect(healed.hp).toBeGreaterThan(before);
-    expect(healed.shards).toBe(100 - MARKET_HEAL_COST);
+    expect(healed.shards).toBe(100 - marketHealCost(5));
     expect(healed.paused).toBe(false);
     // Open again and walk away: nothing changes.
     await page.evaluate(() => { const g = window.__NEON.scene.getScene('Game'); window.__done = false; g.offerMarket(10).then(() => { window.__done = true; }); });
@@ -158,7 +165,7 @@ test('Glitch Market: waves 5-25 only, repair and leave spend or keep the run\'s 
     const last = await page.evaluate(() => window.__NEON.scene.getScene('Game').marketDeals.length);
     await page.keyboard.press(String(last));
     await page.waitForFunction(() => window.__done === true);
-    expect(await page.evaluate(() => window.__NEON.scene.getScene('Game').runShards)).toBe(100 - MARKET_HEAL_COST);
+    expect(await page.evaluate(() => window.__NEON.scene.getScene('Game').runShards)).toBe(100 - marketHealCost(5));
     expect(errors).toEqual([]);
 });
 
@@ -196,5 +203,49 @@ test('death card: Autopsy panels, and holding the attack key reruns in well unde
     });
     expect(restarted).toEqual({ gameOver: false, alive: true, active: true });
     expect(Date.now() - t0).toBeLessThan(3000);
+    expect(errors).toEqual([]);
+});
+
+test('one chip draft per wave: a level-up draft replaces the post-wave one, the next wave drafts again', async ({ page }) => {
+    const errors = trackErrors(page);
+    await startRun(page);
+    const r = await page.evaluate(() => {
+        const g = window.__NEON.scene.getScene('Game');
+        const n = () => g.chipOffers(g.player).length;
+        const out = { first: n(), second: n() };       // same wave: the second is refused
+        g.currentWave += 1;
+        out.nextWave = n();
+        out.forced = g.chipOffers(g.player, { force: true }).length; // tests/debug bypass the limit
+        return out;
+    });
+    expect(r).toEqual({ first: 3, second: 0, nextWave: 3, forced: 3 });
+    expect(errors).toEqual([]);
+});
+
+test('rerun needs a fresh press: mashing or an attack held through the death never skips the card', async ({ page }) => {
+    const errors = trackErrors(page);
+    await startRun(page);
+    await page.keyboard.down('j'); // still holding attack when the hero dies
+    await page.evaluate(() => {
+        const g = window.__NEON.scene.getScene('Game');
+        g.player.invincibleUntil = 0;
+        window.__test__.damagePlayer(9999);
+    });
+    await page.waitForFunction(() => window.__NEON.scene.getScene('UI').endCardShown === true, null, { timeout: 5000 });
+    await page.waitForTimeout(1800); // well past the 600 ms grace + 350 ms hold
+    expect(await page.evaluate(() => window.__NEON.scene.getScene('Game').gameOver)).toBe(true);
+    // mash like a panicking player: taps of 70 ms every 140 ms for 1.5 s
+    await page.keyboard.up('j');
+    for (let i = 0; i < 11; i++) {
+        await page.keyboard.down('j');
+        await page.waitForTimeout(70);
+        await page.keyboard.up('j');
+        await page.waitForTimeout(70);
+    }
+    expect(await page.evaluate(() => window.__NEON.scene.getScene('Game').gameOver)).toBe(true);
+    // an intentional hold still reruns
+    await page.keyboard.down('j');
+    await page.waitForFunction(() => window.__NEON.scene.getScene('Game').gameOver === false, null, { timeout: 2000 });
+    await page.keyboard.up('j');
     expect(errors).toEqual([]);
 });

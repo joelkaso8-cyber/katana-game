@@ -1645,6 +1645,7 @@ ${def.detail}` : ''}` : `ACHIEVEMENT UNLOCKED: ${def.title}`;
         this.hideDialogue();
         this.hideSkillSelect();
         this.hideBossBar();
+        if (this.perkText) this.perkText.setVisible(false); // the run's chip list would bleed under the Run Summary panel
         const cx = CONFIG.ARENA_WIDTH / 2;
         const cy = CONFIG.ARENA_HEIGHT / 2;
         // Defeat only (showGameOver passes lastDamageBy): lift the title and subtitle to fit "Eliminated by".
