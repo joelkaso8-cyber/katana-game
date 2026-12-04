@@ -136,7 +136,7 @@ test('a v1 save migrates (v1 -> v2 -> v3) on boot with every v1 key preserved', 
         };
     }, Object.keys(V1));
     expect(s.values).toEqual(V1);
-    expect(s.version).toBe('3');
+    expect(s.version).toBe('4');
     // No v2 record ever existed: the bought claymore carries over, no v2 free blades.
     expect(s.weapons).toEqual({ KATANA: true, HEAVY_CLAYMORE: true, TWIN_DAGGERS: false, RAIL_SPEAR: false, NEON_KATANA: false, CHRONO_BLADE: false, GRAVITY_DAGGER: false });
     expect(s.equipped).toBe('HEAVY_CLAYMORE');
@@ -145,7 +145,7 @@ test('a v1 save migrates (v1 -> v2 -> v3) on boot with every v1 key preserved', 
     expect(s.upgrades).toEqual({ maxHp: 3, damage: 1 });
     expect(s.muted).toBe(true);
     expect(s.record).toEqual({
-        schemaVersion: 3,
+        schemaVersion: 4,
         trueEndingUnlocked: false,
         achievements: {
             parryMaster: { unlocked: false, progress: 0 },
@@ -161,6 +161,8 @@ test('a v1 save migrates (v1 -> v2 -> v3) on boot with every v1 key preserved', 
         runs: { dailyBest: {}, dailyActive: { dateKey: null, snapshot: null } },
         deaths: { byStage: {} },
         settings: { musicVolume: 80, sfxVolume: 80, screenShake: 100, keybinds: {} },
+        chips: { unlocked: [], seen: [], mastery: {} },
+        corruption: { unlocked: false, level: 0, best: 0 },
     });
     expect(errors).toEqual([]);
 });
@@ -208,10 +210,10 @@ test('migration is idempotent; a corrupt record under v3 is backed up and reset,
     }, Object.keys(V1));
     expect(s).toMatchObject({
         first: false, second: false, third: false, keptUnlock: true, sameRecord: true,
-        fresh1: true, fresh2: false, freshKept: true, repaired: false, v1Same: true, version: '3',
+        fresh1: true, fresh2: false, freshKept: true, repaired: false, v1Same: true, version: '4',
     });
     expect(s.backups).toEqual(['{"schemaVersion":2,"lifetime":{"totalParries":7']);
-    expect(s.repairedSave.schemaVersion).toBe(3);
+    expect(s.repairedSave.schemaVersion).toBe(4);
     expect(s.repairedSave.lifetime).toEqual({ totalParries: 0, peakShards: 0 });
     // A parseable but partial record is cleaned in place; the v1 balance is never re-imported under v3.
     expect(s.partial).toEqual({ totalParries: 9, peakShards: 0 });

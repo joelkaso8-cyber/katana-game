@@ -95,3 +95,19 @@ M2: chip core
 ## 5. Baseline to confirm before M1
 
 The suite was not run in Phase 0. Last known: 310 tests passing on `37d93be`, plus the shop tests in `tests/nk-polish.spec.js` failing since `a1dd4b1`. M1 starts with `npm run build` and `npm test` to record the real baseline.
+
+## M1 addendum (2026-12-04): verified facts and approved decisions
+
+**Wave cadence (read from `src/waves.js`).** `BOSS_WAVES = [5, 15, 20, 25, 30]`; wave 10 is the stage Warden (`W10_WARDEN_WAVE`). Boss minion caps `{5: 0, 15: 4, 20: 0, 25: 6, 30: 8}`. So the spec's "mini-bosses 5/15/25, bosses 10/20/30" maps to: 10 = Warden, 20/30 = campaign bosses, 5/15/25 = campaign bosses with smaller minion budgets. Key later milestones off `waveKind()` / `BOSS_WAVES`, not new lists.
+
+**Slow-mo.** `tests/slowmo-removed.spec.js` asserts no slow-mo ability/input/FOCUS element, no `/slow-?mo/` text in the DOM, and `world`/`tweens`/`anims` `timeScale` stay 1. Chip `timescalePulse` is dropped: it is a real-time `hitstopMs` / `hitstopPulseMs` through `TimeController.triggerHitstop`; the JuiceBus (M5) clamps one frame's freeze to `MAX_HITSTOP_MS` (400). Chip text must never say "slow-mo".
+
+**Hook sites.** `onHit`: `GameScene.reportHit`. `onParry` then `onDamaged {blocked:true}`: `GameScene.reportParry`. `onDash`: bridge of `player-dash`. `onDamaged {blocked:false}`: `player.js takeDamage`. New and registered in M1 (status `phase2`, emitters land in M2): `onKill` -> `registerKill` (killer and `airborne` must be threaded from `reportHit`), `onWaveStart` -> `beginWave` (wave = `currentWave + 1`), `onSheathe` -> new idle timer in `player.js` (no sheathe mechanic exists).
+
+**Decisions.** Perks, skills, upgrades and `synergies.js` stay as the baseline layer; chip exports are `CHIPS`, `CHIP_SYNERGIES`, `activeChipSynergies`. Co-op stays host-authoritative; snapshots carry `serializeBuild(runSeed, chips)` = `{ v: 1, runSeed, chips: [{ id, stacks }] }`. Chips are plain JS + JSDoc (`src/data/chips.js`).
+
+**Chips and synergies.** 8 chips (incl. `hazard-siphon`), 4 synergies; the 4th is **Prism Wake** (`hazard-siphon` + `afterimage-dash`: afterimages inherit the absorbed element). Synergy hit-stop 66 ms. Skykiller pulse 250/275/300 ms by stack.
+
+**Save v4.** Adds `chips { unlocked, seen, mastery }` and `corruption { unlocked, level 0-10, best }`. Chip mastery sits under `chips` because top-level `mastery` is per-weapon mastery. v3 -> v4 only fills defaults (no refund); v1/v2 still chain through v3. Specs that pinned version 3 now expect 4 (`save-v3`, `phase-j`, `phase-k`, `phase-l`, `main-expansion`).
+
+**Baseline note.** 7 specs fail on the unmodified branch too (verified by stash): `nk-polish` x4 (shard shop, pause menu), `order-c:438` (RAZOR CRAFT via shop EDGE), `phase-o` x2 (co-op lobby). They predate the newest co-op commit (shard shop removed, remote-only co-op) and are unrelated to M1.

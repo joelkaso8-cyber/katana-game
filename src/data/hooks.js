@@ -12,7 +12,7 @@
 //   a parry      -> onParry, then onDamaged { blocked: true }
 //   a hit taken  -> onDamaged { blocked: false }
 //   a cut        -> onHit (before the kill is registered)
-export const HOOK_ORDER = ['onHit', 'onDash', 'onParry', 'onComboDecay', 'onDamaged', 'onAbilityActivate'];
+export const HOOK_ORDER = ['onHit', 'onDash', 'onParry', 'onComboDecay', 'onDamaged', 'onAbilityActivate', 'onKill', 'onWaveStart', 'onSheathe'];
 
 // Every `source` an onHit payload may carry. HookBus reports anything else as a
 // console error (the test suite fails on console errors). Barrels are not a
@@ -57,5 +57,24 @@ export const HOOKS = {
         payload: '{ player, abilityId, effectType, cooldownMs }',
         emitter: 'HookBus bridge of AbilitySystem "activate" for the ability slot',
         status: 'exists',
+    },
+    // Protocol Chip hooks (M1 registers them; M2 wires the emitters in game.js / player.js).
+    onKill: {
+        event: 'hook:onKill',
+        payload: '{ player, enemy, airborne: boolean, element: string | null }',
+        emitter: 'src/scenes/game.js registerKill (M2)',
+        status: 'phase2',
+    },
+    onWaveStart: {
+        event: 'hook:onWaveStart',
+        payload: '{ wave }  (1-based)',
+        emitter: 'src/scenes/game.js beginWave (M2)',
+        status: 'phase2',
+    },
+    onSheathe: {
+        event: 'hook:onSheathe',
+        payload: '{ player, idleMs }',
+        emitter: 'src/player.js idle timer (M2)',
+        status: 'phase2',
     },
 };

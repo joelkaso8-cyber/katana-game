@@ -26,6 +26,11 @@
 // migrateSave() runs on boot: v1 -> v2 -> v3, idempotent, never touching a v1 key.
 // A record that doesn't parse is copied to save_backup_<ISO date> (at most 3 kept,
 // none older than 7 days), logged with console.error, and replaced by a fresh v3 save.
+// Save schema v4 (Protocol Chips, M1) adds two keys to the v3 record and nothing else:
+//   chips { unlocked [chip ids], seen [chip ids], mastery { CHIP_ID: count } }
+//     (chip mastery lives under chips; the sparse top-level `mastery` stays weapon mastery)
+//   corruption { unlocked, level, best }   the Neon Corruption dial (0-10), locked until a first full clear
+// v3 -> v4 only fills those defaults (no refund, no other change); v1/v2 saves still chain through v3.
 // Every read and write goes through Storage, so blocked storage never throws.
 import { CONFIG, Storage } from './config.js';
 import { clampHeat, HEAT_MAX } from './heat.js';
@@ -33,11 +38,13 @@ import { CHARACTERS, CHARACTER_ORDER, DEFAULT_CHARACTER } from './characters.js'
 import { ABILITIES, DEFAULT_ABILITY_ID } from './data/abilities.js';
 import { BIOME_OPTIONS, DEFAULT_BIOME_OPTION_ID } from './data/maps.js';
 import { sanitizeAssist, ASSIST_DEFAULTS, heroMasteryRank, addDailyEntry, DAILY_BOARD_SIZE } from './retention.js';
+import { CHIPS } from './data/chips.js';
 import { settings as legacySettings } from './settings.js';
 import { WAVE_COUNT, BOSS_WAVES, W10_WARDEN_WAVE } from './waves.js';
 import REMOVED_PERKS from '../data/migrations/removed-perks-for-v3.json' with { type: 'json' };
 
-export const SAVE_SCHEMA_VERSION = 3;
+export const SAVE_SCHEMA_VERSION = 4;
+export const CORRUPTION_MAX = 10;
 
 // ----- v3 unlock order (Order B): the ordered stage list is BIOME_OPTIONS -----
 export const STAGE_ORDER = BIOME_OPTIONS.map((o) => o.id);
@@ -111,6 +118,8 @@ export function defaultSave() {
         runs: { dailyBest: {}, dailyActive: { dateKey: null, snapshot: null } },
         deaths: { byStage: {} },
         settings: { musicVolume: 80, sfxVolume: 80, screenShake: 100, keybinds: {} },
+        chips: { unlocked: [], seen: [], mastery: {} },
+        corruption: { unlocked: false, level: 0, best: 0 },
     };
 }
 
@@ -125,6 +134,21 @@ const unlockIds = (kind, v) => {
 };
 /** Record<string, T>: each value cleaned by fn (null drops it). */
 const recordOf = (v, fn) => Object.fromEntries(Object.entries(isObj(v) ? v : {}).map(([k, x]) => [k, fn(x)]).filter(([, x]) => x !== null));
+
+/** The v4 keys of a parsed record, cleaned (unknown chip ids are dropped). */
+function normalizeV4(raw, save) {
+    const c = isObj(raw.chips) ? raw.chips : {};
+    const known = (v) => strings(v).filter((id) => id in CHIPS);
+    save.chips = {
+        unlocked: known(c.unlocked),
+        seen: known(c.seen),
+        mastery: recordOf(c.mastery, (n) => (count(n) > 0 ? count(n) : null)),
+    };
+    for (const id of Object.keys(save.chips.mastery)) if (!(id in CHIPS)) delete save.chips.mastery[id];
+    const k = isObj(raw.corruption) ? raw.corruption : {};
+    const level = Math.min(CORRUPTION_MAX, count(k.level));
+    save.corruption = { unlocked: k.unlocked === true, level: k.unlocked === true ? level : 0, best: Math.min(CORRUPTION_MAX, Math.max(count(k.best), level)) };
+}
 
 /** The v3 keys of a parsed record, cleaned (missing or bad parts fall back to defaults). */
 function normalizeV3(raw, save) {
@@ -189,6 +213,7 @@ function normalize(raw) {
     const save = defaultSave();
     if (!raw || typeof raw !== 'object') return save;
     normalizeV3(raw, save);
+    normalizeV4(raw, save);
     save.trueEndingUnlocked = raw.trueEndingUnlocked === true;
     const a = raw.achievements && typeof raw.achievements === 'object' ? raw.achievements : {};
     for (const id of Object.keys(save.achievements)) {
@@ -302,9 +327,9 @@ export function schemaVersion() {
 }
 
 /**
- * Runs on boot: v1 -> v2 -> v3 in one pass, then sets the version to 3. Every v1 key
+ * Runs on boot: v1 -> v2 -> v3 -> v4 in one pass, then sets the version to 4. Every v1 key
  * stays untouched. Returns { migrated, from, refund, save }; a second run is a no-op
- * (migrated: false). A record that already says v3 is never migrated again.
+ * (migrated: false). A record that already says v4 is never migrated again.
  */
 export function migrateSave() {
     const existing = readRecord();
@@ -313,7 +338,14 @@ export function migrateSave() {
         if (from < SAVE_SCHEMA_VERSION) Storage.setNumber(KEYS.SCHEMA_VERSION, SAVE_SCHEMA_VERSION);
         return { migrated: false, from, refund: 0, save: normalize(existing) };
     }
-    // Already v3 but no record (a corrupt one was just reset): stay fresh, never re-import
+    // v3 -> v4: normalize() adds the chips and corruption defaults; nothing else changes.
+    if ((existing && existing.schemaVersion === 3) || from === 3) {
+        const save = normalize(existing);
+        writeSave(save);
+        Storage.setNumber(KEYS.SCHEMA_VERSION, SAVE_SCHEMA_VERSION);
+        return { migrated: true, from, refund: 0, save };
+    }
+    // Already current but no record (a corrupt one was just reset): stay fresh, never re-import
     // the stale v1 keys or pay the refund twice.
     if (from >= SAVE_SCHEMA_VERSION) {
         const save = loadSave();

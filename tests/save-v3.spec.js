@@ -54,9 +54,9 @@ test('fresh save: every v3 key at its default; only KAZE, KATANA and CAMPAIGN ar
             labels: [save.unlockLabel('stages', 'NEON_ROOFTOPS'), save.unlockLabel('characters', 'VEX'), save.unlockLabel('weapons', 'HEAVY_CLAYMORE')],
         };
     });
-    expect(r.version).toBe('3');
+    expect(r.version).toBe('4');
     expect(r.keys).toEqual({
-        schemaVersion: 3,
+        schemaVersion: 4,
         currency: { shards: 0 },
         unlocks: { characters: ['KAZE'], weapons: ['KATANA'], stages: ['CAMPAIGN'], trails: ['default'] },
         progress: { perStage: {} },
@@ -117,7 +117,7 @@ test('v2 -> v3: Shards + refund move to currency, ownership and picks survive, s
         neon_katana_settings: JSON.stringify({ music: false, sfx: true, shake: false }),
     });
     const s = await record(page);
-    expect(s.schemaVersion).toBe(3);
+    expect(s.schemaVersion).toBe(4);
     expect(s.currency.shards).toBe(120 + 3 * 75); // SLOW-MO CAPACITY level 3 refunds 225
     expect(s.unlocks.characters).toEqual(['KAZE', 'VEX', 'SWORDSMAN', 'CYBER_NINJA']); // + the v2 free heroes
     expect(s.unlocks.weapons).toEqual(['KATANA', 'RAIL_SPEAR', 'NEON_KATANA', 'CHRONO_BLADE', 'GRAVITY_DAGGER']);
@@ -135,7 +135,7 @@ test('v2 -> v3: Shards + refund move to currency, ownership and picks survive, s
     });
     expect(again.run).toMatchObject({ migrated: false, refund: 0 });
     expect(again.run.save.currency.shards).toBe(345);
-    expect(again.version).toBe('3');
+    expect(again.version).toBe('4');
     expect(again.legacy[0]).toBe('120'); // v1 keys and the legacy settings key are never touched
     expect(JSON.parse(again.legacy[1])).toEqual({ music: false, sfx: true, shake: false });
     expect(errors).toEqual([]);
@@ -145,8 +145,8 @@ test('v1 -> v2 -> v3 chain: a pre-Phase-J save (no record, no version) migrates 
     const errors = watchErrors(page);
     await boot(page, { neon_katana_shards: '50', neon_katana_upg_slowmo: '5', neon_katana_weapon_heavy_claymore: '1' });
     const s = await record(page);
-    expect(await page.evaluate((k) => localStorage.getItem(k), VERSION)).toBe('3');
-    expect(s.schemaVersion).toBe(3);
+    expect(await page.evaluate((k) => localStorage.getItem(k), VERSION)).toBe('4');
+    expect(s.schemaVersion).toBe(4);
     expect(s.currency.shards).toBe(50 + 5 * 75);
     expect(s.lifetime.peakShards).toBe(50);
     expect(s.unlocks.weapons).toEqual(['KATANA', 'HEAVY_CLAYMORE']); // no v2 record: no v2 free blades
@@ -181,7 +181,7 @@ test('corrupt save: console.error, raw string backed up, fresh v3; at most 3 bac
     expect(first.keys).toHaveLength(1);
     expect(first.keys[0]).toMatch(/^save_backup_\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
     expect(first.raw).toEqual(['{"schemaVersion":3, oops']);
-    expect(first.record.schemaVersion).toBe(3);
+    expect(first.record.schemaVersion).toBe(4);
     expect(first.record.unlocks.characters).toEqual(['KAZE']);
     expect(errors.some((e) => e.includes('[save] the save record is corrupt'))).toBe(true);
 
@@ -208,7 +208,7 @@ test('corrupt save: console.error, raw string backed up, fresh v3; at most 3 bac
     });
     expect(pruned.kept).toEqual(['two days old', 'one day old', 'not json']);
     expect(pruned.backups).toEqual(['corrupt 2', 'corrupt 3', 'corrupt 4']);
-    expect(pruned.valid).toBe(3);
+    expect(pruned.valid).toBe(4);
 });
 
 test('Shards earned in a run are kept when the hero dies mid-run (and after a reload)', async ({ page }) => {

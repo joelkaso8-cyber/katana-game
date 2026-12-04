@@ -129,7 +129,7 @@ test('finishRun: archive newest first and capped at 10, career totals, Mastery r
         out.clean = { archive: clean.archive, mastery: clean.mastery, career: clean.career };
         return out;
     });
-    expect(s.freshKeys).toEqual(['achievements', 'bestiary', 'currency', 'deaths', 'lifetime', 'progress', 'runs', 'schemaVersion', 'settings', 'trueEndingUnlocked', 'unlocks']); // save v3 core keys
+    expect(s.freshKeys).toEqual(['achievements', 'bestiary', 'chips', 'corruption', 'currency', 'deaths', 'lifetime', 'progress', 'runs', 'schemaVersion', 'settings', 'trueEndingUnlocked', 'unlocks']); // save v3 core keys
     expect(s.freshArchive).toEqual([]);
     expect(s.freshCareer).toEqual({ runs: 0, victories: 0, trueEndings: 0, kills: 0 });
     expect(s.freshMastery).toEqual({ kills: 0, clears: 0, bestHeat: -1, rank: 0, next: 25 });

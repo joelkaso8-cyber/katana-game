@@ -308,7 +308,7 @@ test('G/H/R2. save: retention fields round-trip, assist runs skip Mastery and th
     expect(r.board).toEqual([{ day: 20261130, wave: 8, kills: 20, timeMs: 0 }]);
     expect(r.day1again).toBe(r.day1);
     expect(r.brokenAssist).toEqual({ parryWindowDeltaMs: 0, damageTakenMult: 1, autoAimStrength: 0 });
-    expect(r.brokenSchema).toBe(3); // corrupt JSON: backed up, fresh v3 (save-v3.spec)
+    expect(r.brokenSchema).toBe(4); // corrupt JSON: backed up, fresh v3 (save-v3.spec)
 });
 
 test('Q2. a Daily Run seeds from the date and stays daily through R', async ({ page }) => {

@@ -139,7 +139,7 @@ test('Heat save fields are sparse, validated and clamped; v1 keys stay untouched
         out.v1Same = JSON.stringify(before) === JSON.stringify(snap());
         return out;
     }, Object.keys(v1));
-    expect(s.freshKeys).toEqual(['achievements', 'bestiary', 'currency', 'deaths', 'lifetime', 'progress', 'runs', 'schemaVersion', 'settings', 'trueEndingUnlocked', 'unlocks']); // save v3 core keys
+    expect(s.freshKeys).toEqual(['achievements', 'bestiary', 'chips', 'corruption', 'currency', 'deaths', 'lifetime', 'progress', 'runs', 'schemaVersion', 'settings', 'trueEndingUnlocked', 'unlocks']); // save v3 core keys
     expect(s.freshState).toEqual({ selected: 0, unlocked: 0, bestCleared: -1 });
     expect(s.lockedPick).toBeNull();
     expect(s.junkPick).toBeNull();
