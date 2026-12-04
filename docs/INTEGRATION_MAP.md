@@ -184,3 +184,12 @@ Measured with a scripted run (a bot kills one enemy per ~1.1 s through waves 1-1
 - **Chip mastery**: lifetime picks (`chips.mastery`, already counted since M2) give ranks I / II / III at 3 / 10 / 25 picks (`chipMasteryRank`). The pick that reaches a rank pays a one-time run-Shard bounty (15 / 40 / 90, through `shardSink`, banked at run end) with a float text and a `chip-mastery` event. The Chip Lab shows picks and rank. No stat bonus.
 - Tests: `tests/m7-retention.spec.js` (8). Full suite 393 passed, the same 7 pre-M1 failures.
 - Not in M7 (M8): collection screen, sigils, the save-migration test, the golden-path E2E. Also not here: the Daily board doesn't store builds; a code entry box (codes travel as links).
+
+## M8 done (2026-12-05): sigils, collection, migration matrix, golden path
+
+- **Sigils**: one per chip synergy, earned the first time that pair is completed in any run (`GameScene.grantChip` -> `recordSigil`, flushed with the rest of the save queue into `chips.sigils`). A float text `NEW SIGIL · <name>` and a `sigil-earned` event; never again after that (re-pairing, later runs). The spec only named sigils; this is the smallest meaning that fits the chip loop. No stat bonus.
+- **Save**: `chips.sigils` is a new v4 key with no version bump: `normalizeV4` fills `[]` and keeps known synergy ids only. Older pins (`m1-foundations` x2, `phase-j`) now expect `sigils: []`.
+- **Collection** (Chip Lab): cards are 18 px shorter, and a sigil row sits under them (lit name, or `???` with the pair as the hint). Header: `COLLECTION n/12` = chips seen (offered or picked) + sigils earned.
+- **Migration matrix** (`tests/m8-collection.spec.js`): v1 loose keys, v2, v3, v4 from M2-M7 without `sigils`, and v4 with junk chip data all read as v4 with every chip key, the starters open, known data kept, junk dropped, and a second boot is a no-op.
+- **Golden path** (same file): a non-automated browser plays menu -> Loadout -> Chip Lab purchase -> deploy -> wave 1 with dialogue, perk card and chip draft taken by key -> death -> the share code decodes to the run's seed and build -> hold J reruns.
+- Full suite 401 passed, the same 7 pre-M1 failures. Protocol Chips M1-M8 are complete.

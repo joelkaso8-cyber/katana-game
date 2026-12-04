@@ -15,7 +15,7 @@ import { createPerkState, rollPerkOffers } from '../perks.js';
 import {
     ACHIEVEMENTS, recordParry, recordShards, unlockChain, getHeatState, recordHeatClear, finishRun, getCharacterState,
     getFlags, setVanceHitless, getAssist, loadSave, markDayPlayed, recordRetention,
-    recordWaveClear, recordEncounter, recordKill, recordChipsSeen, recordChipPick, flush as flushSave,
+    recordWaveClear, recordEncounter, recordKill, recordChipsSeen, recordChipPick, recordSigil, flush as flushSave,
 } from '../save.js';
 import { heatModifiers } from '../heat.js';
 import { touchControlsEnabled } from '../touch.js';
@@ -598,6 +598,7 @@ export class GameScene extends Phaser.Scene {
         // Chip mastery (M7): lifetime picks at the start of this run + picks this run.
         this.chipMasteryStart = { ...loadSave().chips.mastery };
         this.chipPicksRun = {};
+        this.sigilsKnown = new Set(loadSave().chips.sigils); // M8: a synergy's first completion ever earns its sigil
         // Daily Run (M7): every hero starts with the day's chip, free (not a pick).
         if (this.dailyDay !== null && this.chipFx) for (const pl of this.players) this.grantChip(pl, dailyChip(this.dailyDay), { free: true });
         this.events.once('shutdown', () => {
@@ -2571,6 +2572,13 @@ export class GameScene extends Phaser.Scene {
             this.chipMasteryUp(owner, id);
         }
         if (this.chipFx) this.chipFx.onPicked(owner, id, result);
+        for (const syn of result.synergies) {
+            if (this.sigilsKnown.has(syn.id)) continue;
+            this.sigilsKnown.add(syn.id);
+            recordSigil(syn.id);
+            this.vfx.floatText(owner.sprite.x, owner.sprite.y - 86, `NEW SIGIL · ${syn.name.toUpperCase()}`, '#ffe066', 16);
+            this.events.emit('sigil-earned', { slot: owner.slot, id: syn.id });
+        }
         this.events.emit('chip-applied', { slot: owner.slot, id, stacks: result.stacks, synergies: result.synergies.map((s) => s.id) });
         return result;
     }

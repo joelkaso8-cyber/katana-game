@@ -27,7 +27,8 @@
 // A record that doesn't parse is copied to save_backup_<ISO date> (at most 3 kept,
 // none older than 7 days), logged with console.error, and replaced by a fresh v3 save.
 // Save schema v4 (Protocol Chips, M1) adds two keys to the v3 record and nothing else:
-//   chips { unlocked [chip ids: the draft pool, the 4 starter commons + Shard purchases], seen [offered], mastery { CHIP_ID: picks } }
+//   chips { unlocked [chip ids: the draft pool, the 4 starter commons + Shard purchases], seen [offered], mastery { CHIP_ID: picks },
+//           sigils [chip synergy ids completed at least once (M8; a missing key reads as [], no version bump)] }
 //     (chip mastery lives under chips; the sparse top-level `mastery` stays weapon mastery)
 //   corruption { unlocked, level, best }   the Neon Corruption dial (0-10), locked until a first full clear
 // v3 -> v4 only fills those defaults (no refund, no other change); v1/v2 saves still chain through v3.
@@ -38,7 +39,7 @@ import { CHARACTERS, CHARACTER_ORDER, DEFAULT_CHARACTER } from './characters.js'
 import { ABILITIES, DEFAULT_ABILITY_ID } from './data/abilities.js';
 import { BIOME_OPTIONS, DEFAULT_BIOME_OPTION_ID } from './data/maps.js';
 import { sanitizeAssist, ASSIST_DEFAULTS, heroMasteryRank, addDailyEntry, DAILY_BOARD_SIZE } from './retention.js';
-import { CHIPS, CHIP_ORDER, STARTER_CHIP_IDS, chipUnlockPrice } from './data/chips.js';
+import { CHIPS, CHIP_ORDER, CHIP_SYNERGIES, STARTER_CHIP_IDS, chipUnlockPrice } from './data/chips.js';
 import { settings as legacySettings } from './settings.js';
 import { WAVE_COUNT, BOSS_WAVES, W10_WARDEN_WAVE } from './waves.js';
 import REMOVED_PERKS from '../data/migrations/removed-perks-for-v3.json' with { type: 'json' };
@@ -118,7 +119,7 @@ export function defaultSave() {
         runs: { dailyBest: {}, dailyActive: { dateKey: null, snapshot: null } },
         deaths: { byStage: {} },
         settings: { musicVolume: 80, sfxVolume: 80, screenShake: 100, keybinds: {} },
-        chips: { unlocked: [...STARTER_CHIP_IDS], seen: [], mastery: {} },
+        chips: { unlocked: [...STARTER_CHIP_IDS], seen: [], mastery: {}, sigils: [] },
         corruption: { unlocked: false, level: 0, best: 0 },
     };
 }
@@ -143,6 +144,7 @@ function normalizeV4(raw, save) {
         unlocked: CHIP_ORDER.filter((id) => STARTER_CHIP_IDS.includes(id) || known(c.unlocked).includes(id)), // starters are always open
         seen: known(c.seen),
         mastery: recordOf(c.mastery, (n) => (count(n) > 0 ? count(n) : null)),
+        sigils: CHIP_SYNERGIES.map((x) => x.id).filter((id) => strings(c.sigils).includes(id)),
     };
     for (const id of Object.keys(save.chips.mastery)) if (!(id in CHIPS)) delete save.chips.mastery[id];
     const k = isObj(raw.corruption) ? raw.corruption : {};
@@ -672,7 +674,7 @@ export function spendShards(cost) {
 // to a fresh read of the save in ONE synchronous write, so nothing another save call wrote
 // in between is lost. The GameScene flushes on a wave clear, before the Game Over card,
 // at run end (victory, defeat, quit, restart) and every 30 s of a run.
-const pending = { clears: [], encountered: new Set(), kills: {}, chipsSeen: new Set(), chipPicks: {} };
+const pending = { clears: [], encountered: new Set(), kills: {}, chipsSeen: new Set(), chipPicks: {}, sigils: new Set() };
 let dirty = false;
 
 /**
@@ -718,6 +720,13 @@ export function recordChipPick(id) {
     dirty = true;
 }
 
+/** A chip synergy completed in a run: its sigil is kept for good (chips.sigils, M8). */
+export function recordSigil(id) {
+    if (!CHIP_SYNERGIES.some((s) => s.id === id)) return;
+    pending.sigils.add(id);
+    dirty = true;
+}
+
 /**
  * M4: opens a prototype or legendary chip for every future draft and market with banked
  * Shards, once. 'owned' (a starter or already bought), 'bought', 'poor' or 'unknown'.
@@ -754,6 +763,7 @@ export function flush() {
     for (const [id, n] of Object.entries(pending.chipPicks)) {
         save.chips.mastery[id] = (save.chips.mastery[id] || 0) + n;
     }
+    for (const id of pending.sigils) if (!save.chips.sigils.includes(id)) save.chips.sigils.push(id);
     checkUnlocks(save);
     if (!writeSave(save)) return false;
     pending.clears = [];
@@ -761,12 +771,13 @@ export function flush() {
     pending.kills = {};
     pending.chipsSeen.clear();
     pending.chipPicks = {};
+    pending.sigils.clear();
     dirty = false;
     return true;
 }
 
 /** The Order 0 save API namespace: save.flush(), save.recordWaveClear(...), ... */
-export const save = { recordWaveClear, recordEncounter, recordKill, recordChipsSeen, recordChipPick, checkUnlocks, flush };
+export const save = { recordWaveClear, recordEncounter, recordKill, recordChipsSeen, recordChipPick, recordSigil, checkUnlocks, flush };
 
 // ----- Unlocks (v3): stage order, or a Shard purchase -----
 

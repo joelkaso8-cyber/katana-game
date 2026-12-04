@@ -154,7 +154,7 @@ test('v3 -> v4: record keeps its data, gains chips + corruption defaults, versio
     expect(await page.evaluate((k) => localStorage.getItem(k), VERSION)).toBe('4');
     expect(s.currency.shards).toBe(321); // no refund, no change
     expect(s.unlocks.characters).toEqual(['KAZE', 'VEX']);
-    expect(s.chips).toEqual({ unlocked: ['afterimage-dash', 'riposte-cascade', 'skykiller-protocol', 'hazard-siphon'], seen: [], mastery: {} });
+    expect(s.chips).toEqual({ unlocked: ['afterimage-dash', 'riposte-cascade', 'skykiller-protocol', 'hazard-siphon'], seen: [], mastery: {}, sigils: [] });
     expect(s.corruption).toEqual({ unlocked: false, level: 0, best: 0 });
 
     const again = await page.evaluate(async () => {
@@ -180,7 +180,7 @@ test('v4 round-trip: chips and corruption survive writeSave/loadSave and flush; 
     for (const rec of [r.loaded, r.raw]) {
         expect(rec.schemaVersion).toBe(4);
         // starters are always in the pool; a stored purchase (ion-siphon) is kept; unknown ids are dropped
-        expect(rec.chips).toEqual({ unlocked: [...['afterimage-dash', 'riposte-cascade', 'skykiller-protocol', 'hazard-siphon'], 'ion-siphon'], seen: ['ion-siphon'], mastery: { 'afterimage-dash': 12 } });
+        expect(rec.chips).toEqual({ unlocked: [...['afterimage-dash', 'riposte-cascade', 'skykiller-protocol', 'hazard-siphon'], 'ion-siphon'], seen: ['ion-siphon'], mastery: { 'afterimage-dash': 12 }, sigils: [] });
         expect(rec.corruption).toEqual({ unlocked: true, level: 10, best: 10 });
     }
 });

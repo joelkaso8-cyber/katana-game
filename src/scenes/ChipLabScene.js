@@ -3,6 +3,8 @@
 // CHIP LAB button); BACK returns there. The four starter commons are always open. An
 // unlock is permanent (save.chips.unlocked) and never refunded. Every card is read from
 // src/data/chips.js, so the screen can't drift from the data.
+// Collection (M8): a row of sigils under the cards, one per chip synergy, lit once that pair
+// was completed in any run (save.chips.sigils), and a count of chips seen + sigils earned.
 //
 // Controls  keyboard: arrows / WASD move, U / ENTER / SPACE unlock, ESC back, M mute
 //           controller: D-pad move, A unlock, B back
@@ -24,7 +26,7 @@ const BASE = 0x0a0b14;
 const RARITY_COLOR = { common: 0x7df9ff, prototype: 0xffb050, legendary: 0xb967ff };
 const COLS = 4;
 const CARD_W = 290;
-const CARD_H = 232;
+const CARD_H = 214;
 const GAP = 16;
 const TOP = 74;
 const LEFT = (W - (COLS * CARD_W + (COLS - 1) * GAP)) / 2;
@@ -66,7 +68,8 @@ export class ChipLabScene extends Phaser.Scene {
         this.balance = this.add.text(W - LEFT, 30, '', { ...MONO, fontSize: '16px', fontStyle: 'bold', color: '#ffdd66' }).setOrigin(1, 0.5);
 
         this.cards = CHIP_ORDER.map((id, i) => this.buildCard(id, i));
-        this.message = this.add.text(CX, 582, '', { ...MONO, fontSize: '14px', fontStyle: 'bold', color: '#ff6677' }).setOrigin(0.5);
+        this.sigils = CHIP_SYNERGIES.map((syn, i) => this.buildSigil(syn, i));
+        this.message = this.add.text(CX, 600, '', { ...MONO, fontSize: '14px', fontStyle: 'bold', color: '#ff6677' }).setOrigin(0.5);
         this.backBtn = this.button(110, 660, 150, 'BACK  [ESC]', 0x8899aa, () => this.back());
         this.buyBtn = this.button(CX, 660, 280, 'UNLOCK  [U]', 0xffb050, () => this.buyFocused());
         this.add.text(CX, 702, '← → ↑ ↓ choose   ·   U / ENTER unlock   ·   ESC back   ·   controller: D-pad, A unlock, B back', {
@@ -101,11 +104,21 @@ export class ChipLabScene extends Phaser.Scene {
         const desc = this.add.text(x + 14, y + 58, c.description, {
             ...MONO, fontSize: '12px', color: '#c8d0de', lineSpacing: 2, wordWrap: { width: CARD_W - 28, useAdvancedWrap: true },
         });
-        const pairs = this.add.text(x + 14, y + CARD_H - 66, pairLines(id).join('\n'), {
+        const pairs = this.add.text(x + 14, y + CARD_H - 62, pairLines(id).join('\n'), {
             ...MONO, fontSize: '11px', color: '#ffe066', lineSpacing: 2, wordWrap: { width: CARD_W - 28, useAdvancedWrap: true },
         });
         const status = this.add.text(x + 14, y + CARD_H - 24, '', { ...MONO, fontSize: '13px', fontStyle: 'bold', color: '#66ff88' });
         return { id, bg, accent, name, rarity, desc, pairs, status, color };
+    }
+
+    /** One sigil slot of the collection row, in the card columns. */
+    buildSigil(syn, i) {
+        const x = LEFT + (i % COLS) * (CARD_W + GAP);
+        const y = TOP + 2 * (CARD_H + GAP);
+        const bg = this.add.rectangle(x, y, CARD_W, 46, 0x0d0f1a, 0.94).setOrigin(0).setStrokeStyle(1, 0x3a4252, 1);
+        const name = this.add.text(x + 14, y + 7, '', { ...MONO, fontSize: '13px', fontStyle: 'bold', color: '#ffe066' });
+        const hint = this.add.text(x + 14, y + 26, syn.requires.map((r) => CHIPS[r].name).join(' + '), { ...MONO, fontSize: '11px', color: '#8899aa' });
+        return { id: syn.id, syn, bg, name, hint };
     }
 
     button(x, y, w, label, color, act) {
@@ -120,7 +133,15 @@ export class ChipLabScene extends Phaser.Scene {
 
     refresh() {
         const save = loadSave();
-        this.balance.setText(`◆ ${getShards(save)} SHARDS`);
+        const sigils = save.chips.sigils || [];
+        const seen = new Set([...save.chips.seen, ...Object.keys(save.chips.mastery)]);
+        this.collected = seen.size + sigils.length;
+        this.balance.setText(`COLLECTION ${this.collected}/${CHIP_ORDER.length + CHIP_SYNERGIES.length}   ◆ ${getShards(save)} SHARDS`);
+        for (const s of this.sigils) {
+            const on = sigils.includes(s.id);
+            s.name.setText(on ? `◆ SIGIL · ${s.syn.name.toUpperCase()}` : '◇ SIGIL · ???').setColor(on ? '#ffe066' : '#5a6272');
+            s.bg.setStrokeStyle(1, on ? 0xffe066 : 0x3a4252, on ? 0.8 : 1);
+        }
         this.cards.forEach((card, i) => {
             const st = chipLabState(card.id, save);
             const focused = i === this.focus;
