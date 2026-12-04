@@ -3,6 +3,7 @@ import { CONFIG } from '../config.js';
 import { xpToReach } from '../xp.js';
 import { audio } from '../audio.js';
 import { PERKS } from '../perks.js';
+import { CHIPS, CHIP_CAP } from '../data/chips.js';
 import { achievementList } from '../save.js';
 import { TouchControls } from '../touch.js';
 import { pads } from '../gamepad.js';
@@ -423,10 +424,22 @@ export class UIScene extends Phaser.Scene {
 
         if (!g.perks) return;
         const owned = PERKS.filter((p) => g.perks[p.id]);
-        const key = owned.map((p) => p.id).join(',');
+        // Protocol Chips (Player 1's build; co-op Player 2's arrives with M6).
+        const chips = this.player && this.player.chips ? this.player.chips : null;
+        const chipIds = chips ? chips.ids() : [];
+        const key = owned.map((p) => p.id).join(',') + '|' + chipIds.map((id) => `${id}:${chips.stacks(id)}`).join(',');
         if (key === this.perkKey) return;
         this.perkKey = key;
-        this.perkText.setText(owned.length ? ['PERKS', ...owned.map((p) => `· ${p.name}`)].join('\n') : '');
+        const lines = owned.length ? ['PERKS', ...owned.map((p) => `· ${p.name}`)] : [];
+        if (chipIds.length) {
+            lines.push(`CHIPS ${chipIds.length}/${CHIP_CAP}`);
+            for (const id of chipIds) {
+                const n = chips.stacks(id);
+                lines.push(`· ${CHIPS[id].name.toUpperCase()}${n > 1 ? ` x${n}` : ''}`);
+            }
+            for (const syn of chips.synergies()) lines.push(`◆ ${syn.name.toUpperCase()}`);
+        }
+        this.perkText.setText(lines.join('\n'));
     }
 
     // =====================================================================
@@ -997,10 +1010,11 @@ export class UIScene extends Phaser.Scene {
     }
 
     showSkillSelect({ level, offers, owner = 0 }) {
+        const chips = offers.some((o) => o.chip);
         this.showCardSelect({
-            title: `LEVEL ${level}${owner ? `  ·  PLAYER ${owner}` : ''}`,
-            titleColor: '#ffdd66',
-            subtitle: 'Chronos adapts. Choose one.',
+            title: `LEVEL ${level}${chips ? '  ·  PROTOCOL CHIP' : ''}${owner ? `  ·  PLAYER ${owner}` : ''}`,
+            titleColor: chips ? '#7df9ff' : '#ffdd66',
+            subtitle: chips ? 'Install one. Chips change how you fight, and pairs unlock synergies.' : 'Chronos adapts. Choose one.',
             offers,
             chosenEvent: 'skill-chosen',
         });
@@ -1063,18 +1077,20 @@ export class UIScene extends Phaser.Scene {
             .setOrigin(0.5);
         const nums = offers.map((_, i) => String(i + 1));
         const keys = nums.length > 1 ? `${nums.slice(0, -1).join(', ')} or ${nums[nums.length - 1]}` : nums[0];
+        // Chip cards carry a rarity tag and a synergy line, so they stand taller.
+        const tall = offers.some((o) => o.tag);
+        const cardH = tall ? 196 : 150;
+        const top = tall ? 248 : 260;
         const hint = this.add
-            .text(cx, 448, `Press ${keys} or click a card${pads.count() ? '  ·  controller: D-pad + A' : ''}`, {
+            .text(cx, top + cardH + 38, `Press ${keys} or click a card${pads.count() ? '  ·  controller: D-pad + A' : ''}`, {
                 ...MONO, fontSize: '14px', color: '#8899aa',
             })
             .setOrigin(0.5);
         c.add([dim, title, sub, hint]);
 
         const cardW = 300;
-        const cardH = 150;
         const gap = 28;
         const totalW = offers.length * cardW + (offers.length - 1) * gap;
-        const top = 260;
         offers.forEach((skill, i) => {
             const x = cx - totalW / 2 + i * (cardW + gap);
             const color = cssColor(skill.color);
@@ -1085,16 +1101,23 @@ export class UIScene extends Phaser.Scene {
                 .setInteractive({ useHandCursor: true });
             const accent = this.add.rectangle(x, top, cardW, 4, skill.color).setOrigin(0);
             const key = this.add.text(x + 20, top + 22, `[${i + 1}]`, { ...MONO, fontSize: '14px', color: '#8899aa' });
-            const name = this.add.text(x + 20, top + 56, skill.name, {
+            const name = this.add.text(x + 20, top + (tall ? 46 : 56), skill.name, {
                 ...MONO, fontSize: '20px', fontStyle: 'bold', color,
             });
-            const desc = this.add.text(x + 20, top + 100, skill.description, {
+            const desc = this.add.text(x + 20, top + (tall ? 80 : 100), skill.description, {
                 ...MONO,
-                fontSize: '16px',
+                fontSize: tall ? '13px' : '16px',
                 color: '#e0e6f0',
-                lineSpacing: 4,
+                lineSpacing: tall ? 3 : 4,
                 wordWrap: { width: cardW - 40, useAdvancedWrap: true },
             });
+            const extras = [];
+            if (skill.tag) {
+                extras.push(this.add.text(x + cardW - 16, top + 22, skill.tag, { ...MONO, fontSize: '11px', fontStyle: 'bold', color }).setOrigin(1, 0));
+            }
+            if (skill.synergy) {
+                extras.push(this.add.text(x + 20, top + cardH - 26, skill.synergy, { ...MONO, fontSize: '11px', fontStyle: 'bold', color: '#ffe600' }));
+            }
 
             bg.on('pointerover', () => bg.setStrokeStyle(2, skill.color));
             bg.on('pointerout', () => bg.setStrokeStyle(2, 0x2a3242));
@@ -1102,7 +1125,7 @@ export class UIScene extends Phaser.Scene {
                 if (pointer.rightButtonDown()) return;
                 this.pickSkill(i);
             });
-            c.add([bg, accent, key, name, desc]);
+            c.add([bg, accent, key, name, desc, ...extras]);
             this.cardBgs.push({ bg, color: skill.color });
         });
         this.paintCardFocus();

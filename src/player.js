@@ -6,6 +6,7 @@ import { emptyTouchState } from './touch.js';
 import { pads, emptyPadState } from './gamepad.js';
 import { AbilitySystem } from './systems/AbilitySystem.js';
 import { COMBO_CHAIN_RESET_MS } from './data/weapons.js';
+import { SHEATHE_IDLE_MS } from './data/chips.js';
 
 // Active-ability input, read by abilityHeld(): Q (the original key) or F on a keyboard,
 // Y on a controller, the ABILITY button on touch. Slash, dash and jump are unchanged.
@@ -96,6 +97,10 @@ export class Player {
 
         this.slashState = 'idle';
         this.slashTimer = 0;
+        // onSheathe (Protocol Chips): time since the last slash or dash; fires once per idle stretch.
+        this.idleMs = 0;
+        this.sheathed = false;
+        this.chips = null; // ChipManager, set by GameScene
         // Weapon combo chain (Phase 2): which swing is next and time since the last one.
         this.chainStep = 0;
         this.sinceSlashMs = Infinity;
@@ -445,6 +450,11 @@ export class Player {
         // Cooldowns and ability effects advance on the same delta the old dash timer used.
         this.abilities.tick(delta);
         this.sinceSlashMs += delta;
+        this.idleMs += delta;
+        if (!this.sheathed && this.idleMs >= SHEATHE_IDLE_MS && this.slashState === 'idle' && this.dashActiveTimer <= 0) {
+            this.sheathed = true;
+            if (this.scene.hooks) this.scene.hooks.emit('onSheathe', { player: this, idleMs: Math.round(this.idleMs) });
+        }
 
         const shiftDown = (kb && this.keys.SHIFT.isDown) || t.dash || g.dash;
         const rightClick = this.usesMouse() && pointer.rightButtonDown();
@@ -549,6 +559,8 @@ export class Player {
     }
 
     startDash(onGround) {
+        this.idleMs = 0;
+        this.sheathed = false;
         this.dashActiveTimer = CONFIG.DASH_DURATION;
         this.abilities.use('dash', { cooldownMs: this.dashCooldown() });
         this.dashDirection = this.facing;
@@ -626,6 +638,8 @@ export class Player {
         const chain = this.weapon.comboChain;
         this.chainStep = this.sinceSlashMs <= COMBO_CHAIN_RESET_MS ? (this.chainStep + 1) % chain.length : 0;
         this.sinceSlashMs = 0;
+        this.idleMs = 0;
+        this.sheathed = false;
         this.slashState = 'windup';
         this.slashTimer = CONFIG.SLASH_WINDUP / this.weapon.swingSpeed;
         this.slashHits = new Set();

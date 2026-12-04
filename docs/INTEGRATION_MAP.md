@@ -111,3 +111,15 @@ The suite was not run in Phase 0. Last known: 310 tests passing on `37d93be`, pl
 **Save v4.** Adds `chips { unlocked, seen, mastery }` and `corruption { unlocked, level 0-10, best }`. Chip mastery sits under `chips` because top-level `mastery` is per-weapon mastery. v3 -> v4 only fills defaults (no refund); v1/v2 still chain through v3. Specs that pinned version 3 now expect 4 (`save-v3`, `phase-j`, `phase-k`, `phase-l`, `main-expansion`).
 
 **Baseline note.** 7 specs fail on the unmodified branch too (verified by stash): `nk-polish` x4 (shard shop, pause menu), `order-c:438` (RAZOR CRAFT via shop EDGE), `phase-o` x2 (co-op lobby). They predate the newest co-op commit (shard shop removed, remote-only co-op) and are unrelated to M1.
+
+## M2 done (2026-12-04): chip core
+
+- `src/systems/ChipManager.js` (pure): one per player (`pl.chips`), stacks to `maxStacks`, cap 6, `synergies()`, `behavior(id)` with Glass Ronin's amplifier (whitelisted magnitudes x mult, counts +1, booleans untouched), seeded `rollOffers` on `chipDraftRng(runSeed, slot)` (its own stream; wave tiers shift rarity weights), `serialize` / `ChipManager.from`.
+- `src/chipEffects.js`: one per run on the Host (`GameScene.chipFx`), listens on HookBus. Chip damage = blade damage x value / 10. Elements are a tag only: hazards (laser/surge/beam = volt, plasma/steam = plasma, toxic), shots and shooters; volt stuns 450 ms, plasma and toxic burn.
+- Draft: a level-up with no skill left offers 3 chips through the skill card flow (offer ids `chip:<id>`, so keys, clicks and co-op card/pick messages work unchanged). Under automation drafts stay off unless `window.__NK_CHIPS__`; `__test__.grantChip(id, slot)` and `__test__.forceChipDraft(slot)` drive tests.
+- Hooks emitted: `onKill { player, enemy, airborne, element }` from `registerKill` (killer from `reportHit`), `onWaveStart { wave }` from `beginWave`, `onSheathe { player, idleMs }` from `player.js` (no slash or dash for 1 s, once per stretch).
+- Perfect parry = within 50 ms of the blade going live or a Deflect opening (`GameScene.parryIsPerfect`, stored on `pl.lastParryPerfect`; the `onParry` payload is unchanged). Every parry keeps its old rewards.
+- Data changes: Ion Siphon pays run Shards (no Flux); Overvolt's risk is 2 HP per arc (10% of blade damage was ~0.1 HP); Riposte's perfect bonus is +50% radius (every parry already resets the dash); Skykiller's long pulse at most every 1.5 s.
+- Save v4: `chips.seen` (offered), `chips.unlocked` + `chips.mastery` (picked) through the `flush()` queue.
+- Tests: `tests/chips.spec.js` (14). One pin updated: `phase2-gameplay` kill-parry log now ends with `onKill`.
+- Not in M2: Guest-side chip VFX and P2's chip HUD (M6), JuiceBus / sfx layers (M5), campaign district hazards (pads/vents) as siphon sources.

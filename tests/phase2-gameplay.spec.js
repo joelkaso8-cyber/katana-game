@@ -95,6 +95,7 @@ test('hooks: a killing melee parry emits onHit, then onParry, then onDamaged { b
         { name: 'onHit', damage: 1, source: 'slash', comboStep: 0, result: 'kill' },
         { name: 'onParry', kind: 'melee', bullet: null, amount: out.rusher },
         { name: 'onDamaged', amount: out.rusher, blocked: true, source: 'melee' },
+        { name: 'onKill', airborne: false, element: null }, // Protocol Chips M2: registerKill emits onKill
     ]);
     expect(errors).toEqual([]);
 });

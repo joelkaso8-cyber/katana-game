@@ -601,6 +601,7 @@ export const EFFECTS = {
             const { scene, player, params, state } = ctx;
             const windowMs = player.parryWindowMs || params.defaultWindowMs;
             player.parryUntil = (scene.runTime || 0) + windowMs;
+            player.parryStartedAt = scene.runTime || 0; // a perfect parry is early in this window
             state.windowMs = windowMs;
             const ps = player.sprite;
             state.guard = scene.add.circle(ps.x, ps.y, params.radius * 0.7).setDepth(15)

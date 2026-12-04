@@ -48,7 +48,7 @@
  * @property {Object<string, *>} behavior
  * @property {Object<string, number>} [perStack]  adds per extra stack; intensifies behavior
  * @property {JuiceProfile} juice
- * @property {{maxHpMult?: number, selfDamagePct?: number}} [risk]
+ * @property {{maxHpMult?: number, selfDamagePerArc?: number}} [risk]
  * @property {string[]} tags
  */
 /**
@@ -68,6 +68,12 @@ export const CHIP_MAX_STACKS = 3;
 export const CHIP_VFX_BUDGET = 400;   // concurrent chip particles per player
 export const SYNERGY_HITSTOP_MS = 66; // 4 frames at 60 fps
 export const MAX_HITSTOP_MS = 400;    // JuiceBus clamps one frame's total freeze to this
+// Chip damage numbers (afterimageDamage, shockwaveDamage, markDamage) are tenths of the
+// player's blade damage: 10 = one plain cut, so chips scale with upgrades, pacts and waves.
+export const CHIP_DAMAGE_UNIT = 10;
+export const PERFECT_PARRY_MS = 50;    // a parry this early in the blade's (or Deflect's) window is perfect
+export const SHARDS_PER_BLOCKED = 0.2; // Ion Siphon: Shards per point of blocked damage (x convertBlockedToFlux)
+export const SHEATHE_IDLE_MS = 1000;   // onSheathe: no slash or dash for this long
 
 /** @type {ChipDefinition[]} */
 const CHIP_LIST = [
@@ -82,7 +88,7 @@ const CHIP_LIST = [
     },
     {
         id: 'riposte-cascade', name: 'Riposte Cascade', rarity: 'common',
-        description: 'A parry emits a shockwave. A PERFECT parry also refunds your dash charge.',
+        description: 'A parry releases a shockwave that cuts and shoves nearby enemies. A perfect parry (the first instant of the block) makes it half again wider.',
         maxStacks: 3, hooks: ['onParry'],
         behavior: { shockwaveRadius: 90, shockwaveDamage: 12, perfectParryDashRefund: true },
         perStack: { shockwaveRadius: 30, perfectParryHitstopBonusMs: 40 },
@@ -103,7 +109,7 @@ const CHIP_LIST = [
     },
     {
         id: 'hazard-siphon', name: 'Hazard Siphon', rarity: 'common',
-        description: 'Dashing through an elemental hazard absorbs it. Your next slash within 4s carries that element.',
+        description: 'Dash through an enemy shot or a live hazard to absorb it. Your next slash within 4s carries its element.',
         maxStacks: 3, hooks: ['onDash', 'onHit'],
         behavior: { absorbHazardsDuringIFrame: true, empowerNextSlash: true, empowermentDurationMs: 4000 },
         perStack: { empowermentDurationMs: 2000 },
@@ -115,10 +121,10 @@ const CHIP_LIST = [
     },
     {
         id: 'overvolt-conduit', name: 'Overvolt Conduit', rarity: 'prototype',
-        description: 'Elemental hits chain lightning to a nearby enemy, but you take 10% of the chained damage.',
+        description: 'Charged slashes (after a parry or an absorbed element) chain lightning to a nearby enemy. Each arc costs you 2 HP.',
         maxStacks: 3, hooks: ['onHit'],
         behavior: { chainTargets: 1, chainRange: 140, chainFallsOff: true },
-        risk: { selfDamagePct: 0.10 },
+        risk: { selfDamagePerArc: 2 }, // HP per arc (10% of a 20-damage rusher hit)
         perStack: { chainTargets: 1 },
         juice: {
             hitstopMs: 40, sfxLayer: 'sfx.overvolt',
@@ -128,7 +134,7 @@ const CHIP_LIST = [
     },
     {
         id: 'glass-ronin', name: 'Glass Ronin', rarity: 'prototype',
-        description: 'Max HP halved. Every other chip\'s effect is doubled.',
+        description: 'Max HP halved. Every other chip hits twice as hard, reaches twice as far and lasts twice as long, plus one extra afterimage or chain.',
         maxStacks: 3, hooks: ['onWaveStart'],
         behavior: { chipEffectMult: 2.0 }, // ChipManager applies it to the player's other chips
         risk: { maxHpMult: 0.5 },
@@ -150,7 +156,7 @@ const CHIP_LIST = [
     },
     {
         id: 'ion-siphon', name: 'Ion Siphon', rarity: 'legendary',
-        description: 'Perfect parries convert blocked damage into Flux and charge your next slash with the attacker\'s element.',
+        description: 'Perfect parries turn blocked damage into Shards and charge your next slash with the attacker\'s element.',
         maxStacks: 3, hooks: ['onParry'],
         behavior: { perfectParryOnly: true, convertBlockedToFlux: 1.0, empowerNextSlashWithAttackerElement: true },
         perStack: { convertBlockedToFlux: 0.5 },

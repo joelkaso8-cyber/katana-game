@@ -58,23 +58,23 @@ export const HOOKS = {
         emitter: 'HookBus bridge of AbilitySystem "activate" for the ability slot',
         status: 'exists',
     },
-    // Protocol Chip hooks (M1 registers them; M2 wires the emitters in game.js / player.js).
+    // Protocol Chip hooks (M1 registered them; M2 emits them).
     onKill: {
         event: 'hook:onKill',
         payload: '{ player, enemy, airborne: boolean, element: string | null }',
-        emitter: 'src/scenes/game.js registerKill (M2)',
-        status: 'phase2',
+        emitter: 'src/scenes/game.js registerKill (killer + airborne threaded from reportHit)',
+        status: 'exists',
     },
     onWaveStart: {
         event: 'hook:onWaveStart',
         payload: '{ wave }  (1-based)',
-        emitter: 'src/scenes/game.js beginWave (M2)',
-        status: 'phase2',
+        emitter: 'src/scenes/game.js beginWave',
+        status: 'exists',
     },
     onSheathe: {
         event: 'hook:onSheathe',
         payload: '{ player, idleMs }',
-        emitter: 'src/player.js idle timer (M2)',
-        status: 'phase2',
+        emitter: 'src/player.js idle timer (no slash or dash for SHEATHE_IDLE_MS, once per idle stretch)',
+        status: 'exists',
     },
 };

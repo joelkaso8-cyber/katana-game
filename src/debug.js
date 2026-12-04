@@ -7,6 +7,8 @@
 //   spawnVance()      spawns Dr. Vance (wave-30 boss config) on the current wave
 //   forceUnlock(id)   unlocks an achievement the way the game does (toast + NEON LEGEND check)
 //   resetSave()       removes every neon_katana_* key and writes a fresh v2 save
+//   grantChip(id, slot)   adds a Protocol Chip (or a stack) to player `slot` (1 or 2); returns its stacks
+//   forceChipDraft(slot)  opens a chip draft card for that player now (true when shown)
 import { CONFIG } from './config.js';
 import { migrateSave, unlockChain } from './save.js';
 
@@ -41,6 +43,16 @@ function clearArena(g) {
 
 export function installTestHooks(game) {
     window.__test__ = {
+        grantChip(id, slot = 1) {
+            const g = gameScene(game);
+            if (!g) return false;
+            const res = g.grantChip(g.players[slot - 1], id);
+            return res && res.added ? res.stacks : false;
+        },
+        forceChipDraft(slot = 1) {
+            const g = gameScene(game);
+            return g ? g.forceChipDraft(g.players[slot - 1]) : false;
+        },
         setWave(n) {
             const g = gameScene(game);
             if (!g) return false;

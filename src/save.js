@@ -672,7 +672,7 @@ export function spendShards(cost) {
 // to a fresh read of the save in ONE synchronous write, so nothing another save call wrote
 // in between is lost. The GameScene flushes on a wave clear, before the Game Over card,
 // at run end (victory, defeat, quit, restart) and every 30 s of a run.
-const pending = { clears: [], encountered: new Set(), kills: {} };
+const pending = { clears: [], encountered: new Set(), kills: {}, chipsSeen: new Set(), chipPicks: {} };
 let dirty = false;
 
 /**
@@ -704,6 +704,20 @@ export function recordKill(enemyId) {
     dirty = true;
 }
 
+/** Protocol Chips offered in a draft (chips.seen). */
+export function recordChipsSeen(ids) {
+    for (const id of Array.isArray(ids) ? ids : []) if (id in CHIPS) pending.chipsSeen.add(id);
+    dirty = true;
+}
+
+/** A chip picked: chips.unlocked lists it, chips.mastery[id] counts the picks. */
+export function recordChipPick(id) {
+    if (!(id in CHIPS)) return;
+    pending.chipsSeen.add(id);
+    pending.chipPicks[id] = (pending.chipPicks[id] || 0) + 1;
+    dirty = true;
+}
+
 /**
  * SYNCHRONOUS: writes the queued progress and bestiary changes and returns only after
  * localStorage.setItem has completed. True when nothing was queued or the write worked
@@ -721,17 +735,24 @@ export function flush() {
     }
     for (const id of pending.encountered) if (!save.bestiary.encountered.includes(id)) save.bestiary.encountered.push(id);
     for (const [id, n] of Object.entries(pending.kills)) save.bestiary.killsByEnemyId[id] = (save.bestiary.killsByEnemyId[id] || 0) + n;
+    for (const id of pending.chipsSeen) if (!save.chips.seen.includes(id)) save.chips.seen.push(id);
+    for (const [id, n] of Object.entries(pending.chipPicks)) {
+        if (!save.chips.unlocked.includes(id)) save.chips.unlocked.push(id);
+        save.chips.mastery[id] = (save.chips.mastery[id] || 0) + n;
+    }
     checkUnlocks(save);
     if (!writeSave(save)) return false;
     pending.clears = [];
     pending.encountered.clear();
     pending.kills = {};
+    pending.chipsSeen.clear();
+    pending.chipPicks = {};
     dirty = false;
     return true;
 }
 
 /** The Order 0 save API namespace: save.flush(), save.recordWaveClear(...), ... */
-export const save = { recordWaveClear, recordEncounter, recordKill, checkUnlocks, flush };
+export const save = { recordWaveClear, recordEncounter, recordKill, recordChipsSeen, recordChipPick, checkUnlocks, flush };
 
 // ----- Unlocks (v3): stage order, or a Shard purchase -----
 

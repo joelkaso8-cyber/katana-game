@@ -15,7 +15,7 @@ import { createPerkState, rollPerkOffers } from '../perks.js';
 import {
     ACHIEVEMENTS, recordParry, recordShards, unlockChain, getHeatState, recordHeatClear, finishRun, getCharacterState,
     getFlags, setVanceHitless, getAssist, markDayPlayed, recordRetention,
-    recordWaveClear, recordEncounter, recordKill, flush as flushSave,
+    recordWaveClear, recordEncounter, recordKill, recordChipsSeen, recordChipPick, flush as flushSave,
 } from '../save.js';
 import { heatModifiers } from '../heat.js';
 import { touchControlsEnabled } from '../touch.js';
@@ -62,6 +62,9 @@ import {
     preloadSprites, createAnimations, CharacterSkin, SPRITE_SCALE,
 } from '../sprites.js';
 import { enemyArtKey } from '../art/enemySprites.js';
+import { ChipManager, chipDraftRng } from '../systems/ChipManager.js';
+import { ChipEffects } from '../chipEffects.js';
+import { CHIPS, PERFECT_PARRY_MS } from '../data/chips.js';
 
 // Spawn data per wave key: marker colour/size, art (its own pixel-art sheet in
 // src/art/enemySprites.js, drawn at scale 1) and constructor.
@@ -157,6 +160,25 @@ const VFX_MIRRORED = [
     'slashArc', 'slashBurst', 'parryImpact', 'hitSpark', 'defeatBurst', 'damageNumber', 'floatText', 'shardBurst',
     'explosion', 'shockwave', 'jumpRing', 'landShock', 'dustPuff', 'dash', 'deflect', 'sparkBurst',
 ];
+
+const CHIP_OFFER_PREFIX = 'chip:';
+const CHIP_RARITY_COLORS = { common: 0x7df9ff, prototype: 0xffb050, legendary: 0xb967ff };
+
+/** A chip as a level-up card: plain data, so it crosses the co-op link as JSON. */
+function chipCard(mgr, id) {
+    const c = CHIPS[id];
+    const owned = mgr.stacks(id);
+    const completes = mgr.synergiesCompletedBy(id).map((s) => s.name.toUpperCase());
+    return {
+        id: CHIP_OFFER_PREFIX + id,
+        chip: id,
+        name: c.name.toUpperCase(),
+        description: c.description,
+        color: CHIP_RARITY_COLORS[c.rarity],
+        tag: `${c.rarity.toUpperCase()} · ${owned ? `STACK ${owned + 1}/${c.maxStacks}` : 'NEW'}`,
+        synergy: completes.length ? `SYNERGY: ${completes.join(', ')}` : null,
+    };
+}
 
 export class GameScene extends Phaser.Scene {
     constructor() {
@@ -533,6 +555,12 @@ export class GameScene extends Phaser.Scene {
         if (this.biomeMap) this.biomeHazards.build(this.biomeMap);
         for (const pl of this.players) this.physics.add.collider(pl.sprite, this.hazards.barrierGroup);
         this.trails = [];        // VEX Afterimage trails
+        // Protocol Chips (M2): a build per player, drafted on the level-ups the skills
+        // no longer fill. The Host runs every chip; a Guest only shows cards.
+        for (const pl of this.players) pl.chips = new ChipManager();
+        this.chipRngs = {};
+        this.lastHit = null;
+        this.chipFx = this.netRole === 'guest' ? null : new ChipEffects(this);
         this.events.once('shutdown', () => {
             economy.unbindShardSink(this.shardSink);
             audio.setMusicRate(1); // restart, quit to menu: no Phase 2 tempo leaks out
@@ -544,6 +572,8 @@ export class GameScene extends Phaser.Scene {
             this.hooks.off('onHit', this.onHookHitPassives, this);
             this.hooks.off('onDash', this.onHookDashPassives, this);
             this.clearEmberMines();
+            if (this.chipFx) this.chipFx.destroy();
+            this.chipFx = null;
             for (const k of this.kunais) k.g.destroy();
             this.kunais = [];
             if (this.portal) this.portal.destroy();
@@ -649,6 +679,7 @@ export class GameScene extends Phaser.Scene {
      */
     reportHit(pl, e, res, damage, source, comboStep = null) {
         if (res !== 'hit' && res !== 'kill') return;
+        this.lastHit = { pl, e, airborne: !!(pl && pl.sprite && pl.sprite.body && pl.isAirborne()) };
         this.hooks.emit('onHit', { player: pl, enemy: e, damage, source, comboStep, result: res });
     }
 
@@ -681,8 +712,24 @@ export class GameScene extends Phaser.Scene {
         pl.dashCooldownTimer = 0;
         pl.empowerNextSlash = true;
         this.timeController.triggerHitstop(CONFIG.MICRO_HITSTOP);
+        pl.lastParryPerfect = this.parryIsPerfect(pl);
+        if (pl.lastParryPerfect) this.runStats.perfectParries = (this.runStats.perfectParries || 0) + 1;
         this.hooks.emit('onParry', { player: pl, kind, bullet, enemy, amount });
         this.hooks.emit('onDamaged', { player: pl, amount, blocked: true, source: kind });
+    }
+
+    /**
+     * Perfect parry (Protocol Chips): the block landed within PERFECT_PARRY_MS of the blade
+     * going live, or of a Deflect window opening. Every parry keeps its usual rewards;
+     * only chips (Riposte Cascade, Ion Siphon) read this.
+     */
+    parryIsPerfect(pl) {
+        if (pl.slashState === 'active') {
+            const windowMs = pl.currentSwing().parryWindowMs + (pl.parryBonusMs || 0);
+            return windowMs - pl.slashTimer <= PERFECT_PARRY_MS;
+        }
+        if (pl.isParrying() && typeof pl.parryStartedAt === 'number') return this.runTime - pl.parryStartedAt <= PERFECT_PARRY_MS;
+        return false;
     }
 
     /**
@@ -1347,6 +1394,7 @@ export class GameScene extends Phaser.Scene {
             this.keepInArena(e);
         }
         this.updateTrails();
+        if (this.chipFx) this.chipFx.update();
         this.hazards.update(delta);
         this.arena.update(delta);
         this.biomeHazards.update(delta);
@@ -1911,6 +1959,9 @@ export class GameScene extends Phaser.Scene {
         this.dropKillShards(enemy);
         if (enemy.canSplit) this.splitEnemy(enemy);
         if (enemy.miniBoss || enemy.type === 'brute') this.miniBossHeal(enemy);
+        // onKill: the killer and airborne come from the hit that just landed (reportHit).
+        const by = this.lastHit && this.lastHit.e === enemy ? this.lastHit : null;
+        this.hooks.emit('onKill', { player: by ? by.pl : null, enemy, airborne: by ? by.airborne : false, element: null });
 
         for (const pl of this.livePlayers()) {
             if (!pl.skills.vampiricEdge || pl.hp <= 0) continue;
@@ -2295,9 +2346,11 @@ export class GameScene extends Phaser.Scene {
             const cardLevel = this.level - this.pendingLevelUps + 1;
             const owner = this.coop && cardLevel % 2 === 0 ? this.players[1] : this.player;
             this.pendingLevelUps--;
-            const offers = rollSkillOffers(owner.skills, CONFIG.SKILL_CHOICES);
+            let offers = rollSkillOffers(owner.skills, CONFIG.SKILL_CHOICES);
+            // Every skill taken: the level-up drafts a Protocol Chip instead.
+            if (offers.length === 0) offers = this.chipOffers(owner);
             if (offers.length === 0) {
-                this.pendingLevelUps = 0; // every skill taken: nothing to offer
+                this.pendingLevelUps = 0; // nothing left to offer
                 return;
             }
 
@@ -2347,10 +2400,58 @@ export class GameScene extends Phaser.Scene {
     }
 
     applySkill(id, owner = this.player) {
+        if (typeof id === 'string' && id.startsWith(CHIP_OFFER_PREFIX)) {
+            this.grantChip(owner, id.slice(CHIP_OFFER_PREFIX.length));
+            return;
+        }
         if (!(id in owner.skills)) return;
         owner.skills[id] = true;
         this.events.emit('skill-applied', id);
         this.checkSynergies();
+    }
+
+    // ----- Protocol Chips (M2) -----
+
+    /**
+     * A level-up's chip cards for `owner` (offer ids 'chip:<id>', so the skill card flow,
+     * its keys and the co-op card/pick messages carry them unchanged). Seeded per player
+     * from the run seed. Under automation there are none unless a test sets
+     * window.__NK_CHIPS__ (or force), so existing specs keep their exact level-up flow.
+     */
+    chipOffers(owner, { force = false } = {}) {
+        if (!force && isAutomatedBrowser() && !(typeof window !== 'undefined' && window.__NK_CHIPS__ === true)) return [];
+        if (!owner.chips) return [];
+        const rng = this.chipRngs[owner.slot] || (this.chipRngs[owner.slot] = chipDraftRng(this.runSeed, owner.slot));
+        const ids = owner.chips.rollOffers(rng, CONFIG.SKILL_CHOICES, this.currentWave);
+        recordChipsSeen(ids);
+        return ids.map((id) => chipCard(owner.chips, id));
+    }
+
+    /** Adds a chip (or a stack) to `owner`, runs its one-time effects and tells the HUD. */
+    grantChip(owner, id) {
+        if (!owner || !owner.chips || !CHIPS[id]) return null;
+        const result = owner.chips.add(id);
+        if (!result.added) return result;
+        recordChipPick(id);
+        if (this.chipFx) this.chipFx.onPicked(owner, id, result);
+        this.events.emit('chip-applied', { slot: owner.slot, id, stacks: result.stacks, synergies: result.synergies.map((s) => s.id) });
+        return result;
+    }
+
+    /** Opens a chip draft for `owner` now (tests and debug): the same card a level-up shows. */
+    forceChipDraft(owner = this.player) {
+        const offers = this.chipOffers(owner, { force: true });
+        if (!offers.length || this.skillSelectActive) return false;
+        const ui = this.scene.get('UI');
+        if (!(ui && ui.skillUIReady && this.scene.isActive('UI'))) return false;
+        this.skillSelectActive = true;
+        this.skillOffers = offers;
+        this.skillOwner = owner;
+        this.cardWaitMs = 0;
+        if (!this.physics.world.isPaused) this.physics.world.pause();
+        this.time.paused = true;
+        this.events.emit('skill-select', { level: this.level, offers, owner: this.coop ? owner.slot : 0 });
+        return true;
     }
 
     /** Owns an upgrade this run: bought in the shard shop, drafted as a perk or picked as a skill. */
@@ -2615,12 +2716,13 @@ export class GameScene extends Phaser.Scene {
         return this.arena.getSpawnPlatforms();
     }
 
-    beginWave() {
+    beginWave(waveIndex = this.currentWave) {
         this.waveState = 'spawning';
         this.scheduledCount = 0;
         this.spawnedCount = 0;
         this.waveBacklog = [];
         this.waveBossId = null;
+        this.hooks.emit('onWaveStart', { wave: waveIndex + 1 });
     }
 
     /** Writes the queued progress and bestiary (save.flush, synchronous) and restarts the 30 s clock. */
@@ -2665,7 +2767,7 @@ export class GameScene extends Phaser.Scene {
      * mixing (biome waves name their archetypes), a Warden instead of stage bosses.
      */
     spawnBiomeWave(waveIndex) {
-        this.beginWave();
+        this.beginWave(waveIndex);
         const wave = waveAt(this.runConfig, waveIndex);
         const prevMap = this.biomeMap ? this.biomeMap.id : null;
         this.biomeWave = wave;
@@ -2697,7 +2799,7 @@ export class GameScene extends Phaser.Scene {
             this.spawnBiomeWave(waveIndex);
             return;
         }
-        this.beginWave();
+        this.beginWave(waveIndex);
         const wave = CONFIG.WAVES[waveIndex];
 
         // A new stage every WAVES_PER_THEME waves: new tints and platform layout.
