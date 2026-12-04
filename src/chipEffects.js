@@ -45,6 +45,13 @@ const enemyBox = (e) => ({ x: e.sprite.x - e.width / 2, y: e.sprite.y - e.height
 const alive = (e) => e && !e.dead && e.sprite && e.sprite.active;
 const SYN = Object.fromEntries(CHIP_SYNERGIES.map((x) => [x.id, x]));
 
+/** Phantom Sheathe mark diamonds at [[x, y], ...]. Shared with the co-op Guest's renderer. */
+export function drawChipMarks(g, points) {
+    if (!points.length) return;
+    g.lineStyle(2, PHANTOM_COLOR, 1);
+    for (const [x, y] of points) g.strokePoints([{ x, y: y - 6 }, { x: x + 5, y }, { x, y: y + 6 }, { x: x - 5, y }], true);
+}
+
 export class ChipEffects {
     constructor(scene) {
         this.scene = scene;
@@ -64,7 +71,7 @@ export class ChipEffects {
 
     destroy() {
         for (const [name, fn] of Object.entries(this.handlers)) this.scene.hooks.off(name, fn, this);
-        for (const g of this.ghosts) g.g.destroy();
+        for (const g of this.ghosts) if (g.g.active) g.g.destroy();
         this.ghosts = [];
         this.marks.clear();
         this.burns.clear();
@@ -143,9 +150,7 @@ export class ChipEffects {
             }
             if (!next) break;
             dealt *= CHAIN_FALLOFF;
-            const g = s.add.graphics().setDepth(15);
-            g.lineStyle(3, ELEMENTS.volt.color, 1).lineBetween(src.sprite.x, src.sprite.y, next.sprite.x, next.sprite.y);
-            s.tweens.add({ targets: g, alpha: 0, duration: 180, onComplete: () => g.destroy() });
+            s.vfx.chipLine(src.sprite.x, src.sprite.y, next.sprite.x, next.sprite.y, ELEMENTS.volt.color, 3, 180);
             hit.add(next);
             this.hit(pl, next, dealt, src.sprite.x);
             src = next;
@@ -164,11 +169,8 @@ export class ChipEffects {
         const mine = [...this.marks].filter(([e, owner]) => owner === pl && alive(e)).map(([e]) => e);
         for (const e of mine) this.marks.delete(e);
         if (!mine.length) return 0;
-        const g = s.add.graphics().setDepth(15);
-        g.lineStyle(4, PHANTOM_COLOR, 1);
-        for (const e of mine) g.lineBetween(pl.sprite.x, pl.sprite.y, e.sprite.x, e.sprite.y);
-        s.tweens.add({ targets: g, alpha: 0, duration: 260, onComplete: () => g.destroy() });
-        s.cameras.main.flash(90, 185, 103, 255, false);
+        for (const e of mine) s.vfx.chipLine(pl.sprite.x, pl.sprite.y, e.sprite.x, e.sprite.y, PHANTOM_COLOR, 4, 260);
+        s.vfx.chipCue(null, 0, 0, 90, PHANTOM_COLOR);
         this.juice.play(CHIPS['phantom-sheathe'].juice, { owner: pl, x: pl.sprite.x, y: pl.sprite.y, pulse: true });
         for (const e of mine) this.hit(pl, e, this.dmg(B.markDamage), pl.sprite.x);
         this.stats.detonations++;
@@ -325,7 +327,7 @@ export class ChipEffects {
             const color = prism ? ELEMENTS[prism].color : this.tint(pl);
             const w = CONFIG.PLAYER_WIDTH + 10;
             const h = CONFIG.PLAYER_HEIGHT;
-            const g = this.scene.add.rectangle(pl.sprite.x, pl.sprite.y, w, h, color, 0.4).setStrokeStyle(2, color, 0.9).setDepth(8);
+            const g = this.scene.vfx.chipGhost(pl.sprite.x, pl.sprite.y, w, h, color, A.lifetimeMs);
             this.juice.play(prism ? SYN['prism-wake'].juice : CHIPS['afterimage-dash'].juice, { owner: pl, x: pl.sprite.x, y: pl.sprite.y, color, hitstop: false });
             this.ghosts.push({
                 pl, g, rect: { x: pl.sprite.x - w / 2, y: pl.sprite.y - h / 2, w, h },
@@ -340,11 +342,10 @@ export class ChipEffects {
             const gh = this.ghosts[i];
             const age = rt - gh.born;
             if (age >= gh.life || gh.pl.downed) {
-                gh.g.destroy();
+                if (gh.g.active) gh.g.destroy();
                 this.ghosts.splice(i, 1);
                 continue;
             }
-            gh.g.setAlpha(1 - age / gh.life);
             for (const e of this.scene.enemies.slice()) {
                 if (!alive(e) || gh.hit.has(e) || !rects(gh.rect, enemyBox(e))) continue;
                 gh.hit.add(e);
@@ -401,16 +402,15 @@ export class ChipEffects {
         }
     }
 
+    /** Where each live mark's diamond sits: [[x, y], ...] (drawn here and, in co-op, on the Guest). */
+    markPoints() {
+        const out = [];
+        for (const [e] of this.marks) if (alive(e)) out.push([Math.round(e.sprite.x), Math.round(e.sprite.y - e.height / 2 - 12)]);
+        return out;
+    }
+
     drawMarks() {
-        const g = this.markGfx;
-        g.clear();
-        if (!this.marks.size) return;
-        g.lineStyle(2, PHANTOM_COLOR, 1);
-        for (const [e] of this.marks) {
-            if (!alive(e)) continue;
-            const x = e.sprite.x;
-            const y = e.sprite.y - e.height / 2 - 12;
-            g.strokePoints([{ x, y: y - 6 }, { x: x + 5, y }, { x, y: y + 6 }, { x: x - 5, y }], true);
-        }
+        this.markGfx.clear();
+        drawChipMarks(this.markGfx, this.markPoints());
     }
 }

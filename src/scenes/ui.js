@@ -424,8 +424,9 @@ export class UIScene extends Phaser.Scene {
 
         if (!g.perks) return;
         const owned = PERKS.filter((p) => g.perks[p.id]);
-        // Protocol Chips (Player 1's build; co-op Player 2's arrives with M6).
-        const chips = this.player && this.player.chips ? this.player.chips : null;
+        // Protocol Chips: this phone's build (a co-op Guest is Player 2; its build comes with each snapshot).
+        const me = g.netRole === 'guest' && g.players && g.players[1] ? g.players[1] : this.player;
+        const chips = me && me.chips ? me.chips : null;
         const chipIds = chips ? chips.ids() : [];
         const key = owned.map((p) => p.id).join(',') + '|' + chipIds.map((id) => `${id}:${chips.stacks(id)}`).join(',');
         if (key === this.perkKey) return;

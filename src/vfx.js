@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { CONFIG } from './config.js';
+import { audio } from './audio.js';
 
 // All effects are plain shapes animated by tweens: no post-FX pipelines, so they
 // work the same in WebGL, Canvas and headless tests. Tweens follow tweens.timeScale,
@@ -406,6 +407,30 @@ export class VFXManager {
             onComplete: () => gfx.destroy(),
         });
         this.sparkBurst(x, y, color, 8);
+    }
+
+    // ----- Protocol Chips (M6): drawn through here so a co-op Host mirrors them to the Guest -----
+
+    /** An Afterimage Dash ghost: a tinted hero-sized box fading over `lifeMs`. Returns it (the Host tests hits against it). */
+    chipGhost(x, y, w, h, color, lifeMs) {
+        const g = this.scene.add.rectangle(x, y, w, h, color, 0.4).setStrokeStyle(2, color, 0.9).setDepth(8);
+        this.scene.tweens.add({ targets: g, alpha: 0, duration: lifeMs, onComplete: () => g.destroy() });
+        return g;
+    }
+
+    /** A chip arc or slash line (Overvolt, Storm Echo, Phantom detonation) that fades out. */
+    chipLine(x1, y1, x2, y2, color, width, ms) {
+        const g = this.scene.add.graphics().setDepth(15);
+        g.lineStyle(width, color, 1).lineBetween(x1, y1, x2, y2);
+        this.scene.tweens.add({ targets: g, alpha: 0, duration: ms, onComplete: () => g.destroy() });
+    }
+
+    /** A chip's sound, camera shake and flash (JuiceBus). Hit-stop stays on the Host, which runs the clock. */
+    chipCue(sfxKey, shakeMs, shakeIntensity, flash, flashColor = 0x7df9ff) {
+        if (sfxKey) audio.playChipSfx(sfxKey);
+        const cam = this.scene.cameras.main;
+        if (shakeMs > 0) cam.shake(shakeMs, shakeIntensity);
+        if (flash) cam.flash(flash, (flashColor >> 16) & 255, (flashColor >> 8) & 255, flashColor & 255, false);
     }
 
     /**

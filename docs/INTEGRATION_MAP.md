@@ -167,3 +167,12 @@ Measured with a scripted run (a bot kills one enemy per ~1.1 s through waves 1-1
 - Hit-stop values are unchanged from M2 (Phantom 240 ms, Skykiller up to 380 ms on the pulse); tune after a playtest.
 - Tests: `tests/m5-juice.spec.js` (4). Full suite 382 passed, the same 7 pre-M1 failures; slow-mo spec green.
 - Not in M5: per-synergy sting melodies (one shared arpeggio), Guest-side juice (M6), screen-reader/reduced-motion variants beyond the existing shake toggle.
+
+## M6 done (2026-12-05): co-op chips
+
+- **Builds over the wire**: each snapshot's player entry carries `ch: [[id, stacks], ...]`; the Guest rebuilds `pl.chips` with `ChipManager.from` only when it changes (untrusted input: unknown ids dropped, stacks clamped, cap kept). The Guest's HUD lists its own build (Player 2); the Host's lists Player 1's.
+- **Chip visuals and sounds on the Guest**: new mirrored `VFXManager` calls `chipGhost` (Afterimage boxes; returns the box the Host hits with), `chipLine` (Overvolt / Storm Echo arcs, Phantom detonation) and `chipCue` (sound, shake, flash). `chipEffects` and `JuiceBus` draw through them, so `mirrorVfx` forwards them with the rest; spark trails and float texts were already mirrored. Phantom marks travel as `mk: [[x, y], ...]` and both sides draw them with `drawChipMarks`. Hit-stop stays on the Host (it runs the clock).
+- **Player 2's post-wave draft**: `offerChips(wave)` offers Player 1, then Player 2 (`offerChipsTo`): on their phone through `coopNet.sendCard({ level, wave, offers })`, the Host waits with the existing 12 s auto-pick; locally (controller co-op) on the shared screen with `owner: 2`. Player 1's card still opens synchronously. Level-up chip drafts already alternated with the cards.
+- Both players draft from the **Host's** `chips.unlocked` (the Guest's own save isn't read in a run).
+- Tests: `tests/m6-coop-chips.spec.js` (3): two-player draft order, snapshot → Guest rebuild + replay + HUD, a hostile build cleaned. Two phones can't link inside Playwright, so the Guest renderer is fed the Host's snapshot on one page. Full suite 385 passed, the same 7 pre-M1 failures.
+- Not in M6: the Guest's own unlocks in the draft pool, hit-stop on the Guest, a live two-phone test.

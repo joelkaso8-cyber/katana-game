@@ -64,7 +64,7 @@ import {
 } from '../sprites.js';
 import { enemyArtKey } from '../art/enemySprites.js';
 import { ChipManager, chipDraftRng } from '../systems/ChipManager.js';
-import { ChipEffects } from '../chipEffects.js';
+import { ChipEffects, drawChipMarks } from '../chipEffects.js';
 import { CHIPS, PERFECT_PARRY_MS } from '../data/chips.js';
 
 // Spawn data per wave key: marker colour/size, art (its own pixel-art sheet in
@@ -160,6 +160,7 @@ function enemyRect(e) {
 const VFX_MIRRORED = [
     'slashArc', 'slashBurst', 'parryImpact', 'hitSpark', 'defeatBurst', 'damageNumber', 'floatText', 'shardBurst',
     'explosion', 'shockwave', 'jumpRing', 'landShock', 'dustPuff', 'dash', 'deflect', 'sparkBurst',
+    'chipGhost', 'chipLine', 'chipCue', // Protocol Chips (M6): ghosts, arcs, sounds, shake and flash
 ];
 
 const RERUN_ARM_MS = 600;  // the end card shows this long before a held attack can rerun
@@ -527,10 +528,10 @@ export class GameScene extends Phaser.Scene {
                 this.snap = d;
                 for (const [name, ...args] of d.fx || []) if (this.netFx.length < 120) this.netFx.push([name, args]);
             });
-            coopNet.on('card', ({ level, offers }) => {
+            coopNet.on('card', ({ level, offers, wave = 0 }) => {
                 this.skillSelectActive = true;
                 this.skillOffers = offers;
-                this.events.emit('skill-select', { level, offers, owner: 2 });
+                this.events.emit('skill-select', { level, offers, owner: 2, wave });
             });
             coopNet.on('rewind', () => { this.scene.stop('UI'); this.scene.restart(); });
             coopNet.on('disconnected', () => { this.scene.stop('UI'); this.scene.start('MenuScene'); });
@@ -1563,6 +1564,7 @@ export class GameScene extends Phaser.Scene {
             rl: Math.round(p.reviveLeft || 0), rp: Math.round(p.reviveProg || 0), el: p.eliminated ? 1 : 0,
             ss: p.slashState, dt: p.dashActiveTimer > 0 ? 1 : 0, vx: p.sprite.body.velocity.x, vy: p.sprite.body.velocity.y,
             g: p.sprite.body.blocked.down || p.sprite.body.touching.down ? 1 : 0, // the skin picks its pose from these
+            ch: p.chips ? p.chips.ids().map((id) => [id, p.chips.stacks(id)]) : [], // chip build: the Guest's HUD (M6)
         });
         coopNet.sendSnapshot({
             w: this.currentWave, th: this.arena.themeIndex, t: this.runTime, go: this.gameOver || this.victory,
@@ -1583,6 +1585,7 @@ export class GameScene extends Phaser.Scene {
             wl: this.waveLabel(), wp: this.waveProgress(),
             z: this.dangerShapes(),
             fx: this.netFx.splice(0),
+            mk: this.chipFx ? this.chipFx.markPoints() : [], // Phantom Sheathe marks
             b: this.bullets.filter((b) => b.sprite && b.sprite.active)
                 .map((b) => ({ x: b.sprite.x, y: b.sprite.y, r: b.sprite.radius, c: b.sprite.fillColor })),
         });
@@ -1687,6 +1690,11 @@ export class GameScene extends Phaser.Scene {
             const body = pl.sprite.body;
             body.velocity.set(d.vx, d.vy);
             body.blocked.down = body.touching.down = !!d.g;
+            const build = JSON.stringify(d.ch || []);
+            if (build !== pl.chipBuildKey) { // rebuilt only when it changes; cleaned like any untrusted build
+                pl.chipBuildKey = build;
+                pl.chips = ChipManager.from({ v: 1, runSeed: 0, chips: (d.ch || []).map(([id, stacks]) => ({ id, stacks })) });
+            }
         });
         for (const [name, args] of this.netFx.splice(0)) if (this.vfx[name]) this.vfx[name](...args);
         // The skinned hitboxes are invisible on the Host, so the Guest paints them itself.
@@ -1725,6 +1733,7 @@ export class GameScene extends Phaser.Scene {
         }
         for (let i = used; i < pool.length; i++) pool[i].setVisible(false);
         for (const d of this.netBullets) gfx.fillStyle(d.c, 1).fillCircle(d.x, d.y, d.r);
+        drawChipMarks(gfx, s.mk || []);
         this.netWait.setText(s.pz || '').setVisible(!!s.pz && !this.skillSelectActive);
         this.gameOver = !!s.go; // the Host restarts both phones with R
     }
@@ -2582,15 +2591,22 @@ export class GameScene extends Phaser.Scene {
 
     /**
      * Resolves once the post-wave chip draft is picked: 3 seeded chip cards for Player 1 after
-     * every cleared wave (`wave` = the cleared wave, 1-based). Co-op Player 2's own draft is M6.
+     * every cleared wave (`wave` = the cleared wave, 1-based), then for co-op Player 2.
      * Skipped at once under automation (unless a test sets window.__NK_CHIPS__), without a
      * ready UI, on a Guest, or when a card flow is already open.
      */
     offerChips(wave) {
-        if (this.netRole === 'guest' || this.skillSelectActive) return Promise.resolve();
+        if (this.netRole === 'guest') return Promise.resolve();
+        // Co-op (M6): Player 1 picks, then Player 2 on their own phone (the Host waits, auto-picks after 12 s).
+        // Player 1's card opens synchronously, as before co-op drafts existed.
+        return this.players.slice(1).reduce((chain, owner) => chain.then(() => this.offerChipsTo(owner, wave)), this.offerChipsTo(this.player, wave));
+    }
+
+    offerChipsTo(owner, wave) {
+        if (this.skillSelectActive || this.gameOver || this.victory) return Promise.resolve();
+        const remote = this.netRole === 'host' && owner.slot === 2 && coopNet.connected;
         const ui = this.scene.get('UI');
-        if (!(ui && ui.skillUIReady && this.scene.isActive('UI'))) return Promise.resolve();
-        const owner = this.player;
+        if (!remote && !(ui && ui.skillUIReady && this.scene.isActive('UI'))) return Promise.resolve();
         const offers = this.chipOffers(owner);
         if (!offers.length) return Promise.resolve();
         return new Promise((resolve) => {
@@ -2602,7 +2618,8 @@ export class GameScene extends Phaser.Scene {
             if (!this.physics.world.isPaused) this.physics.world.pause();
             this.time.paused = true;
             audio.playLevelUp();
-            this.events.emit('skill-select', { level: wave, wave, offers, owner: 0 });
+            if (remote) coopNet.sendCard({ level: wave, wave, offers });
+            else this.events.emit('skill-select', { level: wave, wave, offers, owner: owner.slot === 2 ? 2 : 0 });
         });
     }
 

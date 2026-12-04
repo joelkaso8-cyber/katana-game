@@ -2,10 +2,9 @@
 // (src/data/chips.js) into feel, through the services the game already has:
 //   hitstopMs (+ hitstopPulseMs on a pulse) -> TimeController.triggerHitstop, clamped to MAX_HITSTOP_MS
 //   shakeAmp / shakeMs                       -> the main camera (already gated by the shake setting)
-//   sfxLayer / sting                         -> audio.playChipSfx (synthesized, gated by mute / SFX)
+//   sfxLayer / sting                         -> vfx.chipCue -> audio.playChipSfx (mirrored to a co-op Guest)
 //   trailSpec                                -> one vfx.sparkBurst, counted against CHIP_VFX_BUDGET per player
 // No slow-mo, ever: time only stops (real-time hit-stop), it never scales.
-import { audio } from '../audio.js';
 import { CONFIG } from '../config.js';
 import { CHIP_VFX_BUDGET, MAX_HITSTOP_MS } from '../data/chips.js';
 
@@ -35,7 +34,7 @@ export class JuiceBus {
             this.stats.hitstops++;
         }
         if (profile.shakeAmp && profile.shakeMs) {
-            s.cameras.main.shake(profile.shakeMs, SHAKE_PER_AMP * profile.shakeAmp);
+            s.vfx.chipCue(null, profile.shakeMs, SHAKE_PER_AMP * profile.shakeAmp, 0);
             this.stats.shakes++;
         }
         if (profile.sfxLayer) this.sfx(profile.sfxLayer);
@@ -51,14 +50,14 @@ export class JuiceBus {
         const pl = owner && owner.sprite;
         this.play(syn.juice, { owner, x: pl ? pl.x : 0, y: pl ? pl.y : 0, pulse: true });
         this.sfx(syn.juice.sting || 'sting.synergy');
-        this.scene.cameras.main.flash(120, 125, 249, 255, false);
+        this.scene.vfx.chipCue(null, 0, 0, 120);
         return true;
     }
 
     sfx(key) {
         this.lastSfx = key;
         this.stats.sfx++;
-        audio.playChipSfx(key);
+        this.scene.vfx.chipCue(key, 0, 0, 0); // through vfx so a co-op Guest hears it too
     }
 
     /** A spark trail within the owner's particle budget; past it the burst is dropped, never queued. */
