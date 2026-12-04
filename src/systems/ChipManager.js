@@ -95,9 +95,9 @@ export class ChipManager {
      * Up to `count` distinct chip ids this player can still take, weighted by rarity for
      * the wave band. Draws only from `rng` (the player's draft stream).
      */
-    rollOffers(rng, count, waveIndex = 0) {
+    rollOffers(rng, count, waveIndex = 0, unlocked = null) {
         const weights = draftWeights(waveIndex);
-        const pool = CHIP_ORDER.filter((id) => this.canTake(id));
+        const pool = CHIP_ORDER.filter((id) => this.canTake(id) && (!unlocked || unlocked.includes(id)));
         const out = [];
         while (out.length < count && pool.length) {
             const total = pool.reduce((t, id) => t + weights[CHIPS[id].rarity], 0);

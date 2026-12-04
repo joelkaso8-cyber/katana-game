@@ -133,7 +133,7 @@ test('level-ups past the 3 skills draft Protocol Chips: card, pick, HUD, save', 
     expect(after.owned).toEqual([card.ids[0].slice(5)]);
     expect(after.resumed).toBe(true);
     await expect.poll(() => page.evaluate(() => window.__NEON.scene.getScene('UI').perkText.text)).toContain('CHIPS 1/6');
-    expect(after.save.unlocked).toEqual(after.owned);
+    expect(after.save.unlocked).toEqual(['afterimage-dash', 'riposte-cascade', 'skykiller-protocol', 'hazard-siphon']); // a pick never grows the draft pool
     expect(after.save.mastery[after.owned[0]]).toBe(1);
     expect(after.save.seen).toEqual(expect.arrayContaining(card.ids.map((id) => id.slice(5))));
     expect(errors).toEqual([]);

@@ -11,6 +11,8 @@ import {
     activeChipSynergies, resolveBehavior, serializeBuild, deserializeBuild,
 } from '../src/data/chips.js';
 import { SYNERGIES as LEGACY_SYNERGIES } from '../src/synergies.js';
+import { ChipManager, chipDraftRng } from '../src/systems/ChipManager.js';
+import { STARTER_CHIP_IDS } from '../src/data/chips.js';
 
 const RECORD = 'neon_katana_save_v2';
 const VERSION = 'neon_katana_schema_version';
@@ -95,6 +97,21 @@ test.describe('chip data contract', () => {
     });
 });
 
+test('draft pool: only unlocked chips are offered; starters are the four commons', () => {
+    expect(STARTER_CHIP_IDS.map((id) => CHIPS[id].rarity)).toEqual(['common', 'common', 'common', 'common']);
+    const seenStarter = new Set(), seenWithIon = new Set();
+    for (let seed = 1; seed <= 60; seed++) {
+        for (const id of new ChipManager().rollOffers(chipDraftRng(seed, 1), 3, 25, STARTER_CHIP_IDS)) seenStarter.add(id);
+        for (const id of new ChipManager().rollOffers(chipDraftRng(seed, 1), 3, 25, [...STARTER_CHIP_IDS, 'ion-siphon'])) seenWithIon.add(id);
+    }
+    expect([...seenStarter].sort()).toEqual([...STARTER_CHIP_IDS].sort());
+    expect(seenWithIon.has('ion-siphon')).toBe(true);
+    expect(seenWithIon.has('glass-ronin')).toBe(false);
+    // the same seed and slot always draft the same cards
+    const a = new ChipManager().rollOffers(chipDraftRng(7, 1), 3, 10, STARTER_CHIP_IDS);
+    expect(new ChipManager().rollOffers(chipDraftRng(7, 1), 3, 10, STARTER_CHIP_IDS)).toEqual(a);
+});
+
 test('HookBus emits onKill, onWaveStart and onSheathe on the shared bus; unknown names still throw', () => {
     const bus = new HookBus(new EventEmitter());
     const seen = [];
@@ -137,7 +154,7 @@ test('v3 -> v4: record keeps its data, gains chips + corruption defaults, versio
     expect(await page.evaluate((k) => localStorage.getItem(k), VERSION)).toBe('4');
     expect(s.currency.shards).toBe(321); // no refund, no change
     expect(s.unlocks.characters).toEqual(['KAZE', 'VEX']);
-    expect(s.chips).toEqual({ unlocked: [], seen: [], mastery: {} });
+    expect(s.chips).toEqual({ unlocked: ['afterimage-dash', 'riposte-cascade', 'skykiller-protocol', 'hazard-siphon'], seen: [], mastery: {} });
     expect(s.corruption).toEqual({ unlocked: false, level: 0, best: 0 });
 
     const again = await page.evaluate(async () => {
@@ -153,7 +170,7 @@ test('v4 round-trip: chips and corruption survive writeSave/loadSave and flush; 
     const r = await page.evaluate(async () => {
         const save = await import('/src/save.js');
         const s = save.loadSave();
-        s.chips = { unlocked: ['afterimage-dash', 'ghost-chip'], seen: ['ion-siphon'], mastery: { 'afterimage-dash': 12, 'ghost-chip': 5, 'ion-siphon': -3 } };
+        s.chips = { unlocked: ['ion-siphon', 'ghost-chip'], seen: ['ion-siphon'], mastery: { 'afterimage-dash': 12, 'ghost-chip': 5, 'ion-siphon': -3 } };
         s.corruption = { unlocked: true, level: 99, best: 4 };
         save.writeSave(s);
         save.flush();
@@ -162,7 +179,8 @@ test('v4 round-trip: chips and corruption survive writeSave/loadSave and flush; 
     expect(r.flush).toBe('function');
     for (const rec of [r.loaded, r.raw]) {
         expect(rec.schemaVersion).toBe(4);
-        expect(rec.chips).toEqual({ unlocked: ['afterimage-dash'], seen: ['ion-siphon'], mastery: { 'afterimage-dash': 12 } });
+        // starters are always in the pool; a stored purchase (ion-siphon) is kept; unknown ids are dropped
+        expect(rec.chips).toEqual({ unlocked: [...['afterimage-dash', 'riposte-cascade', 'skykiller-protocol', 'hazard-siphon'], 'ion-siphon'], seen: ['ion-siphon'], mastery: { 'afterimage-dash': 12 } });
         expect(rec.corruption).toEqual({ unlocked: true, level: 10, best: 10 });
     }
 });

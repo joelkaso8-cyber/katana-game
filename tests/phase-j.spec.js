@@ -161,7 +161,7 @@ test('a v1 save migrates (v1 -> v2 -> v3) on boot with every v1 key preserved', 
         runs: { dailyBest: {}, dailyActive: { dateKey: null, snapshot: null } },
         deaths: { byStage: {} },
         settings: { musicVolume: 80, sfxVolume: 80, screenShake: 100, keybinds: {} },
-        chips: { unlocked: [], seen: [], mastery: {} },
+        chips: { unlocked: ['afterimage-dash', 'riposte-cascade', 'skykiller-protocol', 'hazard-siphon'], seen: [], mastery: {} },
         corruption: { unlocked: false, level: 0, best: 0 },
     });
     expect(errors).toEqual([]);

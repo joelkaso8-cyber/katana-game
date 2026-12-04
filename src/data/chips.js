@@ -200,6 +200,8 @@ const SYNERGY_LIST = [
 ];
 
 export const CHIPS = Object.freeze(Object.fromEntries(CHIP_LIST.map((c) => [c.id, c])));
+/** The draft pool of a fresh save: the four commons. Prototypes and legendaries are bought with Shards (chips.unlocked). */
+export const STARTER_CHIP_IDS = Object.freeze(['afterimage-dash', 'riposte-cascade', 'skykiller-protocol', 'hazard-siphon']);
 export const CHIP_ORDER = Object.freeze(CHIP_LIST.map((c) => c.id));
 export const CHIP_SYNERGIES = Object.freeze(SYNERGY_LIST);
 

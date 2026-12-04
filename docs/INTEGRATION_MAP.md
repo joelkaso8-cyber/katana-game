@@ -123,3 +123,8 @@ The suite was not run in Phase 0. Last known: 310 tests passing on `37d93be`, pl
 - Save v4: `chips.seen` (offered), `chips.unlocked` + `chips.mastery` (picked) through the `flush()` queue.
 - Tests: `tests/chips.spec.js` (14). One pin updated: `phase2-gameplay` kill-parry log now ends with `onKill`.
 - Not in M2: Guest-side chip VFX and P2's chip HUD (M6), JuiceBus / sfx layers (M5), campaign district hazards (pads/vents) as siphon sources.
+
+## M2 follow-up (2026-12-04): starter pool and best-combo source
+
+- **Draft pool = `chips.unlocked`.** A fresh save opens the four commons (`STARTER_CHIP_IDS`: Afterimage Dash, Riposte Cascade, Skykiller Protocol, Hazard Siphon). Starters are always in the pool; prototypes and legendaries join only through a Shard purchase (M4). A pick no longer adds to `unlocked`, it only counts in `chips.mastery`. `ChipManager.rollOffers(rng, count, wave, unlocked)` filters by it; `GameScene.chipOffers` passes `loadSave().chips.unlocked`.
+- **Where best combo lives (checked for M3/M4).** Best combo and best time are NOT in the `save.js` record: they are the legacy v1 keys `neon_katana_max_combo` / `neon_katana_best_time` (`CONFIG.STORAGE_KEYS`), read at `game.js` (`rec`, ~1228) and written when a run ends (~3266 defeat, ~3363 victory). The Game Over card gets them through that `rec`. For the hub header, add one `getRecords()` in `save.js` that reads those same two keys and use it from both the card and `LoadoutScene`, so there is a single source.

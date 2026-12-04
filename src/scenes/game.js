@@ -14,7 +14,7 @@ import { xpForKill, xpToReach, XP_LEVEL_CAP } from '../xp.js';
 import { createPerkState, rollPerkOffers } from '../perks.js';
 import {
     ACHIEVEMENTS, recordParry, recordShards, unlockChain, getHeatState, recordHeatClear, finishRun, getCharacterState,
-    getFlags, setVanceHitless, getAssist, markDayPlayed, recordRetention,
+    getFlags, setVanceHitless, getAssist, loadSave, markDayPlayed, recordRetention,
     recordWaveClear, recordEncounter, recordKill, recordChipsSeen, recordChipPick, flush as flushSave,
 } from '../save.js';
 import { heatModifiers } from '../heat.js';
@@ -2422,7 +2422,7 @@ export class GameScene extends Phaser.Scene {
         if (!force && isAutomatedBrowser() && !(typeof window !== 'undefined' && window.__NK_CHIPS__ === true)) return [];
         if (!owner.chips) return [];
         const rng = this.chipRngs[owner.slot] || (this.chipRngs[owner.slot] = chipDraftRng(this.runSeed, owner.slot));
-        const ids = owner.chips.rollOffers(rng, CONFIG.SKILL_CHOICES, this.currentWave);
+        const ids = owner.chips.rollOffers(rng, CONFIG.SKILL_CHOICES, this.currentWave, loadSave().chips.unlocked);
         recordChipsSeen(ids);
         return ids.map((id) => chipCard(owner.chips, id));
     }

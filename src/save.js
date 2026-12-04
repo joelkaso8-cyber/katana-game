@@ -27,7 +27,7 @@
 // A record that doesn't parse is copied to save_backup_<ISO date> (at most 3 kept,
 // none older than 7 days), logged with console.error, and replaced by a fresh v3 save.
 // Save schema v4 (Protocol Chips, M1) adds two keys to the v3 record and nothing else:
-//   chips { unlocked [chip ids], seen [chip ids], mastery { CHIP_ID: count } }
+//   chips { unlocked [chip ids: the draft pool, the 4 starter commons + Shard purchases], seen [offered], mastery { CHIP_ID: picks } }
 //     (chip mastery lives under chips; the sparse top-level `mastery` stays weapon mastery)
 //   corruption { unlocked, level, best }   the Neon Corruption dial (0-10), locked until a first full clear
 // v3 -> v4 only fills those defaults (no refund, no other change); v1/v2 saves still chain through v3.
@@ -38,7 +38,7 @@ import { CHARACTERS, CHARACTER_ORDER, DEFAULT_CHARACTER } from './characters.js'
 import { ABILITIES, DEFAULT_ABILITY_ID } from './data/abilities.js';
 import { BIOME_OPTIONS, DEFAULT_BIOME_OPTION_ID } from './data/maps.js';
 import { sanitizeAssist, ASSIST_DEFAULTS, heroMasteryRank, addDailyEntry, DAILY_BOARD_SIZE } from './retention.js';
-import { CHIPS } from './data/chips.js';
+import { CHIPS, CHIP_ORDER, STARTER_CHIP_IDS } from './data/chips.js';
 import { settings as legacySettings } from './settings.js';
 import { WAVE_COUNT, BOSS_WAVES, W10_WARDEN_WAVE } from './waves.js';
 import REMOVED_PERKS from '../data/migrations/removed-perks-for-v3.json' with { type: 'json' };
@@ -118,7 +118,7 @@ export function defaultSave() {
         runs: { dailyBest: {}, dailyActive: { dateKey: null, snapshot: null } },
         deaths: { byStage: {} },
         settings: { musicVolume: 80, sfxVolume: 80, screenShake: 100, keybinds: {} },
-        chips: { unlocked: [], seen: [], mastery: {} },
+        chips: { unlocked: [...STARTER_CHIP_IDS], seen: [], mastery: {} },
         corruption: { unlocked: false, level: 0, best: 0 },
     };
 }
@@ -140,7 +140,7 @@ function normalizeV4(raw, save) {
     const c = isObj(raw.chips) ? raw.chips : {};
     const known = (v) => strings(v).filter((id) => id in CHIPS);
     save.chips = {
-        unlocked: known(c.unlocked),
+        unlocked: CHIP_ORDER.filter((id) => STARTER_CHIP_IDS.includes(id) || known(c.unlocked).includes(id)), // starters are always open
         seen: known(c.seen),
         mastery: recordOf(c.mastery, (n) => (count(n) > 0 ? count(n) : null)),
     };
@@ -710,7 +710,7 @@ export function recordChipsSeen(ids) {
     dirty = true;
 }
 
-/** A chip picked: chips.unlocked lists it, chips.mastery[id] counts the picks. */
+/** A chip picked: chips.mastery[id] counts the picks (chips.unlocked is the draft pool and only Shard purchases grow it). */
 export function recordChipPick(id) {
     if (!(id in CHIPS)) return;
     pending.chipsSeen.add(id);
@@ -737,7 +737,6 @@ export function flush() {
     for (const [id, n] of Object.entries(pending.kills)) save.bestiary.killsByEnemyId[id] = (save.bestiary.killsByEnemyId[id] || 0) + n;
     for (const id of pending.chipsSeen) if (!save.chips.seen.includes(id)) save.chips.seen.push(id);
     for (const [id, n] of Object.entries(pending.chipPicks)) {
-        if (!save.chips.unlocked.includes(id)) save.chips.unlocked.push(id);
         save.chips.mastery[id] = (save.chips.mastery[id] || 0) + n;
     }
     checkUnlocks(save);
