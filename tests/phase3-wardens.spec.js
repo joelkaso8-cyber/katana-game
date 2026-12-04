@@ -160,6 +160,10 @@ test('a Warden that is not the last gives a bonus perk draft (two drafts, real m
             // Pick the first card on the next frame, like a player would.
             setTimeout(() => g.choosePerk(g.perkOffers[0].id), 30);
         });
+        // M3: a real (non-automated) browser also gets the per-wave chip draft after the perks.
+        g.events.on('skill-select', ({ wave }) => {
+            if (wave) setTimeout(() => g.chooseSkill(g.skillOffers[0].id), 30);
+        });
         g.biomeWave = { ...g.biomeWave, warden: true, last: false };
         g.currentWave = 2;
         for (const e of g.enemies) e.dead = true;

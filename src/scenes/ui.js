@@ -1007,12 +1007,13 @@ export class UIScene extends Phaser.Scene {
         events.on('perk-select', this.showPerkSelect, this);
         events.on('tactical-select', this.showTacticalSelect, this);
         events.on('pact-select', this.showPactSelect, this);
+        events.on('market-select', this.showMarketSelect, this);
     }
 
-    showSkillSelect({ level, offers, owner = 0 }) {
+    showSkillSelect({ level, offers, owner = 0, wave = 0 }) {
         const chips = offers.some((o) => o.chip);
         this.showCardSelect({
-            title: `LEVEL ${level}${chips ? '  ·  PROTOCOL CHIP' : ''}${owner ? `  ·  PLAYER ${owner}` : ''}`,
+            title: wave ? `WAVE ${wave} CLEARED  ·  PROTOCOL CHIP` : `LEVEL ${level}${chips ? '  ·  PROTOCOL CHIP' : ''}${owner ? `  ·  PLAYER ${owner}` : ''}`,
             titleColor: chips ? '#7df9ff' : '#ffdd66',
             subtitle: chips ? 'Install one. Chips change how you fight, and pairs unlock synergies.' : 'Chronos adapts. Choose one.',
             offers,
@@ -1028,6 +1029,17 @@ export class UIScene extends Phaser.Scene {
             subtitle: 'Choose a boon for this run.',
             offers,
             chosenEvent: 'perk-chosen',
+        });
+    }
+
+    // Glitch Market (src/market.js) after the chip draft on waves 5/10/15/20/25.
+    showMarketSelect({ wave, offers, shards }) {
+        this.showCardSelect({
+            title: `GLITCH MARKET  ·  WAVE ${wave}`,
+            titleColor: '#ffb050',
+            subtitle: `${shards} Shards this run. Spend them, or walk away.`,
+            offers,
+            chosenEvent: 'market-chosen',
         });
     }
 
@@ -1189,6 +1201,7 @@ export class UIScene extends Phaser.Scene {
         if (events) {
             events.off('skill-select', this.showSkillSelect, this);
             events.off('perk-select', this.showPerkSelect, this);
+        events.off('market-select', this.showMarketSelect, this);
             events.off('tactical-select', this.showTacticalSelect, this);
             events.off('pact-select', this.showPactSelect, this);
             events.off('stage-start', this.showStageBanner, this);
@@ -1600,7 +1613,7 @@ ${def.detail}` : ''}` : `ACHIEVEMENT UNLOCKED: ${def.title}`;
     showGameOver(stats) {
         this.renderEndCard('PREDICTION FAILED', '#ff4466', stats, {
             subtitle: '"No... that won\'t work."',
-            prompt: 'Press R to Rewind  ·  spend Shards',
+            prompt: 'Press R to Rewind  ·  spend Shards  ·  hold J to rerun',
         });
     }
 
@@ -1769,7 +1782,10 @@ ${def.detail}` : ''}` : `ACHIEVEMENT UNLOCKED: ${def.title}`;
             })
             .setOrigin(0.5)
             .setDepth(201);
-        if (stats.summary) this.drawRunSummary(stats.summary);
+        if (stats.summary) {
+            this.drawRunSummary(stats.summary);
+            if (stats.summary.autopsy) this.drawAutopsy(stats.summary.autopsy);
+        }
         this.endCardShown = true;
         this.endCardAt = performance.now();
         if (this.touchControls) this.buildContinueButton(cx, cy + 222);
@@ -1834,6 +1850,54 @@ ${def.detail}` : ''}` : `ACHIEVEMENT UNLOCKED: ${def.title}`;
         parts.push(fill);
         for (const o of parts) o.setDepth(201);
         this.runSummaryPanel = { parts, values, icons, count, fill, frac: p.frac, target: p.target, width: inner };
+    }
+
+    /**
+     * Autopsy (M3): the right-hand panel of the end card: damage taken by source, parry rate,
+     * and the chip build with its synergies. Data comes from GameScene.autopsyCard().
+     */
+    drawAutopsy(a) {
+        const W = 244;
+        const x = CONFIG.ARENA_WIDTH - 24 - W;
+        const top = CONFIG.ARENA_HEIGHT / 2 - 150;
+        const inner = W - 28;
+        const parts = [];
+        const text = (tx, ty, str, style, origin = 0) => {
+            const t = this.add.text(tx, ty, str, { ...MONO, ...style }).setOrigin(origin, 0);
+            parts.push(t);
+            return t;
+        };
+        const sources = Object.entries(a.damageBySource).sort((p, q) => q[1] - p[1]);
+        const lines = Math.max(1, sources.length) + Math.max(1, a.chips.length) + a.synergies.length;
+        const H = 150 + lines * 18;
+        parts.push(
+            this.add.rectangle(x, top, W, H, 0x0a0c11, 0.92).setOrigin(0).setStrokeStyle(1, 0x2a3242),
+            this.add.rectangle(x, top, W, 3, 0xff5566).setOrigin(0),
+        );
+        text(x + 14, top + 12, 'AUTOPSY', { fontSize: '15px', fontStyle: 'bold', color: '#ff5566' });
+        let y = top + 40;
+        text(x + 14, y, 'DAMAGE TAKEN', { fontSize: '12px', color: '#8899aa' });
+        y += 18;
+        if (!sources.length) { text(x + 14, y, 'none. Untouched', { fontSize: '12px', color: '#5a6272' }); y += 18; }
+        for (const [src, n] of sources) {
+            text(x + 14, y, src.toUpperCase(), { fontSize: '12px', color: '#c8d0de' });
+            text(x + 14 + inner, y, String(n), { fontSize: '12px', fontStyle: 'bold', color: '#e0e6f0' }, 1);
+            y += 18;
+        }
+        y += 6;
+        text(x + 14, y, 'PARRY RATE', { fontSize: '12px', color: '#8899aa' });
+        text(x + 14 + inner, y, `${a.parryRate}%  (${a.parries}/${a.parries + a.hitsTaken})`, { fontSize: '12px', fontStyle: 'bold', color: '#e0e6f0' }, 1);
+        y += 28;
+        text(x + 14, y, 'CHIP BUILD', { fontSize: '12px', color: '#8899aa' });
+        y += 18;
+        if (!a.chips.length) { text(x + 14, y, 'no chips this run', { fontSize: '12px', color: '#5a6272' }); y += 18; }
+        for (const c of a.chips) {
+            text(x + 14, y, `${c.name.toUpperCase()}${c.stacks > 1 ? ` x${c.stacks}` : ''}`, { fontSize: '12px', color: '#7df9ff' });
+            y += 18;
+        }
+        for (const s of a.synergies) { text(x + 14, y, `◆ ${s.toUpperCase()}`, { fontSize: '12px', fontStyle: 'bold', color: '#ffe600' }); y += 18; }
+        for (const o of parts) o.setDepth(201);
+        this.autopsyPanel = { parts };
     }
 
     /**

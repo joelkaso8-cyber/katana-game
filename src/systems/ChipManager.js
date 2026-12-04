@@ -66,6 +66,15 @@ export class ChipManager {
         return { added: true, stacks: this.stacks(id), first, synergies };
     }
 
+    /** Removes one stack (the chip leaves at 0). Returns true when something was removed. */
+    remove(id) {
+        const n = this.stacks(id);
+        if (!n) return false;
+        if (n === 1) this.stacksById.delete(id);
+        else this.stacksById.set(id, n - 1);
+        return true;
+    }
+
     /** Active chip synergies (all `requires` owned by this player). */
     synergies() { return activeChipSynergies(this.ids()); }
     hasSynergy(id) { return this.synergies().some((s) => s.id === id); }

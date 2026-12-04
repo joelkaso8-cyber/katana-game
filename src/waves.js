@@ -124,6 +124,22 @@ export function waveKind(wave) {
     return 'fight';
 }
 
+// Glitch Market: a shop beat after the chip draft on every 5th wave except the last.
+export const MARKET_WAVES = Object.freeze([5, 10, 15, 20, 25]);
+export const isMarketWave = (wave) => MARKET_WAVES.includes(wave);
+
+/**
+ * Target combat time for a 1-based wave, in seconds { min, max }: fights 45-90 s,
+ * every 5th wave (the stage's mid-bosses) 60-90 s, every 10th (Warden / big boss) 120-240 s.
+ * Telemetry only: GameScene logs each wave's real combat time against it (waveLog); it never
+ * changes spawn counts (that needs live playtests).
+ */
+export function waveLengthBudget(wave) {
+    if (wave % 10 === 0) return { min: 120, max: 240 };
+    if (wave % 5 === 0) return { min: 60, max: 90 };
+    return { min: 45, max: 90 };
+}
+
 export const isOnboardingWave = (wave) => wave >= 1 && wave <= ONBOARDING.lastWave;
 
 /**

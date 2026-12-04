@@ -30,7 +30,7 @@ import { AbilityController } from '../systems/AbilitySystem.js';
 import { rand, shuffle, seedGameRng, createRng } from '../systems/Rng.js';
 import { RunState, ensureRunSeed, discardRun } from '../runState.js';
 import {
-    assistActive, parryWindowBonus, dayId, rollCacheTier, CACHE_REVEAL_MS, buildRecapLines, buildRetentionLine,
+    assistActive, parryWindowBonus, dayId, rollCacheTier, CACHE_REVEAL_MS, buildRecapLines, buildRetentionLine, deflectAccuracy,
 } from '../retention.js';
 import { CombatResolver } from '../systems/CombatResolver.js';
 import { addBloom, glowEnabled, setGlowEnabled } from '../vfx/glow.js';
@@ -40,8 +40,9 @@ import { WARDEN_RULES } from '../data/biomeWaves.js';
 import { isBiomeRun, waveAt, wardenFor } from '../systems/BiomeWaves.js';
 import {
     waveParams, fitQueue, wardenMapOf, POST_BOSS_HEAL_WAVES, POST_BOSS_HEAL_FRACTION,
-    BOSS_MINION_STAGGER_MS, BOSS_MINION_TYPES, isWaveComplete, waveProgressLabel,
+    BOSS_MINION_STAGGER_MS, BOSS_MINION_TYPES, isWaveComplete, waveProgressLabel, isMarketWave, waveLengthBudget,
 } from '../waves.js';
+import { marketOffers, MARKET_HEAL_FRAC } from '../market.js';
 import { createWarden, walkingWardenHeight } from '../wardens.js';
 import { Portal } from '../portal.js';
 import { BiomeHazards } from '../biomeHazards.js';
@@ -161,6 +162,8 @@ const VFX_MIRRORED = [
     'explosion', 'shockwave', 'jumpRing', 'landShock', 'dustPuff', 'dash', 'deflect', 'sparkBurst',
 ];
 
+const RERUN_ARM_MS = 600;  // the end card shows this long before a held attack can rerun
+const RERUN_HOLD_MS = 350; // how long the attack key is held to rerun
 const CHIP_OFFER_PREFIX = 'chip:';
 const CHIP_RARITY_COLORS = { common: 0x7df9ff, prototype: 0xffb050, legendary: 0xb967ff };
 
@@ -299,7 +302,9 @@ export class GameScene extends Phaser.Scene {
         seedGameRng(this.runSeed);
         this.cacheCount = 0;
         this.cacheReveal = null;
-        this.runStats = { parries: 0, hitsTaken: 0, damageDealt: 0, minHpFrac: 1 };
+        this.runStats = { parries: 0, hitsTaken: 0, damageDealt: 0, minHpFrac: 1, damageBySource: {} };
+        this.waveCombatMs = 0;   // combat time of the current wave (draft, market and pauses excluded)
+        this.waveLog = [];       // { wave, ms, min, max, over } per cleared wave: the pacing telemetry (src/waves.js waveLengthBudget)
         this.retention = null;
         this.bestWaveBefore = getCharacterState().bestWave;
         this.runSummary = null;
@@ -322,6 +327,8 @@ export class GameScene extends Phaser.Scene {
         this.synergies = new Set();  // active synergy ids (src/synergies.js), for the run
         this.pacts = { accepted: [], offered: [] }; // Risk Pacts (src/pacts.js): pacts, gate waves
         this.pactSelectActive = false;
+        this.marketActive = false;   // the Glitch Market card is open (offerMarket)
+        this.chipResolve = null;     // resolves the post-wave chip draft (offerChips)
 
         // Combo rank, run-only perks, chest buff, Arcane Slash waves.
         this.comboTimer = 0;
@@ -540,6 +547,8 @@ export class GameScene extends Phaser.Scene {
         this.events.on('player-landed', this.onPlayerLanded, this);
         this.events.on('player-dash', this.onPlayerDash, this);
         this.hooks.on('onDamaged', this.onHookDamaged, this);
+        this.hooks.on('onDamaged', this.onHookAutopsy, this);
+        this.events.on('market-chosen', this.chooseMarket, this);
         this.hooks.on('onParry', this.onHookParry, this);
         this.hooks.on('onHit', this.onHookHit, this);
         this.hooks.on('onHit', this.onHookHitPassives, this);
@@ -567,6 +576,12 @@ export class GameScene extends Phaser.Scene {
             this.miniEvents.destroy();
             for (const pl of this.players) if (pl.abilityCtl) pl.abilityCtl.destroy();
             this.hooks.off('onDamaged', this.onHookDamaged, this);
+            this.hooks.off('onDamaged', this.onHookAutopsy, this);
+            this.events.off('market-chosen', this.chooseMarket, this);
+            this.marketActive = false;
+            this.marketDeals = null;
+            this.marketResolve = null;
+            this.chipResolve = null;
             this.hooks.off('onParry', this.onHookParry, this);
             this.hooks.off('onHit', this.onHookHit, this);
             this.hooks.off('onHit', this.onHookHitPassives, this);
@@ -745,6 +760,13 @@ export class GameScene extends Phaser.Scene {
     }
 
     /** KINETIC ARMOR (Titan-09): every Nth hit taken or blocked fires a shockwave slam. */
+    /** Autopsy: damage TAKEN by source (a blocked hit is a parry, not damage). */
+    onHookAutopsy({ amount, blocked, source }) {
+        if (blocked) return;
+        const by = this.runStats.damageBySource;
+        by[source] = (by[source] || 0) + Math.round(amount || 0);
+    }
+
     onHookDamaged({ player: pl }) {
         if (!pl || pl.passive !== 'KINETIC_ARMOR' || pl.downed) return;
         const P = PASSIVES.KINETIC_ARMOR;
@@ -1216,6 +1238,25 @@ export class GameScene extends Phaser.Scene {
         this.scene.restart();
     }
 
+    /**
+     * End card: holding the attack key (J or a controller's slash) for RERUN_HOLD_MS restarts the
+     * run at once, skipping the menu, so death to the next swing stays well under 3 s.
+     * Not in remote co-op (the Host's R rewinds both phones), and only once the card has had
+     * RERUN_ARM_MS on screen, so an attack held through the death can't skip the recap unseen.
+     */
+    updateQuickRerun(delta) {
+        const ui = this.scene.get('UI');
+        if (this.netRole || !ui || !ui.endCardShown || performance.now() - ui.endCardAt < RERUN_ARM_MS) { this.rerunHoldMs = 0; return; }
+        const held = this.player.keys.J.isDown || this.player.readPad().slash;
+        this.rerunHoldMs = held ? (this.rerunHoldMs || 0) + delta : 0;
+        if (this.rerunHoldMs < RERUN_HOLD_MS) return;
+        this.rerunHoldMs = 0;
+        this.flushProgress();
+        this.dialogueRunner.destroy();
+        this.scene.stop('UI');
+        this.scene.restart();
+    }
+
     toggleMute(event) {
         if (event && event.repeat) return;
         if (!firstKeyEvent(event, 'mute')) return;
@@ -1303,7 +1344,7 @@ export class GameScene extends Phaser.Scene {
     // Dialogue, the skill screen and the perk cards freeze the run the same way.
     isRunPaused() {
         return this.dialogueActive || this.skillSelectActive || this.perkSelectActive || this.tacticalSelectActive
-            || this.pactSelectActive || this.pauseMenuActive;
+            || this.pactSelectActive || this.marketActive || this.pauseMenuActive;
     }
 
     // ----- Pause menu -----
@@ -1311,7 +1352,7 @@ export class GameScene extends Phaser.Scene {
     /** A run can pause when nothing else holds it (dialogue, a draft, the shop, the end). */
     canPause() {
         return !this.gameOver && !this.victory && !this.dialogueActive && !this.skillSelectActive
-            && !this.perkSelectActive && !this.tacticalSelectActive && !this.pactSelectActive;
+            && !this.perkSelectActive && !this.tacticalSelectActive && !this.pactSelectActive && !this.marketActive;
     }
 
     onPauseKey(event) {
@@ -1366,6 +1407,7 @@ export class GameScene extends Phaser.Scene {
         }
         if (this.netWait && this.netRole === 'host' && this.netWait.visible) this.netWait.setVisible(false);
         if (this.gameOver || this.victory) {
+            this.updateQuickRerun(delta);
             if (this.netRole === 'host' && !this.netEndSent) { this.netEndSent = true; this.netAcc = 50; this.sendSnapshot(0); }
             if (this.threatGfx) this.threatGfx.clear();
             return;
@@ -1374,6 +1416,7 @@ export class GameScene extends Phaser.Scene {
         this.updateBossMusic();
 
         this.runTime += delta;
+        if (this.waveState === 'active') this.waveCombatMs += delta;
         this.saveFlushMs += delta;
         if (this.saveFlushMs >= SAVE_FLUSH_EVERY_MS) this.flushProgress();
 
@@ -1687,6 +1730,20 @@ export class GameScene extends Phaser.Scene {
                 synergies: this.synergies, pacts: this.pacts.accepted,
             }),
             progress: shardProgress(this.shards),
+            autopsy: this.autopsyCard(),
+        };
+    }
+
+    /** The Autopsy panels' data: damage taken by source, parry rate, the chip build and its synergies. */
+    autopsyCard() {
+        const st = this.runStats;
+        const chips = this.player.chips;
+        return {
+            damageBySource: { ...st.damageBySource },
+            parries: st.parries, hitsTaken: st.hitsTaken, perfectParries: st.perfectParries || 0,
+            parryRate: deflectAccuracy(st.parries, st.hitsTaken),
+            chips: chips ? chips.ids().map((id) => ({ id, name: CHIPS[id].name, stacks: chips.stacks(id) })) : [],
+            synergies: chips ? chips.synergies().map((s) => s.name) : [],
         };
     }
 
@@ -2397,6 +2454,9 @@ export class GameScene extends Phaser.Scene {
             this.physics.world.resume();
         }
         if (this.pendingLevelUps > 0) this.levelUp();
+        const resolveChips = this.chipResolve;
+        this.chipResolve = null;
+        if (resolveChips) resolveChips();
     }
 
     applySkill(id, owner = this.player) {
@@ -2465,6 +2525,81 @@ export class GameScene extends Phaser.Scene {
             this.synergies.add(s.id);
             this.events.emit('synergy-activated', { id: s.id, title: s.name, desc: s.desc });
         }
+    }
+
+    // ----- Post-wave Protocol Chip draft and Glitch Market (M3) -----
+
+    /**
+     * Resolves once the post-wave chip draft is picked: 3 seeded chip cards for Player 1 after
+     * every cleared wave (`wave` = the cleared wave, 1-based). Co-op Player 2's own draft is M6.
+     * Skipped at once under automation (unless a test sets window.__NK_CHIPS__), without a
+     * ready UI, on a Guest, or when a card flow is already open.
+     */
+    offerChips(wave) {
+        if (this.netRole === 'guest' || this.skillSelectActive) return Promise.resolve();
+        const ui = this.scene.get('UI');
+        if (!(ui && ui.skillUIReady && this.scene.isActive('UI'))) return Promise.resolve();
+        const owner = this.player;
+        const offers = this.chipOffers(owner);
+        if (!offers.length) return Promise.resolve();
+        return new Promise((resolve) => {
+            this.skillSelectActive = true;
+            this.skillOffers = offers;
+            this.skillOwner = owner;
+            this.cardWaitMs = 0;
+            this.chipResolve = resolve;
+            if (!this.physics.world.isPaused) this.physics.world.pause();
+            this.time.paused = true;
+            audio.playLevelUp();
+            this.events.emit('skill-select', { level: wave, wave, offers, owner: 0 });
+        });
+    }
+
+    /** The Glitch Market on waves 5/10/15/20/25: spends this run's Shards. Skipped like offerChips (window.__NK_MARKET__ forces it). */
+    offerMarket(wave) {
+        if (!isMarketWave(wave) || this.netRole === 'guest' || this.skillSelectActive) return Promise.resolve();
+        if (isAutomatedBrowser() && !(typeof window !== 'undefined' && window.__NK_MARKET__ === true)) return Promise.resolve();
+        const ui = this.scene.get('UI');
+        if (!(ui && ui.skillUIReady && this.scene.isActive('UI'))) return Promise.resolve();
+        const pl = this.player;
+        const rng = this.chipRngs.market || (this.chipRngs.market = chipDraftRng(this.runSeed, 9));
+        const offers = marketOffers({
+            runShards: Math.floor(this.runShards), hpFrac: pl.hp / pl.maxHp, chips: pl.chips,
+            unlocked: loadSave().chips.unlocked, rng,
+        });
+        return new Promise((resolve) => {
+            this.marketActive = true;
+            this.marketDeals = offers;
+            this.marketResolve = resolve;
+            if (!this.physics.world.isPaused) this.physics.world.pause();
+            this.time.paused = true;
+            this.events.emit('market-select', { wave, offers, shards: Math.floor(this.runShards) });
+        });
+    }
+
+    chooseMarket(id) {
+        if (!this.marketActive || !this.marketDeals) return;
+        const deal = this.marketDeals.find((o) => o.id === id);
+        if (!deal) return;
+        const pl = this.player;
+        if (deal.kind === 'buy' && this.runShards >= deal.cost && pl.chips.canTake(deal.chip)) {
+            this.runShards -= deal.cost;
+            this.grantChip(pl, deal.chip);
+        } else if (deal.kind === 'heal' && this.runShards >= deal.cost) {
+            this.runShards -= deal.cost;
+            pl.hp = Math.min(pl.maxHp, pl.hp + pl.maxHp * MARKET_HEAL_FRAC);
+            this.vfx.floatText(pl.sprite.x, pl.sprite.y - 48, `+${Math.round(MARKET_HEAL_FRAC * 100)}% HP`, '#66ff88', 18);
+        } else if (deal.kind === 'sell' && pl.chips.remove(deal.chip)) {
+            this.runShards += -deal.cost;
+        }
+        this.marketActive = false;
+        this.marketDeals = null;
+        this.time.paused = false;
+        for (const p of this.players) p.prevJ = p.prevLeftClick = p.prevSpace = p.prevW = p.prevShift = p.prevRightClick = true;
+        if (!this.gameOver && !this.victory && this.physics.world.isPaused) this.physics.world.resume();
+        const resolve = this.marketResolve;
+        this.marketResolve = null;
+        if (resolve) resolve();
     }
 
     // ----- Post-wave perk cards -----
@@ -2722,6 +2857,7 @@ export class GameScene extends Phaser.Scene {
         this.spawnedCount = 0;
         this.waveBacklog = [];
         this.waveBossId = null;
+        this.waveCombatMs = 0;
         this.hooks.emit('onWaveStart', { wave: waveIndex + 1 });
     }
 
@@ -3089,6 +3225,11 @@ export class GameScene extends Phaser.Scene {
 
         this.waveState = 'intermission';
         this.minionCap = 0;
+        {
+            const b = waveLengthBudget(this.currentWave + 1);
+            const ms = Math.round(this.waveCombatMs);
+            this.waveLog.push({ wave: this.currentWave + 1, ms, min: b.min, max: b.max, over: ms > b.max * 1000 });
+        }
         this.recordClear();
         this.flushProgress();
         // The arena resets for the next wave: no stray enemy shot carries over into it.
@@ -3112,6 +3253,8 @@ export class GameScene extends Phaser.Scene {
             const nextWaveIndex = this.currentWave + 1;
             this.offerPact(nextWaveIndex) // nextWaveIndex is the cleared wave's 1-based number
                 .then(() => (live() ? this.offerPerks() : null))
+                .then(() => (live() ? this.offerChips(nextWaveIndex) : null))
+                .then(() => (live() ? this.offerMarket(nextWaveIndex) : null))
                 .then(() => (live() ? this.playWaveComms(nextWaveIndex) : null))
                 .then(() => {
                     if (!live()) return;
@@ -3155,6 +3298,8 @@ export class GameScene extends Phaser.Scene {
             if (!live()) return;
             let chain = this.offerPact(this.currentWave + 1);
             for (let i = 0; i < drafts; i++) chain = chain.then(() => (live() ? this.offerPerks() : null));
+            chain = chain.then(() => (live() ? this.offerChips(this.currentWave + 1) : null));
+            chain = chain.then(() => (live() ? this.offerMarket(this.currentWave + 1) : null));
             chain.then(() => {
                 if (!live()) return;
                 this.currentWave += 1;
