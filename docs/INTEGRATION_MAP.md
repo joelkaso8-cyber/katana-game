@@ -1,0 +1,97 @@
+# Integration Map: Protocol Chips into Neon Katana
+
+Phase 0 (read-only inspection), 2026-12-04, branch `gameplay-30-waves` at `a1dd4b1`.
+Sources: `chips.ts` (chip data module, "1.txt") and the system and milestone spec ("2.txt").
+No game code has been changed. This file is the only addition.
+
+## 1. Repo facts
+
+| Area | What exists | Where |
+|---|---|---|
+| Stack | Phaser 3.90.0, Vite 8, **plain JavaScript (ES modules), no TypeScript**, PeerJS 1.5 | `package.json` |
+| Scripts | `dev` (port 3000), `build` (`dist/`, Phaser in its own chunk), `test` (Playwright; `pretest` runs `tune-xp`) | `package.json`, `vite.config.js` |
+| Test flag | `__TEST__` is true only when `NEON_TEST=1` (the Playwright server on port 3100) | `vite.config.js` |
+| Scenes | `MenuScene` (skips itself under Playwright) -> `LoadoutScene` -> `GameScene` + `UIScene` (overlay) | `src/main.js` |
+| Run loop | `GameScene` owns the waves (`spawnWave` / `spawnBiomeWave`), the wave clear (`-> offerPact -> offerPerks -> playWaveComms -> next wave`), level-ups, game over and victory | `src/scenes/game.js` (3,289 lines) |
+| Shared state | `this.registry` (`coop`, `runConfig`, `dailyRun`, `requireRelease`), the `RunState` module (`mode`, `runSeed`), scene events from Game to UI (`skill-select`, `perk-select`, `synergy-activated`, ...) | `game.js`, `src/runState.js` |
+| Event bus | **`HookBus` already exists**: named hooks on the scene emitter, unknown names throw, payload is one object, emission order is tested. Hooks: `onHit` (`result: 'hit' or 'kill'`), `onDash`, `onParry`, `onComboDecay`, `onDamaged`, `onAbilityActivate` | `src/systems/HookBus.js`, `src/data/hooks.js` |
+| PRNG | **mulberry32 already exists**: `createRng`, `stringToSeed` (FNV-1a), one game stream (`rand`/`shuffle`) reseeded with the run seed in `GameScene.create` | `src/systems/Rng.js` |
+| Save | **Versioned save v3 already exists**: v1 -> v2 -> v3 migration on boot, corrupt-save backup, `Storage` wrapper (blocked storage never throws), synchronous `save.flush()` on wave clear, game over, run end, restart and every 30 s. Test fixture `makeUnlockedSave()` | `src/save.js` (908 lines), `tests/fixtures/save.js`, `data/migrations/` |
+| Economy | Shards are earned in a run through `awardShards()` (multiplier sources) and banked at run end. No Flux. The shard shop was removed in `a1dd4b1`; unlocks are bought in the Loadout | `src/economy.js`, `src/save.js` |
+| In-run drafts | 4 draft systems already: level-up **skills** (3, `rollSkillOffers`), post-wave **perks** (5, `rollPerkOffers`, skipped under automation), **pacts** (W10/W20), Endless **tactical** picks. All pause physics and the scene clock and show cards in `UIScene` | `src/skills.js`, `src/perks.js`, `src/pacts.js`, `game.js`, `src/scenes/ui.js` |
+| Synergies | 3 upgrade pairs, +10% damage each (a flat stat buff, see section 3), toast on activation | `src/synergies.js` |
+| Combat | Dash is a 500 ms cooldown through `AbilitySystem`, not charges. **Every parry already resets the dash cooldown** (Order C perfect parry: dash reset, next slash +50%, 40 ms micro hit-stop). No parry timing tier: every parry counts as perfect | `src/player.js`, `game.js:~680`, `src/systems/AbilitySystem.js` |
+| Juice | `TimeController` (real-time hit-stop that pauses physics and tweens; **no slow-mo, removed on purpose**), `cameras.main.shake` with CONFIG values, `VFXManager` (shape tweens plus one short-lived particle emitter per burst, no particle budget), glow post-FX | `src/timeController.js`, `src/vfx.js`, `src/vfx/glow.js` |
+| Audio | Fully synthesized Web Audio (step scheduler, `MUSIC_BPM` 112), no audio files | `src/audio.js` |
+| Assets | Sprites are generated or drawn in code (`sprites.js`, `art/`, `scripts/gen-*.mjs` -> `public/assets`); no loader manifest | `src/sprites.js`, `public/` |
+| Elements | **No element system.** Biome hazards have kinds (laser, plasma floor, billboard surge, EMP, toxic, ...), enemies and hits have no element | `src/biomeHazards.js`, `src/hazards.js` |
+| Co-op | Remote 2-phone only, **host-authoritative**: the Host simulates everything; the Guest sends input and renders snapshots. Level-up cards alternate (odd P1, even P2; P2 picks on their own phone and the Host waits). Revive: 10 s window, standing hero stays close 1.5 s, back at 50% HP. Two-player enemy HP x2.25, speed x1.4, damage taken x1.5. P2 tint `0xffb050` | `src/net/coopNet.js`, `game.js`, `src/config.js` |
+| Meta | Heat 0-5 (harder runs, more Shards), Daily Run (day seed, local board), Hero Mastery, achievements, archive, bestiary, Run Summary card, unlocks via stage clears or Shards | `src/heat.js`, `src/retention.js`, `src/bestiary.js`, `src/runSummary.js`, `src/scenes/menu.js` |
+| Tests | 47 Playwright spec files (about 310 tests), boot with `?debug=1` (`window.__test__` hooks in `src/debug.js`) | `tests/`, `playwright.config.js` |
+
+## 2. How the spec maps onto what exists
+
+| Spec item | Use the existing system | New work |
+|---|---|---|
+| `GameEvents` bus (M1) | `HookBus` | Add hooks `onKill`, `onWaveStart`, `onSheathe` to `src/data/hooks.js`. Map `onDamageTaken` to the existing `onDamaged` |
+| Seeded PRNG (M1) | `Rng.js` (already mulberry32) | A separate draft stream (`createRng(runSeed ^ salt)`), so chip drafts don't shift wave rolls and the Daily stays reproducible |
+| `SaveManager` (M1) | `save.js` v3 | A thin `load/save/export/import` facade over `save.js` (no second save format). Debounce: `flush()` is already batched; add nothing until a backend exists |
+| Chip data (M2) | | `src/data/chips.js` = `chips.ts` as JS with JSDoc types, zero Phaser imports |
+| ChipManager (M2) | Subscribes through `HookBus.on` | `src/systems/ChipManager.js`, one per player |
+| Draft UI (M2) | Perk card UI in `UIScene` (`showPerkSelect`) | A `chip-select` event that reuses the card layout |
+| Death to restart (M3) | R / Hold-R restart, game over card | Measure first; change only if it is over 3 s |
+| Autopsy (M3) | `runSummary.js` + `runStats` | Extra panels |
+| Corruption dial (2C) | **Heat 0-5** | Extend Heat instead of adding a second dial |
+| Daily challenge (1C) | Daily Run (day seed) | Add the chip draft pool to the seed |
+| Collection (2D) | Bestiary tab, achievements | Chips tab |
+| JuiceBus (M5) | `TimeController`, camera shake, `VFXManager` | `src/systems/JuiceBus.js` that reads a chip's `juice` profile and calls those three |
+| Co-op chips (M6) | Host-authoritative netcode | The Host runs every chip; the Guest only needs `{id, stacks}` for its HUD and draft cards |
+
+## 3. Discrepancies to decide before M1
+
+1. **TypeScript.** The spec and `chips.ts` say TypeScript; the repo is plain JS. Recommended: port `chips.ts` to `src/data/chips.js` with JSDoc types (same data, same exports). Adding TS means a `tsconfig`, a typecheck step and mixed sources for one file.
+2. **Synergy count.** `chips.ts` has 3 synergies (Storm Echo, Aegis Drain, Skyfall Verdict); M5 says "wire the 4 starter synergies". A 4th must be designed, or M5 says 3.
+3. **Existing synergies break Pillar 1.** `src/synergies.js` grants +10% damage per pair, a flat stat buff. Decide: keep them (they belong to perks, not chips), or rework them into behavior.
+4. **Slow-mo.** `timescalePulse` (Skykiller 0.35, Phantom 0.25, Glass Ronin 0.15, Skyfall 0.3) needs time scaling. Slow-mo was removed from this game on purpose ("time dilation" = hit-stop only). Recommended: read `timescalePulse` as a hit-stop length, or bring slow-mo back for chips only.
+5. **Hit-stop values.** Skykiller: the spec says "0.25 s hitstop pulse"; `chips.ts` has `hitstopMs: 80` plus `hitstopPulseMs: 250` plus a 0.35 slow-mo, three numbers for one pulse. Synergy sting `hitstopMs: 66` matches "4 frames at 60 fps". Phantom Sheathe 120 ms and Ion Siphon 100 ms are well above the game's current 40-45 ms, so they will feel like freezes.
+6. **Perfect parry.** The game has no perfect-parry tier: every parry is "perfect" and already resets the dash. So Riposte Cascade's dash refund does nothing, and Ion Siphon's "perfect only" is every parry. Options: add a timing tier (a tight window inside the parry), or change both chips' second effect.
+7. **Dash refund.** Skykiller and Skyfall Verdict "refund the dash", but the dash is a 500 ms cooldown, not charges. A refund = cooldown reset, which is small at 500 ms.
+8. **Elements.** Hazard Siphon, Overvolt Conduit and Ion Siphon need elemental hits, hazards and attackers. None exist. Smallest version: tag biome hazard kinds and the 2-3 shooting enemy types with an element (`volt`, `plasma`, `toxic`), with no element reactions.
+9. **Flux.** A second in-run currency, next to Shards, which are already earned in the run and banked at the end. Recommended: Ion Siphon (and the Glitch Market) use run Shards; no Flux.
+10. **Too many drafts.** After every wave there would be a chip draft and a perk draft, plus level-up skills and pacts. Recommended: chips replace post-wave perks (perks retire, or become chips). Note that `offerPerks` is skipped under Playwright, so the M2 test needs a `__test__` hook that forces the draft.
+11. **Co-op rules differ from the live build.** Revive: spec 3 s Ghost Window, slash the marker; game 10 s, stand close. HP scaling: spec x1.6 / x2.2; game x2.25 (plus speed x1.4, damage x1.5). Drafts: spec simultaneous per-player; game alternating cards. Friends are testing the current rules on the preview link right now.
+12. **"Remote peer simulates identical behavior."** The netcode is host-authoritative; the Guest doesn't simulate. Chip determinism matters for the Daily and share codes, not for co-op. Nothing to build for peer simulation.
+13. **"Local and remote co-op."** Local co-op was replaced by remote 2-phone co-op in `a1dd4b1`.
+14. **Boss cadence.** The spec puts bosses at 10/20/30 and mini-bosses at 5/15/25. The game has its own cadence (`waves.js` `bossCadence`, a Warden at W10, post-boss heal at 5/15/20/25). Recommended: keep the game's cadence and attach Overclock Cores to its boss waves.
+15. **Glass Ronin "doubles every other chip's effect".** That works for numbers (radius, damage, duration), not for booleans (`refundDash`) or counts that would jump (1 -> 2 afterimages). Its numeric fields need a whitelist.
+16. **Phantom Sheathe.** "Sheathe" doesn't exist. Smallest version: `onSheathe` fires once the player hasn't attacked for `sheatheIdleMs`.
+17. **VFX budget (400 particles per player).** Nothing counts particles today; emitters are short-lived. A counter in `JuiceBus` is enough; no pooling until it's measured as a problem.
+
+## 4. File-by-file plan (M1 + M2 only; M3-M8 are planned after M2 is approved)
+
+M1: foundations
+- `[MODIFY: src/data/hooks.js]` Add `onKill`, `onWaveStart`, `onSheathe` (payloads per `chips.ts`), status `exists` once emitted. Rationale: chips subscribe by hook; HookBus throws on unknown names.
+- `[MODIFY: src/scenes/game.js]` Emit `onKill` next to `onHit { result: 'kill' }` (adds `airborne`), `onWaveStart` in `beginWave`. Additive lines only.
+- `[MODIFY: src/player.js]` Idle timer that emits `onSheathe` once per idle stretch. Rationale: Phantom Sheathe.
+- `[MODIFY: src/systems/Rng.js]` Export a named-stream helper (`streamFor(seed, name)`), so the chip draft has its own stream.
+- `[NEW FILE: src/saveManager.js]` `load/save/export/import` facade over `save.js` (export = base64 JSON, import validates through `migrateSave`'s normalizer). Only if you want the interface now; otherwise skip until a backend exists.
+- `[NEW FILE: tests/m1-foundations.spec.js]` PRNG reproducibility, save export/import round-trip, new hooks fire.
+- `[NEW FILE: docs/INTEGRATION_MAP.md]` This file.
+
+M2: chip core
+- `[NEW FILE: src/data/chips.js]` `chips.ts` as JS with JSDoc, zero Phaser imports, plus any data fixes from section 3.
+- `[NEW FILE: src/systems/ChipManager.js]` Per player: `add(id)` (stacking up to 3, cap 6), `serialize()` to `[{id, stacks}]`, subscribes each chip's hooks on HookBus, unsubscribes on shutdown.
+- `[NEW FILE: src/chipEffects.js]` One behavior function per chip (afterimage, shockwave, chain, mark and detonate), calling scene services; logic stays out of the data file.
+- `[MODIFY: src/scenes/game.js]` Create a ChipManager per player; `offerChips()` in the wave-clear chain in place of (or next to) `offerPerks`; Guest pick goes through `coopNet` like skill cards.
+- `[MODIFY: src/scenes/ui.js]` `chip-select` cards (reuse the perk card layout), rarity colour, stack pips, 6-slot HUD row.
+- `[MODIFY: src/net/coopNet.js]` `chipCard` / `chipPick` messages (same pattern as `card` / `pick`).
+- `[MODIFY: src/debug.js]` `__test__.grantChip(id)`, `__test__.forceChipDraft()`, so tests don't depend on random drafts.
+- `[NEW FILE: tests/chips.spec.js]` Afterimage spawns on dash; wave 1 clear -> draft -> pick -> effect on next dash; stacking and the 6 cap; `serialize()` round-trip.
+- `[TOUCH-ONLY-IF-NEEDED: src/perks.js]` Only if chips replace perks (decision 10).
+- `[TOUCH-ONLY-IF-NEEDED: src/synergies.js]` Only if decision 3 says rework.
+- `[TOUCH-ONLY-IF-NEEDED: src/vfx.js]` Afterimage and shockwave visuals, if no existing effect fits.
+- `[TOUCH-ONLY-IF-NEEDED: tests/nk-polish.spec.js]` Its shop tests already fail since the shop was removed in `a1dd4b1`; fix only once you say so.
+
+## 5. Baseline to confirm before M1
+
+The suite was not run in Phase 0. Last known: 310 tests passing on `37d93be`, plus the shop tests in `tests/nk-polish.spec.js` failing since `a1dd4b1`. M1 starts with `npm run build` and `npm test` to record the real baseline.
