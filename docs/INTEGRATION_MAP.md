@@ -158,3 +158,12 @@ Measured with a scripted run (a bot kills one enemy per ~1.1 s through waves 1-1
 - Debug: `__test__.addShards(n)`, `__test__.buyChipUnlock(id)`, `__test__.chipSave()`.
 - Tests: `tests/m4-unlocks.spec.js` (6). Full suite 378 passed, the same 7 pre-M1 failures.
 - Not in M4: unlock gates other than Shards (milestones, mastery), a Chip Lab entry on the main menu, co-op P2 chip HUD and drafts (M6).
+
+## M5 done (2026-12-05): JuiceBus, chip sounds, synergy stings
+
+- **`src/systems/JuiceBus.js`** (one per run, `GameScene.chipFx.juice`): `play(profile, { owner, x, y, pulse, color, hitstop })` turns a chip or synergy `juice` profile into hit-stop (`TimeController.triggerHitstop`, clamped to `MAX_HITSTOP_MS`), camera shake (the existing shake setting gates it), a sound (`audio.playChipSfx(sfxLayer)`) and a spark trail (`vfx.sparkBurst`). Trails count against `CHIP_VFX_BUDGET` (400) per player and release on a real-time timer, so hit-stop can't stall the budget; past it a burst is dropped, never queued. `sting(syn, owner)`: sound, hit-stop pulse and flash once per synergy per run (breaking and completing a pair again doesn't replay it).
+- **Sounds** (`CHIP_SFX` in `src/audio.js`): one short synth recipe per `sfxLayer` key (parry shock, skykiller, siphon, overvolt, glass, phantom, ion, aegis) and one shared `sting.*` arpeggio. Audio files: none.
+- **Wiring** (`src/chipEffects.js`): every chip's moment calls the bus: ghost spawn (trail, Prism Wake tints it), ghost hit (30 ms), shockwave, Aegis heal, Ion Siphon, Hazard Siphon absorb (element-tinted), Overvolt arc, Storm Echo arc, Skykiller (its stacked pulse overrides the profile's), Phantom detonation, Glass Ronin install, synergy activation.
+- Hit-stop values are unchanged from M2 (Phantom 240 ms, Skykiller up to 380 ms on the pulse); tune after a playtest.
+- Tests: `tests/m5-juice.spec.js` (4). Full suite 382 passed, the same 7 pre-M1 failures; slow-mo spec green.
+- Not in M5: per-synergy sting melodies (one shared arpeggio), Guest-side juice (M6), screen-reader/reduced-motion variants beyond the existing shake toggle.

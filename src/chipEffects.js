@@ -10,8 +10,9 @@
 // Time: hit-stop only (real time, clamped to MAX_HITSTOP_MS). No time scaling, ever.
 import { CONFIG } from './config.js';
 import {
-    CHIPS, CHIP_DAMAGE_UNIT, PERFECT_PARRY_MS, SHARDS_PER_BLOCKED, MAX_HITSTOP_MS, SYNERGY_HITSTOP_MS,
+    CHIPS, CHIP_SYNERGIES, CHIP_DAMAGE_UNIT, PERFECT_PARRY_MS, SHARDS_PER_BLOCKED, MAX_HITSTOP_MS,
 } from './data/chips.js';
+import { JuiceBus } from './systems/JuiceBus.js';
 
 // ----- Elements: a small tag on hazards, shots and shooters; no reactions -----
 export const ELEMENTS = Object.freeze({
@@ -42,6 +43,7 @@ const heroRect = (pl) => ({
 });
 const enemyBox = (e) => ({ x: e.sprite.x - e.width / 2, y: e.sprite.y - e.height / 2, w: e.width, h: e.height });
 const alive = (e) => e && !e.dead && e.sprite && e.sprite.active;
+const SYN = Object.fromEntries(CHIP_SYNERGIES.map((x) => [x.id, x]));
 
 export class ChipEffects {
     constructor(scene) {
@@ -52,6 +54,7 @@ export class ChipEffects {
         this.markGfx = scene.add.graphics().setDepth(14);
         this.stats = { ghostHits: 0, shockwaves: 0, absorbed: 0, chains: 0, marks: 0, detonations: 0, skyRefunds: 0, ionShards: 0, sheathes: 0 };
         this.lastSkyPulseAt = -Infinity;
+        this.juice = new JuiceBus(scene); // M5: every chip's hit-stop, shake, sound and trail
         this.handlers = {
             onDash: this.onDash, onParry: this.onParry, onHit: this.onHit,
             onKill: this.onKill, onWaveStart: this.onWaveStart, onSheathe: this.onSheathe,
@@ -103,6 +106,12 @@ export class ChipEffects {
         const E = ELEMENTS[element];
         this.scene.vfx.sparkBurst(pl.sprite.x, pl.sprite.y, E.color, 12);
         this.scene.vfx.floatText(pl.sprite.x, pl.sprite.y - 40, `${element.toUpperCase()} ${label}`, E.css, 14);
+    }
+
+    /** Hazard Siphon ate a shot or a hazard: the charge plus its sound and an element-tinted trail. */
+    absorb(pl, el, H) {
+        this.charge(pl, el, H.empowermentDurationMs, 'ABSORBED');
+        this.juice.play(CHIPS['hazard-siphon'].juice, { owner: pl, x: pl.sprite.x, y: pl.sprite.y, color: ELEMENTS[el].color });
     }
 
     applyElement(pl, e, el) {
@@ -160,8 +169,7 @@ export class ChipEffects {
         for (const e of mine) g.lineBetween(pl.sprite.x, pl.sprite.y, e.sprite.x, e.sprite.y);
         s.tweens.add({ targets: g, alpha: 0, duration: 260, onComplete: () => g.destroy() });
         s.cameras.main.flash(90, 185, 103, 255, false);
-        const J = CHIPS['phantom-sheathe'].juice;
-        this.freeze(J.hitstopMs + J.hitstopPulseMs);
+        this.juice.play(CHIPS['phantom-sheathe'].juice, { owner: pl, x: pl.sprite.x, y: pl.sprite.y, pulse: true });
         for (const e of mine) this.hit(pl, e, this.dmg(B.markDamage), pl.sprite.x);
         this.stats.detonations++;
         this.lastDetonation = { reason, marks: mine.length, at: s.runTime };
@@ -186,8 +194,7 @@ export class ChipEffects {
             const x = pl.sprite.x;
             const y = pl.sprite.y;
             s.vfx.landShock(x, y + CONFIG.PLAYER_HEIGHT / 2, radius, this.tint(pl));
-            const J = CHIPS['riposte-cascade'].juice;
-            s.cameras.main.shake(J.shakeMs, 0.003 * J.shakeAmp);
+            this.juice.play(CHIPS['riposte-cascade'].juice, { owner: pl, x, y });
             let caught = 0;
             for (const e of s.enemies.slice()) {
                 if (!alive(e) || Math.hypot(e.sprite.x - x, e.sprite.y - y) > radius + e.width / 2) continue;
@@ -203,6 +210,7 @@ export class ChipEffects {
                 const heal = perfect ? 10 : 5;
                 pl.hp = Math.min(pl.maxHp, pl.hp + heal);
                 s.vfx.floatText(x, y - 46, `+${heal} HP`, '#7dffb0', 14);
+                this.juice.play(SYN['aegis-drain'].juice, { owner: pl, x, y, hitstop: false });
             }
         }
         const I = this.b(pl, 'ion-siphon');
@@ -210,8 +218,8 @@ export class ChipEffects {
             const shards = Math.max(1, Math.round((amount || 0) * I.convertBlockedToFlux * SHARDS_PER_BLOCKED));
             s.addRunShards(shards);
             this.stats.ionShards += shards;
-            this.freeze(CHIPS['ion-siphon'].juice.hitstopMs);
             const el = kind === 'bullet' ? elementOfBullet(bullet) : elementOfEnemy(enemy);
+            this.juice.play(CHIPS['ion-siphon'].juice, { owner: pl, x: pl.sprite.x, y: pl.sprite.y });
             this.charge(pl, el, 4000, 'SIPHONED');
         }
     }
@@ -224,7 +232,7 @@ export class ChipEffects {
         const O = this.b(pl, 'overvolt-conduit');
         if (O && enemy) {
             const arcs = this.chain(pl, enemy, Math.round(O.chainTargets), O.chainRange, damage, { selfDamage: CHIPS['overvolt-conduit'].risk.selfDamagePerArc });
-            if (arcs) this.freeze(CHIPS['overvolt-conduit'].juice.hitstopMs);
+            if (arcs) this.juice.play(CHIPS['overvolt-conduit'].juice, { owner: pl, x: enemy.sprite.x, y: enemy.sprite.y });
         }
     }
 
@@ -239,7 +247,8 @@ export class ChipEffects {
         this.stats.skyRefunds++;
         const pulse = s.runTime - this.lastSkyPulseAt >= SKYKILLER_PULSE_GAP_MS;
         if (pulse) this.lastSkyPulseAt = s.runTime;
-        this.freeze(CHIPS['skykiller-protocol'].juice.hitstopMs + (pulse ? S.hitstopPulseMs : 0));
+        // The pulse length grows with stacks (behavior), so it overrides the profile's.
+        this.juice.play({ ...CHIPS['skykiller-protocol'].juice, hitstopPulseMs: S.hitstopPulseMs }, { owner: pl, x: pl.sprite.x, y: pl.sprite.y, pulse });
         s.vfx.jumpRing(pl.sprite.x, pl.sprite.y, this.tint(pl));
         // Skyfall Verdict: the air kill sets off every mark, one extra air dash per mark (up to 2).
         if (this.syn(pl, 'skyfall-verdict')) {
@@ -268,10 +277,10 @@ export class ChipEffects {
         if (id === 'glass-ronin' && result.first) {
             pl.maxHp = Math.max(1, Math.round(pl.maxHp * CHIPS['glass-ronin'].risk.maxHpMult));
             pl.hp = Math.min(pl.hp, pl.maxHp);
+            this.juice.play(CHIPS['glass-ronin'].juice, { owner: pl, x: pl.sprite.x, y: pl.sprite.y });
         }
         for (const syn of result.synergies) {
-            this.freeze(SYNERGY_HITSTOP_MS);
-            s.cameras.main.flash(120, 125, 249, 255, false);
+            this.juice.sting(syn, pl);
             s.vfx.floatText(pl.sprite.x, pl.sprite.y - 56, `SYNERGY · ${syn.name.toUpperCase()}`, '#7df9ff', 18);
         }
     }
@@ -317,6 +326,7 @@ export class ChipEffects {
             const w = CONFIG.PLAYER_WIDTH + 10;
             const h = CONFIG.PLAYER_HEIGHT;
             const g = this.scene.add.rectangle(pl.sprite.x, pl.sprite.y, w, h, color, 0.4).setStrokeStyle(2, color, 0.9).setDepth(8);
+            this.juice.play(prism ? SYN['prism-wake'].juice : CHIPS['afterimage-dash'].juice, { owner: pl, x: pl.sprite.x, y: pl.sprite.y, color, hitstop: false });
             this.ghosts.push({
                 pl, g, rect: { x: pl.sprite.x - w / 2, y: pl.sprite.y - h / 2, w, h },
                 born: this.scene.runTime, life: A.lifetimeMs, damage: this.dmg(A.afterimageDamage), hit: new Set(), element: prism,
@@ -341,10 +351,13 @@ export class ChipEffects {
                 this.stats.ghostHits++;
                 const res = this.hit(gh.pl, e, gh.damage, gh.rect.x + gh.rect.w / 2);
                 if (!res) continue;
+                this.freeze(CHIPS['afterimage-dash'].juice.hitstopMs);
                 if (gh.element && res !== 'kill') this.applyElement(gh.pl, e, gh.element); // Prism Wake
                 if (this.syn(gh.pl, 'storm-echo')) {
                     const O = this.b(gh.pl, 'overvolt-conduit');
-                    this.chain(gh.pl, e, 1, O ? O.chainRange : 140, gh.damage); // the echo's arc costs no HP
+                    if (this.chain(gh.pl, e, 1, O ? O.chainRange : 140, gh.damage)) { // the echo's arc costs no HP
+                        this.juice.play(SYN['storm-echo'].juice, { owner: gh.pl, x: e.sprite.x, y: e.sprite.y, hitstop: false });
+                    }
                 }
             }
         }
@@ -358,7 +371,7 @@ export class ChipEffects {
             if (!rects(pr, { x: b.sprite.x - b.size / 2, y: b.sprite.y - b.size / 2, w: b.size, h: b.size })) continue;
             b.sprite.setActive(false).setVisible(false); // the bullet loop drops inactive shots
             this.stats.absorbed++;
-            this.charge(pl, elementOfBullet(b), H.empowermentDurationMs, 'ABSORBED');
+            this.absorb(pl, elementOfBullet(b), H);
             return;
         }
         const bh = s.biomeHazards;
@@ -371,7 +384,7 @@ export class ChipEffects {
             if (!rects(pr, { x: r.x, y: r.y - 8, w: r.width, h: r.height + 16 })) continue;
             if (pl.chipCharge && pl.chipCharge.element === el && pl.chipCharge.until >= s.runTime) return; // already holding it
             this.stats.absorbed++;
-            this.charge(pl, el, H.empowermentDurationMs, 'ABSORBED');
+            this.absorb(pl, el, H);
             return;
         }
     }

@@ -25,6 +25,18 @@ const MUSIC_CHORDS = [
     { root: 98.0, tones: MAJOR },    // G
 ];
 
+/** One short synth recipe per chip sfxLayer key (src/data/chips.js juice profiles). */
+export const CHIP_SFX = {
+    'sfx.parry.shock': (a) => { a.tone({ freq: 220, freqEnd: 70, dur: 0.22, type: 'sawtooth', vol: 0.3 }); a.noise({ dur: 0.12, vol: 0.25, highpass: 400 }); },
+    'sfx.skykiller': (a) => a.tone({ freq: 660, freqEnd: 1320, dur: 0.18, type: 'square', vol: 0.18 }),
+    'sfx.siphon': (a) => a.sweep({ from: 1600, to: 300, dur: 0.22, vol: 0.22 }),
+    'sfx.overvolt': (a) => { a.noise({ dur: 0.08, vol: 0.3, highpass: 2500 }); a.tone({ freq: 1800, freqEnd: 900, dur: 0.08, type: 'square', vol: 0.12 }); },
+    'sfx.glass': (a) => [1760, 2349].forEach((f, i) => a.tone({ freq: f, dur: 0.25, type: 'triangle', vol: 0.16, at: i * 0.04 })),
+    'sfx.phantom': (a) => { a.tone({ freq: 90, freqEnd: 40, dur: 0.4, type: 'sawtooth', vol: 0.35 }); a.sweep({ from: 3000, to: 200, dur: 0.3, vol: 0.25 }); },
+    'sfx.ion': (a) => [880, 1175, 1760].forEach((f, i) => a.tone({ freq: f, dur: 0.1, type: 'triangle', vol: 0.15, at: i * 0.035 })),
+    'sfx.aegis': (a) => a.tone({ freq: 392, freqEnd: 784, dur: 0.25, type: 'sine', vol: 0.22 }),
+};
+
 export class SoundFX {
     constructor() {
         this.ctx = null;
@@ -350,6 +362,19 @@ export class SoundFX {
         [660, 880, 1320].forEach((f, i) => {
             this.tone({ freq: f, dur: 0.12, type: 'triangle', vol: 0.2, at: i * 0.06 });
         });
+    }
+
+    /** Protocol Chip sounds (M5): a sfxLayer or sting key from src/data/chips.js. Unknown keys are silent. */
+    playChipSfx(key) {
+        if (!this.canPlay()) return;
+        if (key && key.startsWith('sting.')) {
+            // Synergy sting: a rising fifth-and-octave arpeggio over a low hit.
+            this.tone({ freq: 110, freqEnd: 55, dur: 0.3, type: 'sawtooth', vol: 0.22 });
+            [523, 784, 1047, 1568].forEach((f, i) => this.tone({ freq: f, dur: 0.18, type: 'square', vol: 0.12, at: i * 0.055 }));
+            return;
+        }
+        const r = CHIP_SFX[key];
+        if (r) r(this);
     }
 
     playExplosion() {
