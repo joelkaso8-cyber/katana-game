@@ -51,6 +51,7 @@ test('post-wave chip draft: Player 1 picks, then Player 2 gets their own card', 
         window.__cards = [];
         g.events.on('skill-select', (d) => window.__cards.push({ owner: d.owner, wave: d.wave, n: d.offers.length }));
         window.__done = false;
+        for (const p of g.players) p.chipCredits = 1; // each earned by a level-up past the skills
         g.offerChips(3).then(() => { window.__done = true; });
         return { owner: g.skillOwner && g.skillOwner.slot, active: g.skillSelectActive };
     });

@@ -107,15 +107,19 @@ test.describe('ChipManager', () => {
 
 // ---------------------------------------------------------------- level-up draft
 
-test('level-ups past the 3 skills draft Protocol Chips: card, pick, HUD, save', async ({ page }) => {
+test('level-ups past the 3 skills earn a chip credit; the wave-clear draft spends it: card, pick, HUD, save', async ({ page }) => {
     const errors = trackErrors(page);
     await startRun(page, { chipsDraft: true });
     const card = await page.evaluate(() => {
         const g = window.__NEON.scene.getScene('Game');
         for (const id of Object.keys(g.player.skills)) g.player.skills[id] = true; // every skill taken
         g.gainXp(g.xpForNextLevel() - g.xp);
-        return { active: g.skillSelectActive, ids: (g.skillOffers || []).map((o) => o.id), paused: g.physics.world.isPaused, title: window.__NEON.scene.getScene('UI').skillContainer?.list?.[1]?.text };
+        const midFight = { active: g.skillSelectActive, credits: g.player.chipCredits }; // no card mid-fight
+        g.offerChips(1);
+        return { midFight, active: g.skillSelectActive, credits: g.player.chipCredits, ids: (g.skillOffers || []).map((o) => o.id), paused: g.physics.world.isPaused, title: window.__NEON.scene.getScene('UI').skillContainer?.list?.[1]?.text };
     });
+    expect(card.midFight).toEqual({ active: false, credits: 1 });
+    expect(card.credits).toBe(0);
     expect(card.active).toBe(true);
     expect(card.ids).toHaveLength(3);
     for (const id of card.ids) expect(id.startsWith('chip:')).toBe(true);

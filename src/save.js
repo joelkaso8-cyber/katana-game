@@ -22,7 +22,7 @@
 // progress.perStage, bestiary, runs { dailyBest, dailyActive }, deaths.byStage and
 // settings. unlockedCharacters (v2) became unlocks.characters.
 // Unlocks: item i of STAGE_ORDER / CHARACTER_ORDER / WEAPON_ORDER (i >= 1) is free once
-// stage i - 1 is completed (wave 30), or bought with Shards (unlockPrice); no double gate.
+// stage i - 1 is completed (wave 30); stages are never bought (rebalance), heroes and weapons also with Shards.
 // migrateSave() runs on boot: v1 -> v2 -> v3, idempotent, never touching a v1 key.
 // A record that doesn't parse is copied to save_backup_<ISO date> (at most 3 kept,
 // none older than 7 days), logged with console.error, and replaced by a fresh v3 save.
@@ -49,7 +49,6 @@ export const CORRUPTION_MAX = 10;
 
 // ----- v3 unlock order (Order B): the ordered stage list is BIOME_OPTIONS -----
 export const STAGE_ORDER = BIOME_OPTIONS.map((o) => o.id);
-export const STAGE_PRICE = 500; // Shards for a stage bought instead of earned
 const UNLOCK_LISTS = { stages: STAGE_ORDER, characters: CHARACTER_ORDER, weapons: CONFIG.WEAPON_ORDER };
 const STARTERS = { stages: DEFAULT_BIOME_OPTION_ID, characters: DEFAULT_CHARACTER, weapons: CONFIG.DEFAULT_WEAPON };
 // What a v2 player could use without unlocking it; kept on migration so nobody loses it.
@@ -789,7 +788,7 @@ export function gatingStage(kind, id) {
 
 /** The Shard price of an item (null when it can't be bought). */
 export function unlockPrice(kind, id) {
-    if (kind === 'stages') return STAGE_ORDER.includes(id) ? STAGE_PRICE : null;
+    if (kind === 'stages') return null; // rebalance: a stage is earned by clearing the one before it, never bought
     if (kind === 'characters') return CHARACTERS[id]?.unlock?.shards ?? null;
     if (kind === 'weapons') return CONFIG.WEAPONS[id]?.cost || null;
     return null;

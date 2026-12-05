@@ -70,11 +70,11 @@ test('fresh save: every v3 key at its default; only KAZE, KATANA and CAMPAIGN ar
     expect(r.equipClaymore).toBe(false);
     expect(r.pickRooftops).toBe(false);
     expect(r.forged).toMatchObject({ characterId: 'KAZE', weaponId: 'KATANA', biomeId: 'CAMPAIGN', mode: 'campaign' });
-    expect(r.labels).toEqual(['Complete CAMPAIGN OR 500 Shards', 'Complete CAMPAIGN OR 300 Shards', 'Complete CAMPAIGN OR 150 Shards']);
+    expect(r.labels).toEqual(['Complete CAMPAIGN', 'Complete CAMPAIGN OR 450 Shards', 'Complete CAMPAIGN OR 200 Shards']);
     expect(errors).toEqual([]);
 });
 
-test('unlocks: Shards buy without the stage, the stage opens without Shards (no double gate)', async ({ page }) => {
+test('unlocks: Shards buy heroes without the stage; stages are earned only, never bought', async ({ page }) => {
     const errors = watchErrors(page);
     await boot(page);
     const r = await page.evaluate(async () => {
@@ -82,22 +82,23 @@ test('unlocks: Shards buy without the stage, the stage opens without Shards (no 
         const s = save.loadSave();
         s.currency.shards = 600;
         save.writeSave(s);
-        const bought = save.buyUnlock('stages', 'NEON_ROOFTOPS');
+        const stage = save.buyUnlock('stages', 'NEON_ROOFTOPS'); // no price: refused, nothing spent
+        const bought = save.buyUnlock('characters', 'VEX'); // 450
         const left = save.getShards();
-        const poor = save.buyUnlock('characters', 'NYX'); // 800 > 100
-        const owned = save.buyUnlock('stages', 'NEON_ROOFTOPS');
+        const poor = save.buyUnlock('characters', 'NYX'); // 1200 > 150
+        const owned = save.buyUnlock('characters', 'VEX');
         // Stage progress: wave 30 of CAMPAIGN opens stage, hero and weapon 2 for free.
         const p = save.loadSave();
         p.progress.perStage.CAMPAIGN = { bestWave: 30, bossesDefeated: [], wardensDefeated: [] };
         const added = save.checkUnlocks(p);
         save.writeSave(p);
         const after = save.loadSave();
-        return { bought, left, poor, owned, added, shardsAfter: after.currency.shards, unlocks: after.unlocks };
+        return { stage, bought, left, poor, owned, added, shardsAfter: after.currency.shards, unlocks: after.unlocks };
     });
-    expect(r).toMatchObject({ bought: 'bought', left: 100, poor: 'poor', owned: 'owned', shardsAfter: 100 });
+    expect(r).toMatchObject({ stage: 'poor', bought: 'bought', left: 150, poor: 'poor', owned: 'owned', shardsAfter: 150 });
     expect(r.added).toEqual([
-        { kind: 'characters', id: 'VEX' }, { kind: 'weapons', id: 'HEAVY_CLAYMORE' },
-    ]); // NEON_ROOFTOPS was already bought
+        { kind: 'stages', id: 'NEON_ROOFTOPS' }, { kind: 'weapons', id: 'HEAVY_CLAYMORE' },
+    ]); // VEX was already bought
     expect(r.unlocks).toMatchObject({ characters: ['KAZE', 'VEX'], weapons: ['KATANA', 'HEAVY_CLAYMORE'], stages: ['CAMPAIGN', 'NEON_ROOFTOPS'] });
     expect(errors).toEqual([]);
 });

@@ -110,6 +110,7 @@ test('after a cleared wave a seeded chip draft appears, pauses the run, and reso
     const shown = await page.evaluate(() => {
         const g = window.__NEON.scene.getScene('Game');
         window.__done = false;
+        g.player.chipCredits = 1; // earned by a level-up past the skills
         g.offerChips(1).then(() => { window.__done = true; });
         return { active: g.skillSelectActive, paused: g.physics.world.isPaused, ids: g.skillOffers.map((o) => o.id) };
     });

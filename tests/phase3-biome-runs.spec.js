@@ -89,7 +89,7 @@ test('wave 10 is the biome Warden from maps.js; clearing it continues to wave 11
         const { MAPS } = await import('/src/data/maps.js');
         const b = window.__NEON.scene.getScene('Game').boss;
         const W = MAPS.SKY_TEMPLE.biomeWarden;
-        return { name: b.name, hp: b.maxHp, warden: b.isWarden, id: b.wardenId, expected: { name: W.name, hp: W.hp, id: W.id } };
+        return { name: b.name, hp: b.maxHp, warden: b.isWarden, id: b.wardenId, expected: { name: W.name, hp: Math.round(W.hp * 1.75), id: W.id } }; // BOSS_HP_MULT
     });
     expect(boss).toMatchObject({ name: boss.expected.name, hp: boss.expected.hp, warden: true, id: boss.expected.id });
     await clearWave(page);
@@ -138,7 +138,7 @@ test('the wave-30 boss opens the exit portal; stepping in ends the run: BIOME CL
             trueEnding: window.__NEON.scene.getScene('Game').trueEnding,
         };
     });
-    expect(hp).toBe(80); // Dr. Vance, the cadence's wave-30 boss
+    expect(hp).toBe(140); // Dr. Vance (80 x BOSS_HP_MULT), the cadence's wave-30 boss
     expect(out.trueEnding).toBe(false); // the story ending stays the campaign's
     expect(out.victory).toBe(true);
     expect(out.texts).toContain('BIOME CLEAR');
@@ -183,7 +183,7 @@ test('Endless Rotation swaps biome after each Warden: ledges, gravity, banner an
         const { MAPS } = await import('/src/data/maps.js');
         const b = window.__NEON.scene.getScene('Game').boss;
         const W = MAPS.SUBTERRANEAN_REACTOR.biomeWarden;
-        return { id: b.wardenId, hp: b.maxHp, expected: W.hp + W.hpPerCycle };
+        return { id: b.wardenId, hp: b.maxHp, expected: Math.round((W.hp + W.hpPerCycle) * 1.75) };
     });
     expect(boss.id).toBe('CORE_FORGEMASTER');
     expect(boss.hp).toBe(boss.expected);

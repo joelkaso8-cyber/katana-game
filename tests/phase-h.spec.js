@@ -159,7 +159,7 @@ test('late waves spawn in game: stage themes, scaled Phantom, Warden Prime and f
         const g = window.__NEON.scene.getScene('Game');
         return { phantom: g.boss instanceof PhantomEnemy, hp: g.boss.maxHp, theme: g.arena.theme.name };
     });
-    expect(w20).toEqual({ phantom: true, hp: 70, theme: 'DATA VAULT' });
+    expect(w20).toEqual({ phantom: true, hp: 123, theme: 'DATA VAULT' });
 
     await forceWave(page, 24);
     const w25 = await page.evaluate(async () => {
@@ -170,7 +170,7 @@ test('late waves spawn in game: stage themes, scaled Phantom, Warden Prime and f
             name: g.boss.name, hp: g.boss.maxHp, theme: g.arena.theme.name,
         };
     });
-    expect(w25).toEqual({ boss: true, name: 'WARDEN PRIME', hp: 60, theme: 'CHRONOS CORE' });
+    expect(w25).toEqual({ boss: true, name: 'WARDEN PRIME', hp: 105, theme: 'CHRONOS CORE' });
 
     await forceWave(page, 28);
     const w29 = await page.evaluate(() => ({

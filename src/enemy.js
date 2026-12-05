@@ -1,7 +1,7 @@
 import { rand } from './systems/Rng.js';
 import Phaser from 'phaser';
 import { CONFIG } from './config.js';
-import { waveParams, attackCooldownMs, telegraphMs } from './waves.js';
+import { waveParams, attackCooldownMs, telegraphMs, ENEMY_HP_MULT } from './waves.js';
 import { Bullet } from './bullet.js';
 import { audio } from './audio.js';
 
@@ -421,7 +421,7 @@ export class BossEnemy {
     fire(player) {
         const aim = Math.atan2(player.sprite.y - this.sprite.y, player.sprite.x - this.sprite.x);
         // Phase 2: every second shot is a 3-shot fan (all parryable).
-        const fan = this.phase2 && this.fireChain++ % 2 === 1;
+        const fan = this.phase3 || (this.phase2 && this.fireChain++ % 2 === 1); // phase 3: every shot
         for (const k of fan ? [-1, 0, 1] : [0]) {
             const nx = Math.cos(aim + k * CONFIG.BOSS_P2_FAN_ANGLE);
             const ny = Math.sin(aim + k * CONFIG.BOSS_P2_FAN_ANGLE);
@@ -443,6 +443,16 @@ export class BossEnemy {
     /** Starts phase 2 once, the first time a surviving hit leaves the boss at or under phasePct. */
     checkPhase2() {
         if (this.canPhase2 && !this.phase2 && this.hp > 0 && this.hp <= this.maxHp * this.phasePct) this.enterPhase2();
+        if (this.canPhase2) this.checkPhase3();
+    }
+
+    /** Phase 3 (hover bosses only, at BOSS_P3_PCT): fire 20% sooner again and every shot is a fan. */
+    checkPhase3() {
+        if (this.kind !== 'guardian' || !this.phase2 || this.phase3 || this.hp <= 0 || this.hp > this.maxHp * CONFIG.BOSS_P3_PCT) return;
+        this.phase3 = true;
+        this.fireInterval = attackCooldownMs(this.fireInterval, CONFIG.BOSS_P3_COOLDOWN_MULT);
+        this.fireTimer = Math.min(this.fireTimer, this.fireInterval);
+        this.phase2Cue(CONFIG.BOSS_P3_TINT, 220, 0.007);
     }
 
     /** Hover bosses: attacks come 22% sooner (never under the cooldown floor). */
@@ -1312,10 +1322,10 @@ export function tickEliteShield(enemy, deltaMs) {
     if (enemy.shieldIdleMs >= CONFIG.ELITE_SHIELD_REGEN_MS) enemy.shieldHp = enemy.shieldMax;
 }
 
-/** HP multiplier for a regular enemy on waveIndex n: waveDifficulty x the onboarding hpScale. */
+/** HP multiplier for a regular enemy on waveIndex n: waveDifficulty x the onboarding hpScale x ENEMY_HP_MULT. */
 export function waveHpMult(n) {
     const p = waveParams(n + 1);
-    return p.difficulty * p.hpScale;
+    return p.difficulty * p.hpScale * ENEMY_HP_MULT;
 }
 
 /** Scaled HP: rounded up (never below 1), so onboarding never takes a hit off a 2-HP enemy. */

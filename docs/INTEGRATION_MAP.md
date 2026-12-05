@@ -193,3 +193,13 @@ Measured with a scripted run (a bot kills one enemy per ~1.1 s through waves 1-1
 - **Migration matrix** (`tests/m8-collection.spec.js`): v1 loose keys, v2, v3, v4 from M2-M7 without `sigils`, and v4 with junk chip data all read as v4 with every chip key, the starters open, known data kept, junk dropped, and a second boot is a no-op.
 - **Golden path** (same file): a non-automated browser plays menu -> Loadout -> Chip Lab purchase -> deploy -> wave 1 with dialogue, perk card and chip draft taken by key -> death -> the share code decodes to the run's seed and build -> hold J reruns.
 - Full suite 401 passed, the same 7 pre-M1 failures. Protocol Chips M1-M8 are complete.
+
+## Rebalance (roguelike difficulty)
+
+- `src/waves.js`: `ENEMY_HP_MULT` 1.75 (in `waveHpMult`, enemy.js), `ENEMY_DAMAGE_MULT` 1.25 (in `waveDamageMult`), `BOSS_HP_MULT` 1.75 (every boss and Warden, `spawnBoss`). Onboarding `hpScale` 1, `POST_BOSS_HEAL_FRACTION` 0.15.
+- Hover bosses (`kind === 'guardian'`) get phase 3 at `BOSS_P3_PCT` 0.25: fire x0.8 and every shot a fan (`checkPhase3`, enemy.js). Phantom and Vance keep their own phases.
+- Chip drafts: a level-up past the 3 skills earns `owner.chipCredits` (`earnChipCredit`), and the post-wave draft (`offerChipsTo`) spends one. No mid-fight chip cards; still once per wave.
+- Stages: `unlockPrice('stages')` is null, so a stage only opens by clearing the one before it. Heroes x1.5 and weapons about x1.33-1.5 in Shards.
+- XP: `XP_LEVEL_GROWTH` 1.2, `XP_BASE_COST` 5, tune-xp window [0.30, 0.40] (level 14 by W20). XP was already paid on kill; the ground gems are Shards.
+- Heals: market 25%, Salvage patch 15%.
+- Test: `tests/rebalance.spec.js`.

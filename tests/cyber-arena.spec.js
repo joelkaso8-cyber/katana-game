@@ -92,7 +92,7 @@ async function tapKey(page, key) {
 test('registries: the new heroes, weapons, abilities and maps are wired with their data', () => {
     for (const id of NEW_HEROES) {
         expect(CHARACTER_ORDER).toContain(id);
-        expect(CHARACTERS[id].unlock).toEqual({ shards: { SWORDSMAN: 1100, CYBER_NINJA: 1200 }[id] }); // save v3: bought or earned
+        expect(CHARACTERS[id].unlock).toEqual({ shards: { SWORDSMAN: 1650, CYBER_NINJA: 1800 }[id] }); // save v3: bought or earned
         expect(CHARACTERS[id].art.file).toMatch(/^assets\/characters\//);
     }
     // Brief: Swordsman 200 ms parry / x0.9 damage taken; Cyber Ninja 150 ms / x1.1, faster, shorter dash.
@@ -105,7 +105,7 @@ test('registries: the new heroes, weapons, abilities and maps are wired with the
 
     for (const id of NEW_WEAPONS) {
         expect(WEAPON_ORDER).toContain(id);
-        expect(WEAPONS[id].cost).toBe({ NEON_KATANA: 200, CHRONO_BLADE: 250, GRAVITY_DAGGER: 300 }[id]);
+        expect(WEAPONS[id].cost).toBe({ NEON_KATANA: 300, CHRONO_BLADE: 400, GRAVITY_DAGGER: 450 }[id]);
     }
     // Reach 80 > 64 > 44, damage 14 > 10 > 6, cooldown 320 > 220 > 120 (relative), hit-stop 55 > 40 > 25.
     const W = (id) => WEAPONS[id];
@@ -157,7 +157,7 @@ test('save v3: the Cyber Arena heroes and blades are locked on a fresh save, wit
             saved: lo.saveLoadout({ character: 'SWORDSMAN', weapon: 'GRAVITY_DAGGER', ability: 'DEFLECT', biome: 'NEON_DOJO' }),
         };
         const s = save.loadSave();
-        s.currency.shards = 1100;
+        s.currency.shards = 1650;
         save.writeSave(s);
         out.bought = save.acquireCharacter('SWORDSMAN');
         out.after = { owns: save.ownsCharacter('SWORDSMAN'), shards: save.getShards(), select: save.selectCharacter('SWORDSMAN') };
@@ -167,7 +167,7 @@ test('save v3: the Cyber Arena heroes and blades are locked on a fresh save, wit
     expect(r.owns).toEqual([false, false, false]);
     expect(r.earned).toBe(false);
     expect(r.weapons).toEqual([false, false, false, false]);
-    expect(r.labels).toEqual(['Complete DATA SPIRE OR 1100 Shards', 'Complete SKY TEMPLE OR 200 Shards']);
+    expect(r.labels).toEqual(['Complete DATA SPIRE OR 1650 Shards', 'Complete SKY TEMPLE OR 300 Shards']);
     expect(r.select).toBeNull();
     expect(r.poor).toBe('poor');
     for (const id of NEW_HEROES) expect(r.avail.character[id]).toBe(false);
@@ -241,7 +241,7 @@ test('Deflect: parry beats i-frames, shots fly back, a melee attacker is stunned
     expect(after.parrying).toBe(false);
     expect(after.gateIframes).toBe('immune');
     expect(after.landed).toBe(true);
-    expect(after.dealt).toBe(11);
+    expect(after.dealt).toBe(14.3); // round(10 x waveDamageMult(1) 1.25 x 1.04) x 1.1
     // The hit's spark burst + hit-stop run on the next frame (justDamaged).
     await step(page, 1);
     expect(await page.evaluate(() => window.__NEON.scene.getScene('Game').timeController.isInHitstop())).toBe(true);

@@ -14,9 +14,9 @@ test('XP by tier: grunt 1, elite 4, warden 15, boss 25', () => {
     expect(xpTier({ type: 'boss' })).toBe('boss');
 });
 
-test('level cost = round(base x 1.35^(L - 1)), at least 1; capped at level 20', () => {
+test('level cost = round(base x 1.2^(L - 1)), at least 1; capped at level 20', () => {
     for (let l = 1; l < XP_LEVEL_CAP; l++) {
-        expect(levelCost(l), `level ${l}`).toBe(Math.max(1, Math.round(XP_BASE_COST * Math.pow(1.35, l - 1))));
+        expect(levelCost(l), `level ${l}`).toBe(Math.max(1, Math.round(XP_BASE_COST * Math.pow(1.2, l - 1))));
         expect(xpToReach(l + 1) - xpToReach(l)).toBe(levelCost(l));
     }
     expect(xpToReach(1)).toBe(0);
@@ -25,11 +25,11 @@ test('level cost = round(base x 1.35^(L - 1)), at least 1; capped at level 20', 
     expect(levelForXp(1e9)).toBe(XP_LEVEL_CAP);
 });
 
-test('tune-xp: W1-20 XP at a beginner pace lands in [0.85, 0.90] of the cost to the cap (exit 0)', () => {
+test('tune-xp: W1-20 XP at a beginner pace lands in [0.30, 0.40] of the cost to the cap (exit 0)', () => {
     const out = execFileSync(process.execPath, ['scripts/tune-xp.js'], { encoding: 'utf8' });
     const ratio = Number(out.match(/ratio ([\d.]+)/)[1]);
-    expect(ratio).toBeGreaterThanOrEqual(0.85);
-    expect(ratio).toBeLessThanOrEqual(0.9);
+    expect(ratio).toBeGreaterThanOrEqual(0.3);
+    expect(ratio).toBeLessThanOrEqual(0.4);
     expect(out).toContain('OK');
 });
 

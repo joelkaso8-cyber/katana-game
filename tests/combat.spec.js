@@ -208,10 +208,10 @@ test('control: an unparried bullet hits the player for its damage', async ({ pag
     expect(await stepUntil(page, '!g.bullets.includes(window.__bullet)', 60)).toBeGreaterThan(0);
     const s = await page.evaluate(() => {
         const g = window.__NEON.scene.getScene('Game');
-        return { hp: g.player.hp, mult: g.player.damageTakenMult, deflected: window.__bullet.deflected };
+        return { hp: g.player.hp, mult: g.player.damageTakenMult, wave: g.waveDamageMult, deflected: window.__bullet.deflected };
     });
     expect(s.deflected).toBe(false);
-    expect(s.hp).toBeCloseTo(shot.hp - shot.damage * s.mult, 6);
+    expect(s.hp).toBeCloseTo(shot.hp - Math.round(shot.damage * s.wave) * s.mult, 6);
     expect(errors).toEqual([]);
 });
 

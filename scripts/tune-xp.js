@@ -1,5 +1,5 @@
 // Order B, Commit 2: checks the kill-only XP curve against a beginner's run of campaign
-// waves 1-20 and exits non-zero when cumulative XP is outside [0.85, 0.90] of the XP
+// waves 1-20 and exits non-zero when cumulative XP is outside [0.30, 0.40] of the XP
 // needed to reach the level cap. `npm run tune-xp` (also run by `npm test` as pretest).
 //
 // Beginner pace (documented assumptions):
@@ -17,7 +17,7 @@ import { XP_BY_TIER, XP_BASE_COST, XP_LEVEL_CAP, XP_LEVEL_GROWTH, xpToReach, lev
 const LAST_WAVE = 20;
 const SECONDS_PER_KILL = 3;
 const PARRY_SHARE = 0.25;
-const WINDOW = [0.85, 0.9];
+const WINDOW = [0.3, 0.4]; // rebalance: slow leveling (about level 14 by W20)
 
 function fightKills(wave) {
     const def = CONFIG.WAVES[wave - 1];

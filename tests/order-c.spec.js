@@ -739,7 +739,7 @@ test('shard target: the cheapest locked item a Shard purchase opens; the bar is 
     expect(r.locked.cost).toBe(r.cheapestWeapon);
     expect(r.half).toBeCloseTo(0.5, 9);
     expect(r.over).toBe(1);
-    expect(r.stage).toMatchObject({ kind: 'stages', id: 'NEON_ROOFTOPS', cost: 500 });
+    expect(r.stage).toBe(null); // stages are earned, never a Shard target
 });
 
 test('run summary on Game Over: wave, time, Perfect Parries, max combo, Shards earned, upgrade icons and the Shard bar', async ({ page }) => {

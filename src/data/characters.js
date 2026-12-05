@@ -67,7 +67,7 @@ export const CHARACTERS = {
             // The refund triggers at most once per dash, on the first enemy crossed.
             params: { trailDamageMult: 0.5, trailLifeMs: 600, trailRadius: 28, dashCooldownRefund: 0.5 },
         },
-        unlock: { shards: 300 },
+        unlock: { shards: 450 },
     },
     TITAN_X: {
         id: 'TITAN_X',
@@ -87,7 +87,7 @@ export const CHARACTERS = {
             hooks: ['onDamaged'],
             params: { every: 3, radius: 140, knockback: 420, lift: -200, damage: 1 },
         },
-        unlock: { shards: 500 },
+        unlock: { shards: 750 },
     },
     NYX: {
         id: 'NYX',
@@ -106,7 +106,7 @@ export const CHARACTERS = {
             hooks: ['onParry'],
             params: { abilityCooldownCutSec: 1.5 },
         },
-        unlock: { shards: 800 },
+        unlock: { shards: 1200 },
     },
     PHANTOM: {
         id: 'PHANTOM',
@@ -126,7 +126,7 @@ export const CHARACTERS = {
             // Once per Void Step.
             params: { windowMs: 1500, refund: 0.5 },
         },
-        unlock: { shards: 600 },
+        unlock: { shards: 900 },
     },
     VOLT: {
         id: 'VOLT',
@@ -145,7 +145,7 @@ export const CHARACTERS = {
             hooks: ['onHit'],
             params: { every: 4, range: 180, damage: 1 },
         },
-        unlock: { shards: 700 },
+        unlock: { shards: 1050 },
     },
     RAZE: {
         id: 'RAZE',
@@ -164,7 +164,7 @@ export const CHARACTERS = {
             hooks: ['onDash'],
             params: { fuseMs: 600, radius: 80, damage: 1, knockback: 260 },
         },
-        unlock: { shards: 900 },
+        unlock: { shards: 1350 },
     },
     WRAITH: {
         id: 'WRAITH',
@@ -183,7 +183,7 @@ export const CHARACTERS = {
             hooks: ['onParry'],
             params: { deflectDamageMult: 2 },
         },
-        unlock: { shards: 1000 },
+        unlock: { shards: 1500 },
     },
     SWORDSMAN: {
         id: 'SWORDSMAN',
@@ -204,7 +204,7 @@ export const CHARACTERS = {
             hooks: ['onDamaged'],
             params: { damageTakenMult: 0.9, parryWindowMs: 200 },
         },
-        unlock: { shards: 1100 },
+        unlock: { shards: 1650 },
     },
     CYBER_NINJA: {
         id: 'CYBER_NINJA',
@@ -225,6 +225,6 @@ export const CHARACTERS = {
             hooks: ['onDash'],
             params: { damageTakenMult: 1.1, parryWindowMs: 150 },
         },
-        unlock: { shards: 1200 },
+        unlock: { shards: 1800 },
     },
 };

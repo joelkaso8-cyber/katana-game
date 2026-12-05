@@ -135,9 +135,9 @@ test('hooks: a bullet parry, a deflected hit and a hit taken carry source, amoun
         { name: 'onParry', kind: 'bullet', enemy: null, amount: out.bulletDmg },
         { name: 'onDamaged', amount: out.bulletDmg, blocked: true, source: 'bullet' },
         { name: 'onHit', damage: 1, source: 'deflect', comboStep: null, result: 'hit' },
-        { name: 'onDamaged', amount: 10, blocked: false, source: 'melee' },
+        { name: 'onDamaged', amount: 13, blocked: false, source: 'melee' }, // 10 x waveDamageMult(1)
     ]);
-    expect(out.legacy).toEqual([10]); // blocked hits never reach the old 'player-damaged' listeners
+    expect(out.legacy).toEqual([13]); // blocked hits never reach the old 'player-damaged' listeners
     expect(out.gone).toBe(true);
     expect(out.deflectedBy).toBe(true);
     expect(errors).toEqual([]);

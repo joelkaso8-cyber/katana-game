@@ -79,7 +79,7 @@ test('Armory: unlocking TWIN_DAGGERS persists across a scene restart and a reloa
     await page.addInitScript(() => {
         Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false, configurable: true });
     });
-    await seed(page, { [INTRO_SEEN]: '1', [SHARDS]: '200' });
+    await seed(page, { [INTRO_SEEN]: '1', [SHARDS]: '250' }); // TWIN KUNAI costs 200
     await page.goto('/');
     await page.waitForFunction(() => window.__NEON?.scene?.isActive('MenuScene') && !!window.__NEON.scene.getScene('MenuScene').armoryBtn);
 
@@ -109,7 +109,7 @@ test('Armory: unlocking TWIN_DAGGERS persists across a scene restart and a reloa
         const m = window.__NEON.scene.getScene('MenuScene');
         return { msg: m.armory.msg.text, owned: JSON.parse(localStorage.getItem('neon_katana_save_v2')).unlocks.weapons.includes('HEAVY_CLAYMORE') };
     });
-    expect(poor.msg).toContain(': Complete CAMPAIGN OR 150 Shards');
+    expect(poor.msg).toContain(': Complete CAMPAIGN OR 200 Shards');
     expect(poor.owned).toBe(false);
 
     // Escape closes the panel; SPACE opens the Loadout screen (Phase 2), ENTER deploys with the daggers.
@@ -222,7 +222,7 @@ test('wave 10 is the NEON SENTINEL Warden; wave 20 spawns the Chronos Phantom; w
         };
     });
     expect(w20).toEqual({
-        phantom: true, kind: 'phantom', plainBoss: false, hp: 70,
+        phantom: true, kind: 'phantom', plainBoss: false, hp: 123,
         name: 'CHRONOS PHANTOM', bar: 'CHRONOS PHANTOM', barVisible: true,
     });
 

@@ -14,6 +14,10 @@ export const WAVE_COUNT = 30;
 export const BOSS_WAVES = Object.freeze([5, 15, 20, 25, 30]);
 export const W10_WARDEN_WAVE = 10;
 export const BASE_DIFFICULTY = 1.0;
+// Roguelike rebalance (2026-12-05): one lever each, on top of the wave curves below.
+export const ENEMY_HP_MULT = 1.75;    // regular enemies: a W1 rusher takes ~4 base hits, a W30 one ~10
+export const ENEMY_DAMAGE_MULT = 1.25; // regular enemies' hits (a 20 rusher hit lands for 25 on W1)
+export const BOSS_HP_MULT = 1.75;     // campaign bosses, the Phantom, Dr. Vance and every Warden
 
 // Three tiers: waves 1-10 teach, 11-20 build, 21-30 peak. Each wave adds its tier's
 // growth (enemy HP only) and speedGrowth, so later tiers climb slower: HP never turns
@@ -41,7 +45,7 @@ export const AGGRESSION_BANDS = Object.freeze([
 // any wave, so every attack still reads and can be parried.
 export const ATTACK_COOLDOWN_FLOOR_MS = 400;
 export const TELEGRAPH_FLOOR_MS = 300;
-export const POST_BOSS_HEAL_FRACTION = 0.25;
+export const POST_BOSS_HEAL_FRACTION = 0.15;
 // Every boss wave but the last heals on clear (the last one ends the stage).
 export const POST_BOSS_HEAL_WAVES = Object.freeze(BOSS_WAVES.slice(0, -1));
 
@@ -51,7 +55,7 @@ export const ENEMY_WEIGHTS = Object.freeze({ grunt: 1, elite: 3, warden: 8 });
 // Waves 1-4: short, readable fights with a snappy cadence.
 export const ONBOARDING = Object.freeze({
     lastWave: 4,
-    hpScale: 0.6,
+    hpScale: 1,           // no HP discount any more (the rebalance): small budgets keep waves 1-4 short
     enemyBudget: 8,
     maxConcurrent: 6,
     maxElites: 1,
@@ -95,8 +99,8 @@ function bandSum(wave, key) {
     return total;
 }
 
-/** Damage multiplier on a regular enemy's hit: 1 on W1, 1.06 on W5, 1.16 on W15, 1.235 on W30. */
-export const waveDamageMult = (wave) => 1 + bandSum(wave, 'damage');
+/** Damage multiplier on a regular enemy's hit: ENEMY_DAMAGE_MULT x (1 on W1, 1.06 on W5, 1.16 on W15, 1.235 on W30). */
+export const waveDamageMult = (wave) => ENEMY_DAMAGE_MULT * (1 + bandSum(wave, 'damage'));
 
 /** Attack-cooldown multiplier: 1 through W5, 0.75 on W15, 0.70 on W25, 0.675 on W30 (the 400 ms floor still applies). */
 export const waveCooldownMult = (wave) => 1 - bandSum(wave, 'cooldown');

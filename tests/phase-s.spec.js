@@ -282,7 +282,7 @@ test('unlocks (save v3): stage progress or Shards, not kills; buying charges onc
         clear('NEON_ROOFTOPS');
         out.titan = m.syncCharacterUnlocks();
         out.afterStages = m.getCharacterState();
-        edit((s) => { s.currency.shards = 900; });
+        edit((s) => { s.currency.shards = 1300; }); // NYX costs 1200
         out.buy = m.acquireCharacter('NYX');
         out.shardsAfterBuy = m.getShards();
         out.again = m.acquireCharacter('NYX');
@@ -357,7 +357,7 @@ test('Characters panel: K opens it, 1-8 pick, ESC closes with the 150 ms lock (c
     await page.keyboard.press('k');
     let s = await menu();
     expect(s.modal).toBe('characters');
-    expect(s.states).toEqual(['SELECTED', 'SELECT', 'BUY  ◆ 500', 'BUY  ◆ 800', 'BUY  ◆ 600', 'BUY  ◆ 700', 'BUY  ◆ 900', 'BUY  ◆ 1000', 'SELECT', 'SELECT']);
+    expect(s.states).toEqual(['SELECTED', 'SELECT', 'BUY  ◆ 750', 'BUY  ◆ 1200', 'BUY  ◆ 900', 'BUY  ◆ 1050', 'BUY  ◆ 1350', 'BUY  ◆ 1500', 'SELECT', 'SELECT']);
     await page.keyboard.press('2');
     s = await menu();
     expect(s.label).toBe('HERO · VEX');

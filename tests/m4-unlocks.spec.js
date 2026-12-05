@@ -178,6 +178,6 @@ test('Salvage picks: Shards go to the run, the patch heals; the card says why th
         g.applySkill('salvage:patch', g.player);
         return { healed: g.player.hp - before, max: g.player.maxHp };
     });
-    expect(hp.healed).toBeCloseTo(hp.max * 0.2, 5);
+    expect(hp.healed).toBeCloseTo(hp.max * 0.15, 5);
     expect(errors).toEqual([]);
 });

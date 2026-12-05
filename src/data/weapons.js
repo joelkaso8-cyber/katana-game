@@ -47,7 +47,7 @@ export const WEAPONS = {
     HEAVY_CLAYMORE: {
         id: 'HEAVY_CLAYMORE',
         name: 'HEAVY NODACHI',
-        cost: 150,
+        cost: 200,
         blurb: 'Slow, wide cleave. Breaks shields, returns bullets doubled.',
         damage: 1.5, reach: 1.4, cooldown: 1.3, knockback: 1.4, tint: 0xff8a5a, comboGain: 1, moveSpeed: 1,
         comboChain: [
@@ -66,7 +66,7 @@ export const WEAPONS = {
     TWIN_DAGGERS: {
         id: 'TWIN_DAGGERS',
         name: 'TWIN KUNAI',
-        cost: 150,
+        cost: 200,
         blurb: 'Rapid flurry. Every third hit throws a piercing kunai.',
         damage: 0.65, reach: 0.85, cooldown: 0.5, knockback: 1, tint: 0x66e0ff, comboGain: 2, moveSpeed: 1.15,
         comboChain: [
@@ -86,7 +86,7 @@ export const WEAPONS = {
     RAIL_SPEAR: {
         id: 'RAIL_SPEAR',
         name: 'PLASMA RAIL-SPEAR',
-        cost: 150,
+        cost: 200,
         blurb: 'Long thrust that pierces armour and sends enemies flying.',
         damage: 1.1, reach: 1.9, cooldown: 1.25, knockback: 1.6, tint: 0x9f8cff, comboGain: 1, moveSpeed: 0.95,
         comboChain: [
@@ -105,7 +105,7 @@ export const WEAPONS = {
     NEON_KATANA: {
         id: 'NEON_KATANA',
         name: 'NEON KATANA',
-        cost: 200,
+        cost: 300,
         blurb: 'Cyan edge, pink sparks. Every cut recharges your dash.',
         damage: 1, reach: 1.33, cooldown: 1, knockback: 1, tint: 0x00f0ff, comboGain: 1, moveSpeed: 1,
         hitStopMs: 40, accent: 0xff007f,
@@ -126,7 +126,7 @@ export const WEAPONS = {
     CHRONO_BLADE: {
         id: 'CHRONO_BLADE',
         name: 'CHRONO BLADE',
-        cost: 250,
+        cost: 400,
         blurb: 'Long, heavy thrusts. Hits wind your ability clock back.',
         damage: 1.4, reach: 1.67, cooldown: 1.45, knockback: 1.2, tint: 0x00ffcc, comboGain: 1, moveSpeed: 0.95,
         hitStopMs: 55, accent: 0x9ffff0,
@@ -146,7 +146,7 @@ export const WEAPONS = {
     GRAVITY_DAGGER: {
         id: 'GRAVITY_DAGGER',
         name: 'GRAVITY DAGGER',
-        cost: 300,
+        cost: 450,
         blurb: 'Short violet stabs, very fast. Cuts drag nearby enemies in.',
         damage: 0.6, reach: 0.92, cooldown: 0.55, knockback: 0.6, tint: 0x8000ff, comboGain: 2, moveSpeed: 1.1,
         hitStopMs: 25, accent: 0xc080ff,

@@ -77,7 +77,7 @@ test('wave 30 spawns a grounded VanceBoss labelled DR. VANCE with a cyan boss ba
         };
     });
     expect(s).toMatchObject({
-        vance: true, boss: true, phantom: false, kind: 'vance', name: 'DR. VANCE', hp: 80, hovers: false,
+        vance: true, boss: true, phantom: false, kind: 'vance', name: 'DR. VANCE', hp: 140, hovers: false,
         bar: 'DR. VANCE', barVisible: true, theme: 'CONTROL ROOM',
     });
     expect(s.barColor).toBe(s.tint);
@@ -120,7 +120,7 @@ test('Vance cycles lunge -> volley, enrages once below 50% HP, then lunge -> vol
             logLen: b.actionLog.length,
         };
     });
-    expect(enrage).toMatchObject({ res: 'hit', during: null, state: 'enrage', enraged: true, hp: 40 });
+    expect(enrage).toMatchObject({ res: 'hit', during: null, state: 'enrage', enraged: true, hp: 70 });
     expect(enrage.bar).toBe(enrage.red);
 
     await page.waitForFunction(

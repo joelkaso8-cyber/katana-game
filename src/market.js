@@ -7,7 +7,7 @@ import { CHIPS, CHIP_ORDER } from './data/chips.js';
 
 // Prices follow a measured run (scripted playthrough, kills only): about 50 Shards at the wave-5 market and
 // about 290 at wave 10. So wave 5 is a knife-edge (a repair or a common, not a prototype) and wave 10 is flush.
-export const MARKET_HEAL_FRAC = 0.35;
+export const MARKET_HEAL_FRAC = 0.25; // rebalance: tight healing
 /** Field repair price: grows with the wave, like the Shards a run holds by then. */
 export const marketHealCost = (wave) => 20 + 4 * Math.max(1, wave); // W5 40, W10 60, W25 120
 export const MARKET_BUY_COST = Object.freeze({ common: 25, prototype: 70, legendary: 130 });

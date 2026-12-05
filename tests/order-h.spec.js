@@ -9,8 +9,8 @@ import { CHARACTERS } from '../src/data/characters.js';
 
 const hitsToKill = (hp, hit) => Math.ceil(hp / hit);
 
-test('a. POST_BOSS_HEAL_FRACTION is the single shared 0.25', () => {
-    expect(POST_BOSS_HEAL_FRACTION).toBe(0.25);
+test('a. POST_BOSS_HEAL_FRACTION is the single shared 0.15', () => {
+    expect(POST_BOSS_HEAL_FRACTION).toBe(0.15);
 });
 
 test('survivability: a fresh hero dies in 3-4 standard hits and 2 boss hits; a max-HP-upgraded hero lasts longer', () => {
@@ -64,7 +64,7 @@ test('d. no non-boss enemy hits for 100% of a fresh hero, on any wave, for any c
     for (let n = 1; n <= WAVE_COUNT + 15; n++) {
         for (const base of hits) {
             const hit = Math.round(base * waveDamageMult(n));
-            expect(hit, `W${n} base ${base}`).toBeLessThan(fresh * 0.6); // also keeps every regular hit under 60%
+            expect(hit, `W${n} base ${base}`).toBeLessThan(fresh * 0.7); // rebalance: every regular hit stays under 70%
         }
     }
 });

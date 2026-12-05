@@ -16,14 +16,14 @@ import { CONFIG } from '../src/config.js';
 
 // ---------------------------------------------------------------- pure (Node)
 
-test('shared constants: 30 waves, bosses on 5/15/20/25/30, the Warden on 10, growth 0.09, heal 0.25', () => {
+test('shared constants: 30 waves, bosses on 5/15/20/25/30, the Warden on 10, growth 0.09, heal 0.15', () => {
     expect(WAVE_COUNT).toBe(30);
     expect(CONFIG.WAVES).toHaveLength(WAVE_COUNT);
     expect(BOSS_WAVES).toEqual([5, 15, 20, 25, 30]);
     expect(W10_WARDEN_WAVE).toBe(10);
     expect(DIFFICULTY_GROWTH).toBe(0.09);
     expect(BASE_DIFFICULTY).toBe(1);
-    expect(POST_BOSS_HEAL_FRACTION).toBe(0.25);
+    expect(POST_BOSS_HEAL_FRACTION).toBe(0.15);
     expect(POST_BOSS_HEAL_WAVES).toEqual([5, 15, 20, 25]);
     expect(ENEMY_WEIGHTS).toEqual({ grunt: 1, elite: 3, warden: 8 });
     const kinds = Array.from({ length: WAVE_COUNT }, (_, i) => waveKind(i + 1));
@@ -42,10 +42,10 @@ test('waveDifficulty(wave): +0.09 per wave through W10, then +0.06 to W20 and +0
     expect(waveParams(17).difficulty).toBe(waveDifficulty(17));
 });
 
-test('onboarding waves 1-4: hpScale 0.6, budget 8, 6 at once, 1 Elite, no swarm; wave 5+ on its tier caps', () => {
-    expect(ONBOARDING).toMatchObject({ lastWave: 4, hpScale: 0.6, enemyBudget: 8, maxConcurrent: 6, maxElites: 1, swarmEvents: false });
+test('onboarding waves 1-4: hpScale 1, budget 8, 6 at once, 1 Elite, no swarm; wave 5+ on its tier caps', () => {
+    expect(ONBOARDING).toMatchObject({ lastWave: 4, hpScale: 1, enemyBudget: 8, maxConcurrent: 6, maxElites: 1, swarmEvents: false });
     for (let w = 1; w <= 4; w++) {
-        expect(waveParams(w)).toMatchObject({ onboarding: true, hpScale: 0.6, enemyBudget: 8, maxConcurrent: 6, maxElites: 1, swarmEvents: false });
+        expect(waveParams(w)).toMatchObject({ onboarding: true, hpScale: 1, enemyBudget: 8, maxConcurrent: 6, maxElites: 1, swarmEvents: false });
         expect(waveParams(w).intermissionMs).toBeLessThan(CONFIG.WAVE_INTERMISSION_MS); // snappy cadence
     }
     expect(waveParams(5)).toMatchObject({ onboarding: false, hpScale: 1, enemyBudget: null, maxConcurrent: 8, maxElites: null, swarmEvents: true, intermissionMs: null });
@@ -227,7 +227,7 @@ test.describe('live', () => {
         }, null, { timeout: 10_000 });
     });
 
-    test('onboarding live: HP x0.6 (rounded up), one Elite at most, waves 1-4 fit the budget', async ({ page }) => {
+    test('onboarding live: HP x1.75 (rounded up), one Elite at most, waves 1-4 fit the budget', async ({ page }) => {
         await boot(page);
         await fixedStep(page);
         const r = await page.evaluate(async () => {
@@ -245,11 +245,11 @@ test.describe('live', () => {
             const w4 = g.enemies.filter((e) => !before.has(e));
             return { turret1, turret6, base: CONFIG.TURRET_HP, spawned: w4.length, elites: w4.filter((e) => e.elite).length, dmg: g.waveDamageMult };
         });
-        expect(r.turret1).toBe(Math.ceil(r.base * 0.6));           // 6 -> 4
-        expect(r.turret6).toBe(Math.ceil(r.base * (1 + 0.09 * 5))); // wave 6: 6 x 1.45 -> 9
+        expect(r.turret1).toBe(Math.ceil(r.base * 1.75));          // 6 -> 11
+        expect(r.turret6).toBe(Math.ceil(r.base * (1 + 0.09 * 5) * 1.75)); // wave 6: 6 x 1.45 x 1.75 -> 16
         expect(r.spawned).toBe(4);
         expect(r.elites).toBe(1);
-        expect(r.dmg).toBeCloseTo(1.045, 9); // waveDamageMult(4)
+        expect(r.dmg).toBeCloseTo(1.25 * 1.045, 9); // waveDamageMult(4)
     });
 
     test('boss minions: W15 brings at most 4, staggered; W20 none; caps 6 and 8 on W25 and W30', async ({ page }) => {
@@ -298,12 +298,12 @@ test.describe('live', () => {
         });
     }
 
-    test('post-boss heal: clearing the W5 boss heals 25% of max HP', async ({ page }) => {
+    test('post-boss heal: clearing the W5 boss heals 15% of max HP', async ({ page }) => {
         await boot(page);
         await fixedStep(page);
         const w5 = await killBossAndClear(page, 4);
         expect(w5.state).not.toBe('active');
-        expect(w5.hp).toBe(10 + Math.round(w5.maxHp * 0.25));
+        expect(w5.hp).toBe(10 + Math.round(w5.maxHp * 0.15));
     });
 
     test('post-boss heal: the W10 Warden milestone gives none', async ({ page }) => {

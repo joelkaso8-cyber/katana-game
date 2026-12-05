@@ -40,7 +40,7 @@ import { WARDEN_RULES } from '../data/biomeWaves.js';
 import { isBiomeRun, waveAt, wardenFor } from '../systems/BiomeWaves.js';
 import {
     waveParams, fitQueue, wardenMapOf, POST_BOSS_HEAL_WAVES, POST_BOSS_HEAL_FRACTION,
-    BOSS_MINION_STAGGER_MS, BOSS_MINION_TYPES, isWaveComplete, waveProgressLabel, isMarketWave, waveLengthBudget,
+    BOSS_MINION_STAGGER_MS, BOSS_MINION_TYPES, isWaveComplete, waveProgressLabel, isMarketWave, waveLengthBudget, BOSS_HP_MULT,
 } from '../waves.js';
 import { marketOffers, MARKET_HEAL_FRAC } from '../market.js';
 import { createWarden, walkingWardenHeight } from '../wardens.js';
@@ -189,7 +189,7 @@ function chipCard(mgr, id) {
 // M4: when the unlocked pool has fewer chips left than the draft shows (every chip maxed or
 // the 6-chip cap reached), Salvage cards fill the gap, so a draft is never empty or forced.
 const SALVAGE_PREFIX = 'salvage:';
-export const SALVAGE_PATCH_FRAC = 0.2;
+export const SALVAGE_PATCH_FRAC = 0.15;
 /** Run Shards a Salvage Data card pays after the cleared wave `wave` (1-based): W12 46, W20 70. */
 export const salvageShards = (wave) => 10 + 3 * Math.max(1, wave);
 function salvageCards(wave) {
@@ -2448,12 +2448,12 @@ export class GameScene extends Phaser.Scene {
             const cardLevel = this.level - this.pendingLevelUps + 1;
             const owner = this.coop && cardLevel % 2 === 0 ? this.players[1] : this.player;
             this.pendingLevelUps--;
-            let offers = rollSkillOffers(owner.skills, CONFIG.SKILL_CHOICES);
-            // Every skill taken: the level-up drafts a Protocol Chip instead.
-            if (offers.length === 0) offers = this.chipOffers(owner);
+            const offers = rollSkillOffers(owner.skills, CONFIG.SKILL_CHOICES);
+            // Every skill taken: the level-up earns a chip draft credit instead of a mid-fight
+            // card. The draft opens when the wave is cleared (offerChips, at most one per wave).
             if (offers.length === 0) {
-                this.pendingLevelUps = 0; // nothing left to offer
-                return;
+                this.earnChipCredit(owner);
+                continue;
             }
 
             const ui = this.scene.get('UI');
@@ -2541,6 +2541,13 @@ export class GameScene extends Phaser.Scene {
         // Pool running dry: Salvage fills the empty slots (at most its 2 cards).
         const fill = salvageCards(this.currentWave + 1).slice(0, CONFIG.SKILL_CHOICES - cards.length);
         return [...cards, ...fill];
+    }
+
+    /** A level-up past the skills (rebalance): one chip draft, opened at the next wave clear. */
+    earnChipCredit(owner) {
+        owner.chipCredits = (owner.chipCredits || 0) + 1;
+        if (owner.sprite && this.vfx) this.vfx.floatText(owner.sprite.x, owner.sprite.y - 60, 'CHIP DRAFT EARNED', '#7df9ff', 14);
+        this.events.emit('chip-credit', { slot: owner.slot, credits: owner.chipCredits });
     }
 
     /** A Salvage card (M4): run Shards for the market, or a heal. */
@@ -2645,8 +2652,10 @@ export class GameScene extends Phaser.Scene {
         const remote = this.netRole === 'host' && owner.slot === 2 && coopNet.connected;
         const ui = this.scene.get('UI');
         if (!remote && !(ui && ui.skillUIReady && this.scene.isActive('UI'))) return Promise.resolve();
+        if (!(owner.chipCredits > 0)) return Promise.resolve(); // drafts are earned by level-ups
         const offers = this.chipOffers(owner);
         if (!offers.length) return Promise.resolve();
+        owner.chipCredits--;
         return new Promise((resolve) => {
             this.skillSelectActive = true;
             this.skillOffers = offers;
@@ -2881,10 +2890,9 @@ export class GameScene extends Phaser.Scene {
             }
             // A stage that reuses its W20 boss on W30 brings it back with more HP (src/waves.js).
             boss.canPhase2 = !opts.warden; // campaign bosses enrage below half HP; Wardens keep their own moves
-            if (opts.hpMult && opts.hpMult !== 1) {
-                boss.maxHp = Math.round(boss.maxHp * opts.hpMult);
-                boss.hp = boss.maxHp;
-            }
+            // Every boss and Warden: BOSS_HP_MULT (rebalance), times a reused W20 boss's hpMult.
+            boss.maxHp = Math.round(boss.maxHp * BOSS_HP_MULT * (opts.hpMult || 1));
+            boss.hp = boss.maxHp;
             if (grounded) {
                 this.physics.add.collider(boss.sprite, this.solidPlatforms);
                 this.physics.add.collider(boss.sprite, this.oneWayPlatforms);

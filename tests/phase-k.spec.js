@@ -192,7 +192,7 @@ test('Heat 0 leaves the run untouched; Heat 5 applies every modifier to enemies,
             hud: window.__NEON.scene.getScene('UI').waveText.text,
         };
     });
-    expect(h0).toMatchObject({ heat: 0, maxHp: 70, taken: 1, rusherHp: 2, speed: 1 });
+    expect(h0).toMatchObject({ heat: 0, maxHp: 70, taken: 1, rusherHp: 4, speed: 1 });
     expect(h0.hud).not.toContain('HEAT');
 
     await page.evaluate((save) => {
@@ -214,7 +214,7 @@ test('Heat 0 leaves the run untouched; Heat 5 applies every modifier to enemies,
         };
     });
     expect(h5).toMatchObject({
-        heat: 5, maxHp: 53, taken: 1.25, lost: 12.5, rusherHp: 2.5, speed: 1.15, eliteW1: 0,
+        heat: 5, maxHp: 53, taken: 1.25, lost: 16.25, rusherHp: 5, speed: 1.15, eliteW1: 0,
     });
     expect(h5.eliteW4).toBeCloseTo(0.28, 10);
     expect(h5.eliteW29).toBeCloseTo(0.45, 10);
@@ -226,7 +226,7 @@ test('Heat 0 leaves the run untouched; Heat 5 applies every modifier to enemies,
         const g = window.__NEON.scene.getScene('Game');
         return { hp: g.boss.hp, maxHp: g.boss.maxHp, speed: g.boss.speedMult };
     });
-    expect(boss).toEqual({ hp: 100, maxHp: 100, speed: 1 }); // 80 x 1.25; bosses keep their own pace
+    expect(boss).toEqual({ hp: 175, maxHp: 175, speed: 1 }); // 80 x BOSS_HP_MULT 1.75 x 1.25; bosses keep their own pace
     expect(errors).toEqual([]);
 });
 

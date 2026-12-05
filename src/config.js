@@ -131,7 +131,7 @@ export const CONFIG = {
     GUNNER_WIDTH: 32,
     GUNNER_HEIGHT: 48,
     GUNNER_SPEED: 95,
-    GUNNER_HP: 1,
+    GUNNER_HP: 2,                // rebalance: no more one-hit gunners
     GUNNER_PREFERRED_DIST: 340,
     GUNNER_DETECT_RANGE: 750,
     GUNNER_TELEGRAPH_MS: 650,
@@ -213,6 +213,10 @@ export const CONFIG = {
     BOSS_P2_RECOVER_MULT: 0.75,
     BOSS_P2_FAN_ANGLE: 0.2,      // radians between the shots of a phase-2 fan
     BOSS_P2_TINT: 0xff4d6d,
+    // Phase 3 (hover bosses only, rebalance): at <= 25% HP fire 20% sooner again, every shot a fan.
+    BOSS_P3_PCT: 0.25,
+    BOSS_P3_COOLDOWN_MULT: 0.8,
+    BOSS_P3_TINT: 0xff2a2a,
 
     // Chronos Phantom (wave 20): a grounded boss that cycles dash -> 3-shot spread ->
     // teleport behind the player. HP = PHANTOM_BASE_HP * (wave number / 10).
