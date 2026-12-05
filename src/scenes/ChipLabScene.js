@@ -53,7 +53,8 @@ export class ChipLabScene extends Phaser.Scene {
         super({ key: 'ChipLab' });
     }
 
-    create() {
+    create(data) {
+        this.from = data?.from || 'Loadout'; // M10: the main menu opens it too
         this.focus = 0;
         this.leaving = false;
         this.armedAt = performance.now() + CONFIG.ARMORY_CLOSE_LOCK_MS;
@@ -191,7 +192,7 @@ export class ChipLabScene extends Phaser.Scene {
     back() {
         if (this.leaving) return;
         this.leaving = true;
-        this.scene.start('Loadout');
+        this.scene.start(this.from);
     }
 
     armed() {

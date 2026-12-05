@@ -12,7 +12,7 @@ import {
     getAssist, setAssist, getHeroMastery, getDaily,
 } from '../save.js';
 import { getLoadout, resolveRunConfig } from '../loadout.js';
-import { startNewRun, discardRun } from '../runState.js';
+import { startNewRun, discardRun, queueSharedCode } from '../runState.js';
 import { dayId, MASTERY_NAMES, assistActive } from '../retention.js';
 import { heatModifiers } from '../heat.js';
 import { touchControlsEnabled, touchDeviceDetected, requestLandscapeFullscreen } from '../touch.js';
@@ -346,6 +346,15 @@ export class MenuScene extends Phaser.Scene {
         this.dailyBtn.on('pointerdown', (p) => { if (!p.rightButtonDown() && !this.pointerLocked() && !this.activeModal) this.startDaily(); });
         this.dailyInfo = this.add.text(130, 126, '', { ...MONO, fontSize: '12px', color: '#aab0bf' }).setOrigin(0.5);
         this.buildAssist();
+        // M10: CHIP LAB (key L) from the menu; BACK returns here.
+        this.chipLabBtn = this.add
+            .rectangle(130, 300, 230, 36, 0x11151d)
+            .setStrokeStyle(2, 0x7df9ff)
+            .setInteractive({ useHandCursor: true });
+        this.add.text(130, 300, 'CHIP LAB  L', { ...MONO, fontSize: '15px', fontStyle: 'bold', color: '#7df9ff' }).setOrigin(0.5);
+        this.chipLabBtn.on('pointerover', () => this.chipLabBtn.setFillStyle(0x1a2230));
+        this.chipLabBtn.on('pointerout', () => this.chipLabBtn.setFillStyle(0x11151d));
+        this.chipLabBtn.on('pointerdown', (p) => { if (!p.rightButtonDown() && !this.pointerLocked() && !this.activeModal) this.openChipLab(); });
 
         this.message = this.add
             .text(CX, armoryY + 42, '', { ...MONO, fontSize: '14px', color: '#ff6677' })
@@ -354,7 +363,7 @@ export class MenuScene extends Phaser.Scene {
         this.add
             .text(CX, CONFIG.ARENA_HEIGHT - 28, touch
                 ? 'Tap a button  ·  in a run: ◀ ▶ move, JUMP, SLASH, DASH, ABILITY  ·  tap START MISSION'
-                : `${UPGRADES.map((_, i) => i + 1).join(' / ')} BUY  ·  H heat  ·  A armory  ·  T records  ·  I guide  ·  C co-op  ·  K hero  ·  M sound  ·  D daily  ·  SPACE start`, {
+                : `${UPGRADES.map((_, i) => i + 1).join(' / ')} BUY  ·  H heat  ·  A armory  ·  T records  ·  I guide  ·  C co-op  ·  K hero  ·  M sound  ·  D daily  ·  L chip lab  ·  V paste code  ·  SPACE start`, {
                 ...MONO, fontSize: '13px', color: '#7a8496',
             })
             .setOrigin(0.5);
@@ -601,6 +610,33 @@ export class MenuScene extends Phaser.Scene {
             this.message.setColor('#8899aa').setText(muted ? 'Sound off (M).' : 'Sound on (M).');
         } else if (event.keyCode === K.SPACE || event.keyCode === K.ENTER) this.startMission();
         else if (event.keyCode === K.D) this.startDaily();
+        else if (event.keyCode === K.L) this.openChipLab();
+        else if (event.keyCode === K.V) this.pasteBuildCode();
+    }
+
+    openChipLab() {
+        if (this.starting) return;
+        this.starting = true;
+        this.scene.start('ChipLab', { from: 'MenuScene' });
+    }
+
+    /** M10: V reads a share code (or link) from the clipboard and starts a run on its seed. */
+    async pasteBuildCode() {
+        if (this.starting) return;
+        let text = '';
+        try {
+            text = await navigator.clipboard.readText();
+        } catch (_) {
+            this.message.setColor('#ff6677').setText('Clipboard blocked: open the shared link instead.');
+            return;
+        }
+        if (!this.scene.isActive()) return;
+        if (queueSharedCode(text) === null) {
+            this.message.setColor('#ff6677').setText('No build code (NK1-...) on the clipboard.');
+            return;
+        }
+        this.message.setColor('#66ff88').setText('Build code loaded: starting its run.');
+        this.startMission();
     }
 
     /** Today's Daily Run: the saved loadout on seed YYYYMMDD (GameScene reads data.daily). */
@@ -1738,7 +1774,7 @@ export class MenuScene extends Phaser.Scene {
         this.starting = true;
         if (!coop) this.registry.remove('coop');
         this.registry.remove('runConfig'); // the next run is built fresh from the picks
-        startNewRun(); // a fresh runSeed (src/runState.js); restarts keep it, the menu drops it
+        if (coop) startNewRun(); // a fresh runSeed (src/runState.js); solo: Loadout's deploy starts it, so a shared seed isn't spent twice
         this.scene.start(coop ? 'Game' : 'Loadout');
     }
 

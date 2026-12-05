@@ -18,6 +18,15 @@ let sharedSeed = (() => {
     }
 })();
 
+/** M10: a pasted share code (or link) seeds the next new run, like ?run=. Returns the seed or null. */
+export function queueSharedCode(text) {
+    const m = String(text ?? '').match(/NK1-[0-9A-Z]+-[0-9A-Z]*/i);
+    const b = m && decodeBuildCode(m[0]);
+    if (!b) return null;
+    sharedSeed = b.runSeed;
+    return sharedSeed;
+}
+
 export const RUN_MODES = Object.freeze(['campaign', 'endless', 'bossRush', 'daily', 'dojo']);
 
 export const RunState = {

@@ -212,3 +212,11 @@ Measured with a scripted run (a bot kills one enemy per ~1.1 s through waves 1-1
 - Chip Lab: locked cards read `LOCKED · ◆ 250 / WAVE 10`, and the "too poor" message names the wave.
 - Tests: `tests/m9-milestones.spec.js` (4); `save-v3` "added" now includes the 4 chips at CAMPAIGN wave 30. Full suite 408 passed, the same 7 pre-M1 failures.
 - Not in M9: mastery-based gates, milestones for heroes and weapons beyond the existing stage clears, a Guest-side toast in co-op.
+
+## M10 done (2026-12-05): Chip Lab from the menu, paste a share code
+
+- Main menu: a `CHIP LAB  L` button under ASSIST, plus the L key. `ChipLabScene.create(data)` keeps `data.from` (default `Loadout`), and BACK returns there.
+- V on the menu: `navigator.clipboard.readText()` -> `queueSharedCode(text)` (runState.js; takes a bare `NK1-...` or any text or link containing one) -> `startMission()`. A blocked clipboard or no code only shows a message.
+- Bug fix (M7): a solo menu start no longer calls `startNewRun()`. The Loadout deploy does it, so a shared seed (from `?run=` or V) isn't spent before the run. Co-op still starts the run on the menu, because it skips the Loadout.
+- Tests: `tests/m10-reach.spec.js` (3; the menu runs as a real player). Full suite 411 passed, the same 7 pre-M1 failures.
+- Not in M10: a controller button for the Chip Lab on the menu, a typed code box (phones without clipboard access use the link).
