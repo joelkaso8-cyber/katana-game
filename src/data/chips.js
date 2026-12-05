@@ -220,6 +220,11 @@ export function chipUnlockPrice(id) {
     return CHIP_UNLOCK_PRICE[c.rarity] ?? null;
 }
 
+/** M9: the best wave (any stage) that opens a locked chip for free; Shards stay the other way in. */
+export const CHIP_MILESTONE_WAVE = Object.freeze({ 'overvolt-conduit': 10, 'glass-ronin': 15, 'phantom-sheathe': 20, 'ion-siphon': 30 });
+/** The milestone wave for `id`, or null (starters and unknown ids). */
+export const chipMilestoneWave = (id) => CHIP_MILESTONE_WAVE[id] ?? null;
+
 /** @param {string} id @returns {ChipDefinition} */
 export function getChip(id) {
     const chip = CHIPS[id];

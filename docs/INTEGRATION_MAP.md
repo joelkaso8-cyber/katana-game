@@ -203,3 +203,12 @@ Measured with a scripted run (a bot kills one enemy per ~1.1 s through waves 1-1
 - XP: `XP_LEVEL_GROWTH` 1.2, `XP_BASE_COST` 5, tune-xp window [0.30, 0.40] (level 14 by W20). XP was already paid on kill; the ground gems are Shards.
 - Heals: market 25%, Salvage patch 15%.
 - Test: `tests/rebalance.spec.js`.
+
+## M9 done (2026-12-05): milestone chip unlocks
+
+- `CHIP_MILESTONE_WAVE` / `chipMilestoneWave(id)` (chips.js): Overvolt Conduit 10, Glass Ronin 15, Phantom Sheathe 20, Ion Siphon 30. Best wave on any stage counts. The M4 Shard price stays as the other way in.
+- `checkUnlocks` (save.js) adds the chips to `chips.unlocked` in registry order, free, and returns `{ kind: 'chips', id }`. It runs on every flush, so older saves with progress get theirs on the next boot write.
+- `GameScene.recordClear`: on a milestone wave it flushes right away and toasts `CHIP UNLOCKED · NAME` plus a `chip-unlocked` event. `chipPool()` reads the save, so the chip can show up in that run's next draft.
+- Chip Lab: locked cards read `LOCKED · ◆ 250 / WAVE 10`, and the "too poor" message names the wave.
+- Tests: `tests/m9-milestones.spec.js` (4); `save-v3` "added" now includes the 4 chips at CAMPAIGN wave 30. Full suite 408 passed, the same 7 pre-M1 failures.
+- Not in M9: mastery-based gates, milestones for heroes and weapons beyond the existing stage clears, a Guest-side toast in co-op.

@@ -67,6 +67,7 @@ import { ChipManager, chipDraftRng } from '../systems/ChipManager.js';
 import { ChipEffects, drawChipMarks } from '../chipEffects.js';
 import {
     CHIPS, CHIP_ORDER, PERFECT_PARRY_MS, encodeBuildCode, dailyChip, chipMasteryRank, CHIP_MASTERY_BOUNTY,
+    CHIP_MILESTONE_WAVE,
 } from '../data/chips.js';
 
 // Spawn data per wave key: marker colour/size, art (its own pixel-art sheet in
@@ -2984,7 +2985,18 @@ export class GameScene extends Phaser.Scene {
     /** Records the current wave as cleared for this stage (boss / Warden ids filtered by save.js). */
     recordClear() {
         const id = this.waveBossId;
-        recordWaveClear(this.runConfig.biomeId, this.currentWave + 1, id, id);
+        const wave = this.currentWave + 1;
+        recordWaveClear(this.runConfig.biomeId, wave, id, id);
+        // M9: a milestone wave may open a chip for good; write now so the toast lands on the clear.
+        if (!Object.values(CHIP_MILESTONE_WAVE).includes(wave)) return;
+        const had = loadSave().chips.unlocked;
+        this.flushProgress();
+        const fresh = loadSave().chips.unlocked.filter((c) => !had.includes(c));
+        fresh.forEach((c, i) => {
+            const p = this.player?.sprite;
+            if (p && this.vfx) this.vfx.floatText(p.x, p.y - 80 - i * 20, `CHIP UNLOCKED · ${CHIPS[c].name.toUpperCase()}`, '#ffe066', 15);
+            this.events.emit('chip-unlocked', { id: c, wave });
+        });
     }
 
     /**

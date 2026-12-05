@@ -39,7 +39,7 @@ import { CHARACTERS, CHARACTER_ORDER, DEFAULT_CHARACTER } from './characters.js'
 import { ABILITIES, DEFAULT_ABILITY_ID } from './data/abilities.js';
 import { BIOME_OPTIONS, DEFAULT_BIOME_OPTION_ID } from './data/maps.js';
 import { sanitizeAssist, ASSIST_DEFAULTS, heroMasteryRank, addDailyEntry, DAILY_BOARD_SIZE } from './retention.js';
-import { CHIPS, CHIP_ORDER, CHIP_SYNERGIES, STARTER_CHIP_IDS, chipUnlockPrice } from './data/chips.js';
+import { CHIPS, CHIP_ORDER, CHIP_SYNERGIES, STARTER_CHIP_IDS, chipUnlockPrice, chipMilestoneWave } from './data/chips.js';
 import { settings as legacySettings } from './settings.js';
 import { WAVE_COUNT, BOSS_WAVES, W10_WARDEN_WAVE } from './waves.js';
 import REMOVED_PERKS from '../data/migrations/removed-perks-for-v3.json' with { type: 'json' };
@@ -822,6 +822,14 @@ function earned(kind, id, save) {
  */
 export function checkUnlocks(save) {
     const added = [];
+    // M9: a chip opens for free once any stage's best wave reaches its milestone.
+    const best = Math.max(0, ...Object.values(save.progress.perStage).map((p) => p.bestWave || 0));
+    for (const id of CHIP_ORDER) {
+        const w = chipMilestoneWave(id);
+        if (!w || best < w || save.chips.unlocked.includes(id)) continue;
+        save.chips.unlocked = CHIP_ORDER.filter((c) => c === id || save.chips.unlocked.includes(c));
+        added.push({ kind: 'chips', id });
+    }
     for (const kind of Object.keys(UNLOCK_LISTS)) {
         for (const id of UNLOCK_LISTS[kind]) {
             if (save.unlocks[kind].includes(id) || !earned(kind, id, save)) continue;

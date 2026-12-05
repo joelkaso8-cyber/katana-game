@@ -97,6 +97,7 @@ test('unlocks: Shards buy heroes without the stage; stages are earned only, neve
     });
     expect(r).toMatchObject({ stage: 'poor', bought: 'bought', left: 150, poor: 'poor', owned: 'owned', shardsAfter: 150 });
     expect(r.added).toEqual([
+        ...['overvolt-conduit', 'glass-ronin', 'phantom-sheathe', 'ion-siphon'].map((id) => ({ kind: 'chips', id })), // M9: wave 30 passes every chip milestone
         { kind: 'stages', id: 'NEON_ROOFTOPS' }, { kind: 'weapons', id: 'HEAVY_CLAYMORE' },
     ]); // VEX was already bought
     expect(r.unlocks).toMatchObject({ characters: ['KAZE', 'VEX'], weapons: ['KATANA', 'HEAVY_CLAYMORE'], stages: ['CAMPAIGN', 'NEON_ROOFTOPS'] });

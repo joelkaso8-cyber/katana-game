@@ -15,7 +15,7 @@ import { audio } from '../audio.js';
 import { addBackdrop } from '../sprites.js';
 import { pads } from '../gamepad.js';
 import { firstKeyEvent } from '../keyonce.js';
-import { CHIPS, CHIP_ORDER, CHIP_SYNERGIES, chipUnlockPrice, chipMasteryRank } from '../data/chips.js';
+import { CHIPS, CHIP_ORDER, CHIP_SYNERGIES, chipUnlockPrice, chipMasteryRank, chipMilestoneWave } from '../data/chips.js';
 import { buyChipUnlock, getShards, loadSave } from '../save.js';
 import { addBloom } from '../vfx/glow.js';
 
@@ -153,7 +153,7 @@ export class ChipLabScene extends Phaser.Scene {
             const used = `${picks} picks${rank ? ` · MASTERY ${'I'.repeat(rank)}` : ''}`;
             if (st.status === 'starter') card.status.setColor('#66ff88').setText(`STARTER · ${used}`);
             else if (st.status === 'unlocked') card.status.setColor('#66ff88').setText(`UNLOCKED · ${used}`);
-            else card.status.setColor(getShards(save) >= st.price ? '#ffdd66' : '#ff6677').setText(`LOCKED · ◆ ${st.price}${focused ? '  [U]' : ''}`);
+            else card.status.setColor(getShards(save) >= st.price ? '#ffdd66' : '#ff6677').setText(`LOCKED · ◆ ${st.price} / WAVE ${chipMilestoneWave(card.id)}${focused ? '  [U]' : ''}`);
         });
         const st = chipLabState(CHIP_ORDER[this.focus], save);
         const can = st.status === 'locked';
@@ -179,7 +179,7 @@ export class ChipLabScene extends Phaser.Scene {
             this.message.setColor('#66ff88').setText(`${name} unlocked: it can show up in drafts and the market.  ◆ ${getShards()} left`);
             audio.playChest();
         } else if (result === 'poor') {
-            this.message.setColor('#ff6677').setText(`${name} needs ◆ ${chipUnlockPrice(id)}. You have ◆ ${getShards()}.`);
+            this.message.setColor('#ff6677').setText(`${name} needs ◆ ${chipUnlockPrice(id)} (you have ◆ ${getShards()}), or reach wave ${chipMilestoneWave(id)}.`);
             audio.playHurt();
         } else {
             this.message.setColor('#8899aa').setText(`${name} is already in your draft pool.`);
